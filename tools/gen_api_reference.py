@@ -25,10 +25,24 @@ CONFIRMED = {
  'getFile','downloadFileVersion',
 }
 
+_URL_RE = re.compile(r'^https?://', re.I)
+def fix_md_links(s):
+    """Repair reversed markdown links ([url](label) -> [label](url)); leave
+    valid [text](url) and relative [text](page.md) links untouched."""
+    def repl(m):
+        text, target = m.group(1), m.group(2)
+        if _URL_RE.match(target):
+            return m.group(0)
+        if _URL_RE.match(text):
+            return f'[{target}]({text})'
+        return m.group(0)
+    return re.sub(r'\[([^\]]+)\]\(([^)]+)\)', repl, s)
+
 def esc(s):
     if s is None: return ''
     s = str(s).replace('\r',' ').replace('\n', ' ')
     s = re.sub(r'\s+', ' ', s).strip()
+    s = fix_md_links(s)
     return s.replace('|', r'\|')
 
 RANGES = [('A','C','a-c'),('D','F','d-f'),('G','I','g-i'),('J','L','j-l'),

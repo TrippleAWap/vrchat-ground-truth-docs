@@ -356,7 +356,7 @@ Starts an upload of a specific FilePart. This endpoint will return an AWS URL wh
 *Responses*
 | Status | Description | Body |
 |---|---|---|
-| `200` | See [https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html](AWS REST docs - PUT Object) | [`FileUploadURL`](schemas/d-f.md#schema-fileuploadurl) |
+| `200` | See [AWS REST docs - PUT Object](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) | [`FileUploadURL`](schemas/d-f.md#schema-fileuploadurl) |
 | `400` | Error response when trying to start an upload against a FileVersion that is already marked as `complete`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
