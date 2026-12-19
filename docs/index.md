@@ -59,6 +59,9 @@ The research notes — how VRChat rides Photon, the REST API, and the auth model
   connection/auth, the `RaiseEvent` envelope, every event payload, test vectors.
 - **[VRChat REST API](protocol/vrchat-api.md)** — login, instances, the
   `/travel` token, `/auth/user/eos/token`, and the join pipeline.
+- **[Full REST API reference](api/index.md)** — all 336 endpoints + 791 schemas,
+  resource-grouped and rendered to a uniform template, generated from the
+  community OpenAPI spec (v1.24.0) and tagged against our captures.
 - **[Token capability probe](protocol/token-capability-probe-2026-12-18.md)** —
   client-derived vs web-derived auth tokens: the User-Agent gate, capability
   matrix, rate limits, and how the token class is assigned at mint time.

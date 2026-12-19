@@ -88,6 +88,36 @@ nav:
       - Client behavior: protocol/client-behavior.md
       - OSC interface: protocol/vrchat-osc.md
       - EAC transport: protocol/vrchat-eac.md
+  - REST API:
+      - Overview: api/index.md
+      - Authentication: api/authentication.md
+      - Users: api/users.md
+      - Friends: api/friends.md
+      - Worlds: api/worlds.md
+      - Avatars: api/avatars.md
+      - Instances: api/instances.md
+      - Groups: api/groups.md
+      - Favorites: api/favorites.md
+      - Invite: api/invite.md
+      - Notifications: api/notifications.md
+      - Player moderation: api/playermoderation.md
+      - Files: api/files.md
+      - Economy: api/economy.md
+      - Inventory: api/inventory.md
+      - Prints: api/prints.md
+      - Props: api/props.md
+      - Calendar: api/calendar.md
+      - Jams: api/jams.md
+      - Miscellaneous: api/miscellaneous.md
+      - Schemas:
+          - "A–C": api/schemas/a-c.md
+          - "D–F": api/schemas/d-f.md
+          - "G–I": api/schemas/g-i.md
+          - "J–L": api/schemas/j-l.md
+          - "M–O": api/schemas/m-o.md
+          - "P–R": api/schemas/p-r.md
+          - "S–U": api/schemas/s-u.md
+          - "V–Z": api/schemas/v-z.md
   - Binary formats:
       - Index: formats/README.md
       - Photon transport: formats/photon-transport.md
