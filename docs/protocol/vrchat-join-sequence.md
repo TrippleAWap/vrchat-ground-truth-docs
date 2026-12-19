@@ -11,18 +11,18 @@ code tables:
 - **`photon-deep-transport.md`** — the Photon transport stack (Init handshake, eNet reliability, encryption).
 - **`vrchat-photon.md`** §2 — the confirmed auth/connection sequence this doc expands.
 - **`vrchat-api.md`** — REST surface (login, instances, travel token, eos token).
-- **`vrchat-eac.md`** / **`EAC_NEXT_STEPS.md`** — the server-side EAC gate and everything proven about op226 `32752`.
+- **`vrchat-eac.md`** — the server-side EAC gate and everything proven about op226 `32752`.
 
 Confidence tags: `[confirmed]` = in a cited source doc; `[capture]` = observed live this
-project; `[openvrc]` = how our client implements it (path:line); `SPEC-GAP:` = unverified.
+project; `SPEC-GAP:` = unverified.
 
 ---
 
 ## 0. The whole thing at a glance
 
 ```
-            CLIENT                         VRCHAT API (HTTPS)        PHOTON (ns/master=WSS, gameserver=UDP)         EAC DONOR / EOS
-            ──────                         ─────────────────         ──────────────────────────────────            ───────────────
+            CLIENT                         VRCHAT API (HTTPS)        PHOTON (ns/master=WSS, gameserver=UDP)         EOS / EAC
+            ──────                         ─────────────────         ──────────────────────────────────            ─────────
  P0  launch ─ login ──────────────────────▶ POST /auth (web)  or  POST /auth/steam (Steam ticket)
             ◀───────────── authcookie  (+ maybe requiresTwoFactorAuth → POST /auth/twofactorauth/{m}/verify)
             ─ GET /auth/user/eos/token ───▶
@@ -47,11 +47,8 @@ project; `[openvrc]` = how our client implements it (path:line); `SPEC-GAP:` = u
 ```
 
 The **single blocker** for a reimplemented client is the P4 return code: a valid session
-gets `0`; ours gets `32752`. Everything below P4 is reproduced byte-for-byte by openvrc
-(see `EAC_NEXT_STEPS.md`); the gate is the server-side AuthCookie EAC bit set back at P2.
-
-openvrc's driver for P1–P5 is `VrcSession::join` (`crates/vrc-net/src/session.rs:363`); its
-7-step doc comment (`session.rs:350`) maps 1:1 onto the phases below.
+gets `0`, an invalid one gets `32752`. The gate is the server-side AuthCookie EAC bit set
+back at P2.
 
 ---
 
@@ -63,32 +60,30 @@ BouncyCastle with a pinned server key (so a MITM is refused; see `vrchat-mitm-20
 Every request carries the build-identity headers (constant per build): `X-Platform`,
 `X-Client-Version`, `X-GameServer-Version`, `X-Unity-Version` (`6000.0.67f1-DWR`), `X-Store`,
 `X-VRC-Client-Framework`, plus the per-install `X-MacAddress` (hwid) and a `User-Agent`
-[capture 2026-12-06; `vrchat-api.md` §1]. openvrc sets these in `crates/vrc-api/src/client.rs:98`.
+[capture 2026-12-06; `vrchat-api.md` §1].
 
 Two login provenances exist:
 
-| Path | Request | openvrc |
-|---|---|---|
-| **Web** (username+password) | `GET/POST /auth/user` with HTTP Basic | `VrcClient::login` (`vrc-api/src/client.rs:432`) |
-| **Steam** (session ticket) | `POST /auth/steam` with the hex Steam auth ticket | `VrcClient::login_steam` (`vrc-api/src/client.rs:455`) |
+| Path | Request |
+|---|---|
+| **Web** (username+password) | `GET/POST /auth/user` with HTTP Basic |
+| **Steam** (session ticket) | `POST /auth/steam` with the hex Steam auth ticket |
 
 If the account has 2FA, login returns `{"requiresTwoFactorAuth":[...]}` instead of a user;
 the client then `POST /auth/twofactorauth/{method}/verify` with the code, where method ∈
-`totp` | `otp` | `emailotp` [confirmed: `vrc-api/src/auth.rs:88`]. On success the server sets
+`totp` | `otp` | `emailotp` [confirmed: capture]. On success the server sets
 the **`auth` cookie** (`authcookie_<uuid>`) — this cookie, *not a JWT*, is what later rides
 in the Photon op231 auth query [capture 2026-12-07; `vrchat-photon.md` §2.2].
 
 **EAC/EOS side-channel (desktop only).** Independently of the join, the client mints its EOS
-identity: `GET /auth/user/eos/token` → a `VrcEosProvider` JWT (~60 s lifetime)
-[`vrc-api/src/client.rs:576`], feeds it to `EOS_Connect_Login` (Type 9) → then
-`EOS_AntiCheatClient_BeginSession`. On retail this is driven by the EAC-protected launcher;
-openvrc relays it through the donor (`ensure_eac_session`, `session.rs:586`). **This is done
-at login time, before any Photon traffic** — and that ordering matters: VRChat's webhook
-(Phase 2) reads EOS/EAC state that must already be established [capture; `EAC_NEXT_STEPS.md`;
-`../EAC_NEXT_STEPS.md`].
+identity: `GET /auth/user/eos/token` → a `VrcEosProvider` JWT (~60 s lifetime), feeds it to
+`EOS_Connect_Login` (Type 9) → then `EOS_AntiCheatClient_BeginSession`. On retail this is
+driven by the EAC-protected launcher. **This is done at login time, before any Photon
+traffic** — and that ordering matters: VRChat's webhook (Phase 2) reads EOS/EAC state that
+must already be established [capture; `vrchat-eac.md`].
 
-SPEC-GAP: hwid derivation (40 hex, format known, algorithm not) — do not fabricate; openvrc
-uses a random-but-stable value (`generate_hwid`). Proven not to be the op226 gate (real hwid tried).
+SPEC-GAP: hwid derivation (40 hex, format known, algorithm not). A random-but-stable value
+is accepted; proven not to be the op226 gate (real hwid tried).
 
 ---
 
@@ -99,14 +94,13 @@ uses a random-but-stable value (`generate_hwid`). Proven not to be the op226 gat
 1. **`GET /api/1/instances/{worldId}:{instanceId}~<tags>`** — the full location descriptor is
    the path, tags included [capture 2026-12-04; `vrchat-api.md` §3]. Returns the world,
    capacity, and crucially the **`~region(<r>)`** that decides which Photon region to use.
-   openvrc: `get_instance` (`crates/vrc-api/src/endpoints.rs:214`); region extracted by
-   `resolve_photon_region` before anything hits Photon (`session.rs:350` step 1).
+   The `~region(<r>)` is extracted before anything hits Photon.
 2. **Travel token (two-step, 2026):**
    - `POST /travel/{loc}/request` — registers the travel.
    - `GET /travel/{loc}/token` — returns `{ token, canModerateInstance }`, the token being a
      **JWE** that becomes Photon room property **key 2** at JoinGame #2.
-   openvrc: `get_join_token` (`endpoints.rs:252`). The older `POST /instances/{loc}/join` and
-   the `/shortName`→`secureName` routes are superseded [capture; `endpoints.rs:244`].
+   The older `POST /instances/{loc}/join` and the `/shortName`→`secureName` routes are
+   superseded [capture].
 
 SPEC-GAP: the exact sub-path spelling (`/request` + `/token` vs a single `GET /travel/{loc}`)
 is assembled from encrypted literals and not caught on the wire; successful GETs aren't logged
@@ -122,9 +116,7 @@ NameServer (`wss://ns.photonengine.io` / regional `ns-<r>.photonengine.io`, :443
 
 The client sends **op231 AuthenticateOnce** — VRChat uses AuthenticateOnce (231), not
 Authenticate (230), so the custom-auth runs once per session rather than per server
-[`vrchat-photon.md` §2.1]. openvrc: `authenticate` → `connect_to_master` (`session.rs:559`,
-`session.rs:577`), which the realtime client turns into the NameServer handshake
-(`crates/photon-realtime/src/client.rs:129`).
+[`vrchat-photon.md` §2.1].
 
 **op231 request params** [confirmed: `vrchat-photon.md` §2.2; capture 2026-12-07]:
 
@@ -142,8 +134,7 @@ Param-216 query, live [capture 2026-12-07]:
 ```
 token=authcookie_<uuid>&user=usr_<id>&hwid=<40hex>&platform=standalonewindows&unityVersion=6000.0.67f1-DWR
 ```
-Five fields, this order. The `token` is the Phase-0 `auth` cookie. openvrc builds it in
-`auth_values()` and it is byte-identical to retail [capture; `EAC_NEXT_STEPS.md` pt6]. There
+Five fields, this order. The `token` is the Phase-0 `auth` cookie [capture]. There
 is **no** param 214 (it's a GET-style query, not a POST form), and no EAC/EOS/nonce field.
 
 **The webhook (the actual gate).** Photon forwards the custom-auth params to VRChat's
@@ -151,12 +142,12 @@ server-side custom-auth webhook. The webhook validates the cookie **and** writes
 `AuthCookie` (a `Dictionary<string,object>` on the Photon session) that encodes the account's
 EAC/validity status, derived from the EOS/EAC session established in Phase 0. This decision is
 entirely server-side and **not reflected in anything the client receives** — proven because
-openvrc's response parser reads every returned key and still reaches ConnectedToMaster, yet
-op226 later fails [capture; `vrchat-eac.md` §2026-12-05; `EAC_NEXT_STEPS.md`]. The managed
-hook `OnCustomAuthenticationResponse(Dictionary<string,object>)` fires here on success.
+a reimplemented client that reads every returned key still reaches ConnectedToMaster, yet
+op226 later fails [capture; `vrchat-eac.md` §2026-12-05]. The managed hook
+`OnCustomAuthenticationResponse(Dictionary<string,object>)` fires here on success.
 
 **op231 response** (OperationResponse 231, retCode 0) — NameServer form
-[confirmed: `photon-realtime/src/response.rs:42`; capture]:
+[confirmed: capture]:
 
 | Param | Name | Meaning |
 |---:|---|---|
@@ -169,8 +160,7 @@ hook `OnCustomAuthenticationResponse(Dictionary<string,object>)` fires here on s
 | 245 | Data | custom data |
 
 There is **no client-visible AuthCookie key** — the EAC bit never leaves the server
-[capture; `EAC_NEXT_STEPS.md` pt6]. openvrc parses this in `AuthResponse::parse`
-(`response.rs:42`) and stores token 221 for reuse.
+[capture]. Token 221 is stored for reuse on the Master token-shortcut.
 
 ---
 
@@ -182,16 +172,15 @@ The client connects to the Master over WSS and re-authenticates using the **toke
 (present the 221 secret instead of re-running custom auth). Then:
 
 - **op226 JoinGame #1** — params `{255 RoomName (location), 215 JoinMode:1}` [`vrchat-photon.md`
-  §2.1; `session.rs:356` step 4]. This is the matchmaking/redirect probe; the Master answers
+  §2.1]. This is the matchmaking/redirect probe; the Master answers
   with the **GameServer address (230)** to connect to. SPEC-GAP: the source doesn't state
   JoinGame #1's exact response shape; treated as a redirect [`vrchat-photon.md` §2.1].
 
 - **Region switch.** If the instance's `~region(<r>)` differs from the region the client's
   Master is on, the client drops the connection and re-authenticates on the target region.
   This recycles the EAC anti-cheat session: **AntiCheat EndSession → BeginSession**
-  [capture 2026-12-04, `runtime-capture-2026-12-04.md` §"join state machine order"]. openvrc
-  forces a fresh NameServer AuthenticateOnce when the region differs (`session.rs:350` step 1,
-  §2.2 note at `session.rs:537`).
+  [capture 2026-12-04, `runtime-capture-2026-12-04.md` §"join state machine order"]. A fresh
+  NameServer AuthenticateOnce runs when the region differs.
 
 Client log order here [capture 2026-12-04]: `OnConnectedToMaster` → `Requesting join token`
 → (`Switching to network region <r>` + EAC cycle) → `OnCustomAuthenticationResponse` →
@@ -223,8 +212,7 @@ See `photon-deep-transport.md` for the eNet/encryption handshake on this socket.
    | 249 | PlayerProperties | string-keyed Hashtable: `faceTrackingVersion`, `modTag`, `isInvisible`, `inVRMode`, `showSocialRank`, `showGroupBadgeToOthers`, `groupOnNameplate`, `useImpostorAsFallback` [capture, decoded] |
    | 248 | GameProperties | byte-keyed: 253 IsOpen=true, 254 IsVisible=false, 250 PropsListedInLobby → **key 2 = the Phase-1 instance JWE token** |
 
-   openvrc sends JoinGame #2 via `join_game_server` (`photon-realtime/src/client.rs:156`,
-   `:1075`); it is byte-aligned to a passing retail client [capture; `EAC_NEXT_STEPS.md` pt4].
+   This JoinGame #2 is byte-aligned to a passing retail client [capture].
 
 3. **Server-side BeforeJoin.** A Photon server plugin named **"Network" (version "1")** runs its
    `BeforeJoin` hook, reads the session's `AuthCookie` EAC bit (set in Phase 2), and decides:
@@ -237,16 +225,15 @@ See `photon-deep-transport.md` for the eNet/encryption handshake on this socket.
    | **EAC reject** | **`32752`** (PluginReportedError) | empty `debugMessage` — the plugin's `Fail("")` |
 
    The success body's plugin identity (`201"Network"/200"1"`) is the very plugin that made the
-   reject decision. openvrc handles the `32752` branch at `session.rs:498`+ (it logs the EAC
-   gate and stays on the Master for a retry).
+   reject decision.
 
-**What is proven about the 32752 branch** [capture; `EAC_NEXT_STEPS.md` pt1–pt9]:
+**What is proven about the 32752 branch** [capture]:
 - Every client-observable input to this op226 — params, op231 params, hwid, the travel token,
-  REST headers, the donor EAC relay sequence — is byte-matched to a *passing* retail client on
-  the same account/machine/donor, and it still fails. So the gate is **not** anything the
+  REST headers, the EAC message exchange — can be byte-matched to a *passing* retail client on
+  the same account and machine, and it still fails. So the gate is **not** anything the
   client sends.
-- It is **per-connection**, not per-account: retail in-world on the same account doesn't help
-  openvrc's separate Photon connection.
+- It is **per-connection**, not per-account: retail in-world on the same account does not help
+  a separate Photon connection.
 - It fires **before** any EAC message loop (Phase 5 event 66 is post-join), so the event-66
   loop is not the gate.
 - Conclusion: the gate is the server-side AuthCookie EAC bit, bound to the genuine client's
@@ -260,20 +247,17 @@ See `photon-deep-transport.md` for the eNet/encryption handshake on this socket.
 On a `0` response the client is in the room. What starts:
 
 1. **PhotonEncryptorPlugin.dll loads** (its `egencrypt2`/`egdecrypt2` appear) — a reliable
-   "we reached the game server / op226 passed" signal [capture; `../EAC_NEXT_STEPS.md`].
-2. **Post-join raises** [openvrc `session.rs:357` step 7]: `op253 {244:34}` (rate-limit table),
+   "reached the game server / op226 passed" signal [capture].
+2. **Post-join raises** [capture]: `op253 {244:34}` (rate-limit table),
    `op253 {244:202}` instantiate (`{0:"VRCPlayer", 4:viewIds, 6:serverTime, 7:instId}`), and an
    event 3 (sync request) to the master [capture, decoded in `photon-deep-events.md`].
 3. **EAC event-66 loop** begins ~3.9 s after join and runs continuously: server → client
    **Event 66** `{245: byte[] EOS blob}`; client → server **op253 RaiseEvent** `{244:Byte(66),
    245: byte[] blob}`. EAC disconnects you if you stop replying. Fully decoded both directions
-   in `photon-deep-events.md` / `photon-wire-reference-2026-12-06.md`. openvrc currently
-   **drops** event 66 (`crates/vrc-net/src/events.rs:393` → `Ignored`), harmless for reaching
-   op226 but required to stay in-world long-term.
+   in `photon-deep-events.md` / `photon-wire-reference-2026-12-06.md`. The loop is not
+   required to reach op226 but is required to stay in-world long-term.
 4. **Token refresh — Event 223 (PhotonAuthEvent).** Mid-session the server pushes a new token
-   in param 221; the client replaces its stored token. openvrc: `on_event` handles
-   `EventCode::AUTH_EVENT` (223) → `replace_token` (`photon-realtime/src/client.rs:671`,
-   `:658`); the same `replace_token` also runs from `apply_auth_response` (`:812`).
+   in param 221; the client replaces its stored token (`EventCode::AUTH_EVENT` = 223).
 
 From here the normal gameplay event stream flows (voice 1, movement 12, object sync 16,
 Udon 10/11/18, etc.) — see `photon-deep-events.md`.
@@ -285,7 +269,7 @@ Udon 10/11/18, etc.) — see `photon-deep-events.md`.
 | Symptom | returnCode | Where | Meaning |
 |---|---:|---|---|
 | op231 custom auth rejected | 32755 CustomAuthenticationFailed | NameServer | bad/expired authcookie or webhook reject at the auth step |
-| op231 ticket expired | 32753 | any | session token stale → re-run NameServer AuthOnce (`session.rs:770`) |
+| op231 ticket expired | 32753 | any | session token stale → re-run NameServer AuthOnce |
 | **op226 EAC reject** | **32752 PluginReportedError** | GameServer BeforeJoin | **the live-join blocker** — AuthCookie EAC bit invalid; `debugMessage` empty |
 | op226 plugin mismatch | 32751 | GameServer | server plugin version mismatch |
 | op226 join races | 32746–32750 | GameServer | already-joined / inactive / excluded / active joiner |
@@ -337,7 +321,7 @@ exists on iOS:**
 - No `GET /auth/user/eos/token` (that provider is EOS/desktop-specific).
 - The cross-platform `NativeAppAPI.RequestIntegrityToken(requestHash) → ReceiveIntegrityToken(token)`
   bridge still exists (same managed signatures as desktop; see
-  `vrchat-il2cpp-dumps` / `../EAC_NEXT_STEPS.md` pt9), but on iOS the token is minted by
+  `vrchat-il2cpp-dumps`), but on iOS the token is minted by
   **native Apple device attestation**, bridged in from Objective-C. `SPEC-GAP:` the exact
   Apple API is not in the managed decompile — most likely **App Attest**
   (`DCAppAttestService`) and/or **DeviceCheck**, but this is inference, not evidence (the
@@ -346,10 +330,10 @@ exists on iOS:**
 
 So on iOS the op226 **BeforeJoin gate is the same mechanism** — the server's "Network"
 plugin reads the AuthCookie integrity bit and returns `32752` `Fail("")` if it's not set —
-but the bit is established by Apple attestation instead of EAC. For the openvrc live-join
-work this means the iOS path is **not** a shortcut: it trades an EAC gate for an Apple
-App-Attest gate (hardware-backed, per-device key in the Secure Enclave), which a
-reimplemented client can forge even less than EAC. `SPEC-GAP:` where iOS submits its
+but the bit is established by Apple attestation instead of EAC. This means the iOS path is
+**not** a shortcut for a reimplemented client: it trades an EAC gate for an Apple App-Attest
+gate (hardware-backed, per-device key in the Secure Enclave), which is harder to forge than
+EAC, not easier. `SPEC-GAP:` where iOS submits its
 integrity token (REST endpoint vs a Photon param) is uncaptured.
 
 **Not join-relevant but platform context:** in-app purchases use

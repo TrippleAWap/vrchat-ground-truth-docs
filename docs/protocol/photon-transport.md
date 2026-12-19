@@ -1,6 +1,6 @@
 # Photon UDP transport ("eNet") — byte-level spec
 
-Status: research notes for OpenVRC. Covers the reliable-UDP layer used by the Photon .NET client
+Status: research notes. Covers the reliable-UDP layer used by the Photon .NET client
 (`Photon3Unity3D.dll`: `EnetPeer`, `EnetChannel`, `NCommand`, `PeerBase`, `TPeer`), the 2-byte
 message header inside command payloads, the Init message, and both encryption layers.
 Serialization of operation/event bodies (GpBinaryV16 / V18) is **out of scope**; see
@@ -566,7 +566,7 @@ CBC, PKCS7). [confirmed: L EncryptorManaged/CryptoBase.cs, Encryptor.cs; L/EnetP
   [confirmed: M/EnetPeer.cs `ApplyRandomizedSequenceNumbers`, `ExecuteCommand case 3`;
   M/PhotonPeer.cs `RandomizedSequenceNumbers = encryptionSecret`]
 
-Implication for OpenVRC: a client that connects to Game/Master servers after a NameServer auth
+Implication: a client that connects to Game/Master servers after a NameServer auth
 with mode 13 must implement the native GCM framing to be compatible. This is the largest gap.
 
 ---

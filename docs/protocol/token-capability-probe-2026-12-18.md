@@ -16,7 +16,7 @@ capability**, and **rate limits**. Supersedes the inferred claims in the first c
   hex (the install's hwid; redacted here). This matched the §2.5 prediction — but the hwid
   turns out **not** to be enforced on the REST layer (see §1).
 - Probes were read-only `GET`s via Python `urllib` (no SDK), one request per cell except the
-  rate ramps. Scripts live in the session scratchpad and are **not** committed; **no token
+  rate ramps. The probe scripts are not published; **no token
   value, EOS JWT, hwid, or userId is stored in the repo.**
 - API reachable at probe time (`GET /api/1/time` → 200), even though github.com was down.
 
@@ -82,8 +82,7 @@ Everything else tested is identical across the two classes.
 > **Why this matters for live-join.** The EOS token is the entry point to the EOS / EAC
 > stack. A pure web/login session — the kind a headless bot mints from username+password or
 > Steam — **cannot obtain one**; only a session minted inside the game client, presented in
-> client mode, can. This lines up with the op226 / EAC analysis (`vrchat-join-sequence.md`,
-> `../EAC_NEXT_STEPS.md`): the client-only EOS path is another expression of the same
+> client mode, can. This lines up with the op226 / EAC analysis (`vrchat-join-sequence.md`): the client-only EOS path is another expression of the same
 > client-attestation gate, not a way around it.
 
 ## 3. Rate limits — a single shared bucket, not per-class
@@ -145,5 +144,4 @@ point, not pursued further.
 ## Sources
 
 - Live probe, this machine, 2026-12-18, against `https://api.vrchat.cloud/api/1`.
-- Token-handling reference: a reference client `src/api/{mod,jar,auth}.rs`; OpenVRC
-  `crates/vrc-api/src/client.rs`; `vrchat-api.md` §1.2, §2.3, §2.5, §4.
+- Token-handling reference: `vrchat-api.md` §1.2, §2.3, §2.5, §4.

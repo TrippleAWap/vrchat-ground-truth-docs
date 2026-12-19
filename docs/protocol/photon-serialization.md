@@ -708,12 +708,12 @@ F3 03 E2  00 00  08  01  FE 0B 05
 
 ---
 
-## 8. Implementation notes for OpenVRC (Rust)
+## 8. Encoding and decoding notes
 
-- Model values as one enum (`Null, Bool, Byte, Short, Int, Long, Float, Double, String, ByteArray, IntArray, ..., Hashtable(Vec<(Value,Value)>), Dictionary{key_ty,val_ty,entries}, ObjectArray, Custom{code,bytes}, ...`). Keep the *wire type* (for example Int1 vs CompressedInt) out of the value. Only the writer picks the compact form, so that round-trips are canonical, not byte-identical.
-- Store Hashtable entries in order (Vec) so a re-encode keeps wire order. Photon's .NET Hashtable order is not specified, so never rely on order semantically.
-- Reject unknown type codes hard, and bound every length against the remaining buffer. SE-P16 checks `length <= Available` for custom types, and T-P18 throws on short reads through `ReadExactly`/`checked` casts `[confirmed: SE-P16, T-P18]`.
-- Fuzz both codecs, since lengths come from untrusted peers.
+- A decoded value should carry only its logical type, not the *wire type* (for example Int1 vs CompressedInt): the encoder picks the compact form, so round-trips are canonical rather than byte-identical.
+- Hashtable entries should be kept in wire order on decode. Photon's .NET Hashtable order is not specified, so order must never be relied on semantically.
+- Unknown type codes should be rejected and every length bounded against the remaining buffer. SE-P16 checks `length <= Available` for custom types, and T-P18 throws on short reads through `ReadExactly`/`checked` casts `[confirmed: SE-P16, T-P18]`.
+- Lengths come from untrusted peers, so both codecs should be fuzzed.
 
 ## 9. Gaps / TODO
 

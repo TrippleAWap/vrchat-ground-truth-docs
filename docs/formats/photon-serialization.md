@@ -4,8 +4,8 @@ How a single Photon value (scalar, string, array, `Hashtable`, `Dictionary`,
 custom type, or nested operation/event) is encoded as bytes, in both of Photon's
 "GpBinary" serialization protocols: **Protocol16** (GpBinaryV16, big-endian, fixed
 widths) and **Protocol18** (GpBinaryV18, little-endian, varints). VRChat uses
-Protocol18 (`docs/protocol/vrchat-photon.md` §1); Protocol16 is implemented for
-completeness and tests. This page sits between the transport and the message layer:
+Protocol18 (`docs/protocol/vrchat-photon.md` §1); Protocol16 is documented for
+completeness. This page sits between the transport and the message layer:
 the eNet-style UDP commands that carry the bytes are in
 [photon-transport.md](photon-transport.md); the `F3 <msgType>` envelope, the top-level
 OperationRequest / OperationResponse / EventData / DisconnectMessage bodies, and every
@@ -23,8 +23,8 @@ are in [vrchat-events.md](vrchat-events.md) and [vrchat-movement.md](vrchat-move
   `varint` (no zigzag, max `u32`). `int` and `long` values are zigzag `varint` or one of
   the compact 1-/2-byte forms. The parameter-table count is a single `u8`.
 - **Custom-type payloads** are opaque bytes; their inner byte order is set by the
-  registered codec, not by the protocol. Every codec in `custom.rs` is **big-endian**
-  in both protocols.
+  registered codec, not by the protocol. Every known custom codec (see `enum PhotonCustomTypeCode`)
+  is **big-endian** in both protocols.
 - Strings are UTF-8 with a byte-length prefix, no terminator. Invalid UTF-8 is an error.
 - `f32`/`f64` are IEEE-754 bit patterns.
 - No alignment or padding anywhere.
@@ -41,14 +41,14 @@ are in [vrchat-events.md](vrchat-events.md) and [vrchat-movement.md](vrchat-move
   alone; it appears where a container header already fixed the type (array elements,
   fixed-type dictionary keys/values).
 
-Protocol18 varint rules (`crates/photon-proto/src/protocol18.rs:102`):
+Protocol18 varint rules:
 
 - `varint` (unsigned LEB128): 7 bits per byte, least-significant group first, bit
   `0x80` = more bytes follow. Readers stop after 5 bytes for 32-bit values and 10 bytes
   for 64-bit values; overflow is an error.
 - zigzag: `enc32(v) = (v << 1) ^ (v >> 31)`, `enc64(v) = (v << 1) ^ (v >> 63)`,
   `dec(u) = (u >> 1) ^ -(u & 1)`.
-- Examples (from `crates/photon-proto/tests/vectors.rs:84`): 0 = `00`, 127 = `7F`,
+- Examples: 0 = `00`, 127 = `7F`,
   128 = `80 01`, 300 = `AC 02`, 16384 = `80 80 01`.
 
 ## Overview
@@ -70,13 +70,9 @@ Protocol16                          Protocol18
   custom     'c'  code, i16 len, bytes              0x13 code / 0x80+code, varint len, bytes
 ```
 
-Decoders bound every count by the bytes left in the input and cap container nesting at
-`CodecOptions::max_depth` (default 64), see `crates/photon-proto/src/codec.rs:34`.
-
 ## Enums
 
 ### enum P16TypeCode
-Source: `crates/photon-proto/src/protocol16.rs:19`.
 
 ASCII-letter type codes. Payload widths are big-endian. "count16" = `bei16` count,
 "len32" = `bei32` length.
@@ -110,7 +106,6 @@ enum class P16TypeCode : u8 {
 Any other byte is an error ("unknown type code").
 
 ### enum P18TypeCode
-Source: `crates/photon-proto/src/protocol18.rs:20`.
 
 Payload widths are little-endian. Typed array codes are `0x40 OR elementCode`
 (`0x43` = `0x40 OR Byte`).
@@ -147,7 +142,7 @@ enum class P18TypeCode : u8 {
     ShortZero           = 29,   // no payload; (short)0
     IntZero             = 30,   // no payload; 0
     LongZero            = 31,   // no payload; 0L
-    FloatZero           = 32,   // [uncertain] no payload; 0.0f. Always read; written only if compact_float_zero (default off)
+    FloatZero           = 32,   // [uncertain] no payload; 0.0f. Always read; whether writers emit it is uncertain (see Open questions)
     DoubleZero          = 33,   // [uncertain] no payload; 0.0. Same rule as FloatZero
     ByteZero            = 34,   // no payload; (byte)0
     Array               = 0x40, // 64. array of arrays: struct P18ArrayOfArrays
@@ -164,7 +159,7 @@ enum class P18TypeCode : u8 {
     HashtableArray      = 0x55, // 85. struct P18HashtableArray
     CustomTypeSlim      = 0x80, // 128. [uncertain] first of the range 0x80..0xE4 (128..228): slim custom form,
                                 // custom code = value - 128: struct P18CustomSlim. Writers emit 128..227
-                                // (code < 100); readers accept up to max_slim_custom_type (default 228)
+                                // (code < 100); readers accept up to 228
     CustomTypeSlimMax   = 0xE4, // 228. [uncertain] last slim code readers accept by default (see CustomTypeSlim)
 };
 ```
@@ -172,8 +167,8 @@ enum class P18TypeCode : u8 {
 Codes 1, 22, 35..63, 65, 72, 75..82, 86..127 and 229..255 are not defined; readers
 return an error.
 
-Typed `int` writer selection (`crates/photon-proto/src/protocol18.rs:780`; `long` uses
-the same ranges with codes 31/15/17/16/18/10, `protocol18.rs:801`):
+Typed `int` writer selection (`long` uses the same ranges with codes
+31/15/17/16/18/10):
 
 | Value range | Bytes written |
 |---|---|
@@ -190,13 +185,10 @@ Readers accept every form above for the matching type, so round trips are canoni
 not byte-identical.
 
 ### enum PhotonCustomTypeCode
-Source: `crates/photon-proto/src/custom.rs:281`.
 
 The custom code carried by `struct P16Custom` / `struct P18Custom` /
-`struct P18CustomSlim`. Registries: `CustomTypeRegistry::pun()` registers
-W/V/Q(w,x,y,z)/P; `CustomTypeRegistry::vrchat_legacy()` registers V/Q(x,y,z,w)/P/d/e
-(`crates/photon-proto/src/custom.rs:214`, `custom.rs:232`). The default `Codec` registry
-is empty: every custom value then decodes as raw bytes. (VRChat's own view of these
+`struct P18CustomSlim`. PUN registers W/V/Q(w,x,y,z)/P; HIST-2021 VRChat registers
+V/Q(x,y,z,w)/P/d/e. A custom code with no registered codec is carried as raw bytes. (VRChat's own view of these
 codes is `enum VrcCustomTypeCode` in [vrchat-events.md](vrchat-events.md).)
 
 ```cpp
@@ -214,23 +206,21 @@ enum class PhotonCustomTypeCode : u8 {
 ```
 
 ### enum PhotonSerializationProtocol
-Source: `crates/photon-proto/src/codec.rs:14`.
 
-In-memory Rust enum `Protocol` (no wire byte; the `u8` below is notional). The protocol
+No wire byte; the `u8` below is notional. The protocol
 is announced by the two version bytes in the Init command (see
 [photon-transport.md](photon-transport.md), `enum InitSerializationProtocol` there).
 
 ```cpp
 enum class PhotonSerializationProtocol : u8 {
     Protocol16 = 0, // GpBinaryV16. Init version bytes 01 06
-    Protocol18 = 1, // GpBinaryV18. Init version bytes 01 08. Crate default; VRChat uses this
+    Protocol18 = 1, // GpBinaryV18. Init version bytes 01 08. VRChat uses this
 };
 ```
 
 ## Structures
 
 ### struct P16TypedValue
-Source: `crates/photon-proto/src/protocol16.rs:215`.
 
 Notation helper for "typed value" in the structures below.
 
@@ -242,7 +232,6 @@ struct P16TypedValue {
 ```
 
 ### struct P16String
-Source: `crates/photon-proto/src/protocol16.rs:210`.
 
 Typed form: `73` + this.
 
@@ -254,7 +243,6 @@ struct P16String {
 ```
 
 ### struct P16ByteArray
-Source: `crates/photon-proto/src/protocol16.rs:271`.
 
 Typed form: `78` + this.
 
@@ -266,10 +254,9 @@ struct P16ByteArray {
 ```
 
 ### struct P16LegacyIntArray
-Source: `crates/photon-proto/src/protocol16.rs:263`.
 
 Typed form: `6E` + this. Read only; the writer emits int[] as `struct P16TypedArray`
-with element `'i'`. Test vector: `crates/photon-proto/tests/vectors.rs:271`.
+with element `'i'`.
 
 ```cpp
 struct P16LegacyIntArray {
@@ -279,7 +266,6 @@ struct P16LegacyIntArray {
 ```
 
 ### struct P16StringArray
-Source: `crates/photon-proto/src/protocol16.rs:247`.
 
 Typed form: `61` + this. The reader also accepts `79 count 73 ...` (typed array of
 `'s'`) as string[].
@@ -292,7 +278,6 @@ struct P16StringArray {
 ```
 
 ### struct P16ObjectArray
-Source: `crates/photon-proto/src/protocol16.rs:276`.
 
 Typed form: `7A` + this.
 
@@ -304,7 +289,6 @@ struct P16ObjectArray {
 ```
 
 ### struct P16Hashtable
-Source: `crates/photon-proto/src/protocol16.rs:376`.
 
 Typed form: `68` + this. Entry order is preserved (`Hashtable` is a `Vec`).
 
@@ -317,7 +301,6 @@ struct P16Hashtable {
 ```
 
 ### struct P16Dictionary
-Source: `crates/photon-proto/src/protocol16.rs:239`.
 
 Typed form: `44` + this. Allowed header types (reader and writer): 0, 0x2A (read only),
 `o b k i l f d s x a z h c`. `'D'` and `'y'` are rejected (Protocol16 cannot nest
@@ -335,10 +318,8 @@ struct P16Dictionary {
 ```
 
 ### struct P16TypedArray
-Source: `crates/photon-proto/src/protocol16.rs:290`.
 
-Typed form: `79` + this. Test vectors: `crates/photon-proto/tests/vectors.rs:287`,
-`vectors.rs:293`. Element payloads by `element_type`:
+Typed form: `79` + this. Element payloads by `element_type`:
 
 - `'b'`: `count` bytes (byte[]); `'o'`: `count` bytes, non-zero = true (bool[]).
 - `'k'`, `'i'`, `'l'`, `'f'`, `'d'`: `count` x `i16`/`i32`/`i64`/`f32`/`f64` BE.
@@ -363,7 +344,6 @@ struct P16TypedArray {
 ```
 
 ### struct P16Custom
-Source: `crates/photon-proto/src/protocol16.rs:252`.
 
 Typed form: `63` + this. Untyped (fixed Dictionary type `'c'`): same layout.
 
@@ -376,7 +356,6 @@ struct P16Custom {
 ```
 
 ### struct P16ParameterTable
-Source: `crates/photon-proto/src/protocol16.rs:425`.
 
 Parameter codes: [photon-messages.md](photon-messages.md).
 
@@ -388,9 +367,8 @@ struct P16ParameterTable {
 ```
 
 ### struct P16OperationRequestValue
-Source: `crates/photon-proto/src/protocol16.rs:447`.
 
-Nested value form: `71` (request) or `65` (EventData, `protocol16.rs:463`) + this.
+Nested value form: `71` (request) or `65` (EventData) + this.
 Identical to the top-level body in [photon-messages.md](photon-messages.md).
 
 ```cpp
@@ -401,9 +379,8 @@ struct P16OperationRequestValue {
 ```
 
 ### struct P16OperationResponseValue
-Source: `crates/photon-proto/src/protocol16.rs:454`.
 
-Nested value form: `70` + this. Test vector: `crates/photon-proto/tests/vectors.rs:303`.
+Nested value form: `70` + this.
 
 ```cpp
 struct P16OperationResponseValue {
@@ -416,7 +393,6 @@ struct P16OperationResponseValue {
 ```
 
 ### struct P18TypedValue
-Source: `crates/photon-proto/src/protocol18.rs:338`.
 
 Notation helper for "typed value" in the structures below.
 
@@ -428,9 +404,8 @@ struct P18TypedValue {
 ```
 
 ### struct P18String
-Source: `crates/photon-proto/src/protocol18.rs:332`.
 
-Typed form: `07` + this. Test vector: `crates/photon-proto/tests/vectors.rs:77`.
+Typed form: `07` + this.
 
 ```cpp
 struct P18String {
@@ -440,9 +415,8 @@ struct P18String {
 ```
 
 ### struct P18ByteArray
-Source: `crates/photon-proto/src/protocol18.rs:420`.
 
-Typed form: `43` + this. Test vector: `crates/photon-proto/tests/vectors.rs:164`.
+Typed form: `43` + this.
 
 ```cpp
 struct P18ByteArray {
@@ -452,9 +426,8 @@ struct P18ByteArray {
 ```
 
 ### struct P18BooleanArray
-Source: `crates/photon-proto/src/protocol18.rs:415`.
 
-Typed form: `42` + this. Test vector: `crates/photon-proto/tests/vectors.rs:170`.
+Typed form: `42` + this.
 
 ```cpp
 struct P18BooleanArray {
@@ -465,7 +438,6 @@ struct P18BooleanArray {
 ```
 
 ### struct P18FixedWidthArray
-Source: `crates/photon-proto/src/protocol18.rs:424`.
 
 ```cpp
 struct P18FixedWidthArray {
@@ -477,20 +449,16 @@ struct P18FixedWidthArray {
 ```
 
 ### struct P18CompressedIntArray
-Source: `crates/photon-proto/src/protocol18.rs:440`.
-
-Test vector: `crates/photon-proto/tests/vectors.rs:163`.
 
 ```cpp
 struct P18CompressedIntArray {
     VAR(varint, count);                       // element count
     VAR(zigzag_varint, items, count);         // 32-bit for 49 int[], 64-bit for 4A long[]
-                                              // (protocol18.rs:444). No Int1/Int2 compact forms inside arrays
+                                              // No Int1/Int2 compact forms inside arrays
 };
 ```
 
 ### struct P18StringArray
-Source: `crates/photon-proto/src/protocol18.rs:436`.
 
 Typed form: `47` + this.
 
@@ -502,7 +470,6 @@ struct P18StringArray {
 ```
 
 ### struct P18ObjectArray
-Source: `crates/photon-proto/src/protocol18.rs:388`.
 
 Typed form: `17` + this.
 
@@ -514,7 +481,6 @@ struct P18ObjectArray {
 ```
 
 ### struct P18ArrayOfArrays
-Source: `crates/photon-proto/src/protocol18.rs:407`.
 
 Typed form: `40` + this. Same layout as `struct P18ObjectArray`; the reader does not
 check that elements are arrays.
@@ -527,9 +493,8 @@ struct P18ArrayOfArrays {
 ```
 
 ### struct P18Hashtable
-Source: `crates/photon-proto/src/protocol18.rs:495`.
 
-Typed form: `15` + this. Test vector: `crates/photon-proto/tests/vectors.rs:172`.
+Typed form: `15` + this.
 
 ```cpp
 struct P18Hashtable {
@@ -540,7 +505,6 @@ struct P18Hashtable {
 ```
 
 ### struct P18HashtableArray
-Source: `crates/photon-proto/src/protocol18.rs:469`.
 
 Typed form: `55` + this.
 
@@ -552,7 +516,6 @@ struct P18HashtableArray {
 ```
 
 ### struct P18DictionaryHeader
-Source: `crates/photon-proto/src/protocol18.rs:515`.
 
 2 bytes, or more when nested. Key types (reader accepts all; writer emits the first code
 of each): byte `03`/`22`, short `04`/`1D`, float `05`/`20`, double `06`/`21`, string
@@ -560,11 +523,10 @@ of each): byte `03`/`22`, short `04`/`1D`, float `05`/`20`, double `06`/`21`, st
 a valid key type.
 
 Value types: every key type plus bool `02`/`1B`/`1C` (writer `02`), custom `13` or
-slim `80..max_slim`, `15`, `17`, `42`, `43`, `44`, `45`, `46`, `47`, `49`, `4A`, `53`,
+slim `80..E4`, `15`, `17`, `42`, `43`, `44`, `45`, `46`, `47`, `49`, `4A`, `53`,
 `54`, `55`, and `14` (nested). `40` (array of arrays) is rejected (see Open questions).
 A header whose key **and** value types both have zero-width payloads (`1B`..`22`) is
-rejected as a resource-exhaustion guard. Test vector:
-`crates/photon-proto/tests/vectors.rs:339`.
+rejected as a resource-exhaustion guard.
 
 ```cpp
 struct P18DictionaryHeader {
@@ -575,11 +537,8 @@ struct P18DictionaryHeader {
 ```
 
 ### struct P18Dictionary
-Source: `crates/photon-proto/src/protocol18.rs:383`.
 
-Typed form: `14` + this. Test vectors: `crates/photon-proto/tests/vectors.rs:183`,
-`crates/photon-proto/tests/review.rs:14`. Untyped payloads
-(`crates/photon-proto/src/protocol18.rs:883`):
+Typed form: `14` + this. Untyped payloads:
 
 | Header type | Untyped payload |
 |---|---|
@@ -606,7 +565,6 @@ struct P18Dictionary {
 ```
 
 ### struct P18DictionaryArray
-Source: `crates/photon-proto/src/protocol18.rs:456`.
 
 Typed form: `54` + this. Header comes **before** the count.
 
@@ -619,10 +577,9 @@ struct P18DictionaryArray {
 ```
 
 ### struct P18Custom
-Source: `crates/photon-proto/src/protocol18.rs:379`.
 
 Typed form: `13` + this. The writer uses it for codes >= 100; readers accept it for
-any code. Test vector: `crates/photon-proto/tests/vectors.rs:193`.
+any code.
 
 ```cpp
 struct P18Custom {
@@ -633,9 +590,6 @@ struct P18Custom {
 ```
 
 ### struct P18CustomSlim
-Source: `crates/photon-proto/src/protocol18.rs:477`.
-
-Test vectors: `crates/photon-proto/tests/vectors.rs:173`, `vectors.rs:199`.
 
 ```cpp
 struct P18CustomSlim {
@@ -646,9 +600,8 @@ struct P18CustomSlim {
 ```
 
 ### struct P18CustomTypeArray
-Source: `crates/photon-proto/src/protocol18.rs:448`.
 
-Typed form: `53` + this. Test vector: `crates/photon-proto/tests/vectors.rs:211`.
+Typed form: `53` + this.
 
 ```cpp
 struct P18CustomTypeArray {
@@ -659,7 +612,6 @@ struct P18CustomTypeArray {
 ```
 
 ### struct P18ParameterTable
-Source: `crates/photon-proto/src/protocol18.rs:593`.
 
 Parameter codes: [photon-messages.md](photon-messages.md).
 
@@ -671,9 +623,8 @@ struct P18ParameterTable {
 ```
 
 ### struct P18OperationRequestValue
-Source: `crates/photon-proto/src/protocol18.rs:615`.
 
-Nested value form: `18` (request) or `1A` (EventData, `protocol18.rs:631`) + this.
+Nested value form: `18` (request) or `1A` (EventData) + this.
 
 ```cpp
 struct P18OperationRequestValue {
@@ -683,22 +634,20 @@ struct P18OperationRequestValue {
 ```
 
 ### struct P18OperationResponseValue
-Source: `crates/photon-proto/src/protocol18.rs:622`.
 
-Nested value form: `19` + this. Test vector: `crates/photon-proto/tests/vectors.rs:223`.
+Nested value form: `19` + this.
 
 ```cpp
 struct P18OperationResponseValue {
     u8    code;        // 0x00  operation code answered
     lei16 return_code; // 0x01  LITTLE-endian; 0 = Ok (byte order disputed by another doc, see Open questions 1)
-    VAR(P18TypedValue, debug_message); // 08 (null) or 07 + P18String. Writer emits 08 only for None;
+    VAR(P18TypedValue, debug_message); // 08 (null) or 07 + P18String. 08 = null;
                                        // an empty string is 07 00
     VAR(P18ParameterTable, params);    // parameters
 };
 ```
 
 ### struct PhotonVector2
-Source: `crates/photon-proto/src/custom.rs:315`.
 
 Custom code `'W'` (PUN) or `'d'` (HIST-2021 VRChat). Any other length is an error.
 
@@ -710,9 +659,8 @@ struct PhotonVector2 { // size: 8
 ```
 
 ### struct PhotonVector3
-Source: `crates/photon-proto/src/custom.rs:334`.
 
-Custom code `'V'`. Test: `crates/photon-proto/src/custom.rs:485`.
+Custom code `'V'`.
 
 ```cpp
 struct PhotonVector3 { // size: 12
@@ -723,7 +671,6 @@ struct PhotonVector3 { // size: 12
 ```
 
 ### struct PhotonVector4
-Source: `crates/photon-proto/src/custom.rs:355`.
 
 Custom code `'e'` (HIST-2021 VRChat only). [uncertain]: CURRENT use is TODO.
 
@@ -737,10 +684,9 @@ struct PhotonVector4 { // size: 16  [uncertain] CURRENT use TODO
 ```
 
 ### struct PhotonQuaternion
-Source: `crates/photon-proto/src/custom.rs:378`.
 
-Custom code `'Q'`. Order is chosen by `QuaternionCodec`
-(`crates/photon-proto/src/custom.rs:412`). [uncertain]: which order the CURRENT VRChat
+Custom code `'Q'`. Component order differs between PUN and HIST-2021 VRChat.
+[uncertain]: which order the CURRENT VRChat
 client uses is TODO.
 
 ```cpp
@@ -753,9 +699,8 @@ struct PhotonQuaternion { // size: 16  [uncertain] component order, see above
 ```
 
 ### struct PhotonPlayer
-Source: `crates/photon-proto/src/custom.rs:461`.
 
-Custom code `'P'`. Test vector: `crates/photon-proto/tests/vectors.rs:211`.
+Custom code `'P'`.
 
 ```cpp
 struct PhotonPlayer { // size: 4
@@ -765,11 +710,9 @@ struct PhotonPlayer { // size: 4
 
 ## Worked example
 
-All dumps are `#[test]` vectors that encode and decode exactly
-(`cargo test -p photon-proto --test vectors`, passing on this branch).
+The dumps below are constructed vectors, not captures.
 
-**Protocol18 Hashtable `{(byte)255: "bob"}`** —
-`crates/photon-proto/tests/vectors.rs:172`:
+**Protocol18 Hashtable `{(byte)255: "bob"}`**:
 
 ```
 15 01 03 FF 07 03 62 6F 62
@@ -784,8 +727,7 @@ All dumps are `#[test]` vectors that encode and decode exactly
 | `03` | `len` (varint) | 3 bytes |
 | `62 6F 62` | `text` | "bob" |
 
-**Protocol18 `Dictionary<string,int> {"a": 1}`** —
-`crates/photon-proto/tests/vectors.rs:183`:
+**Protocol18 `Dictionary<string,int> {"a": 1}`**:
 
 ```
 14 07 09 01 01 61 02
@@ -800,7 +742,7 @@ All dumps are `#[test]` vectors that encode and decode exactly
 | `01 61` | key | untyped string, len 1, "a" |
 | `02` | value | zigzag(1) = 2 (no `0B` compact form when untyped) |
 
-**Protocol18 PUN Vector3(1, 2, 3)** — `crates/photon-proto/tests/vectors.rs:173`:
+**Protocol18 PUN Vector3(1, 2, 3)**:
 
 ```
 D6 0C 3F 80 00 00 40 00 00 00 40 40 00 00
@@ -814,8 +756,7 @@ D6 0C 3F 80 00 00 40 00 00 00 40 40 00 00
 | `40 00 00 00` | `y` | 2.0 BE |
 | `40 40 00 00` | `z` | 3.0 BE |
 
-**Protocol16 `Dictionary<string,int> {"a": 1}`** —
-`crates/photon-proto/tests/vectors.rs:257`:
+**Protocol16 `Dictionary<string,int> {"a": 1}`**:
 
 ```
 44 73 69 00 01 00 01 61 00 00 00 01
@@ -830,7 +771,7 @@ D6 0C 3F 80 00 00 40 00 00 00 40 40 00 00
 | `00 01 61` | key | i16 len 1, "a" |
 | `00 00 00 01` | value | i32 BE 1 |
 
-**Protocol16 PUN Vector3(1, 2, 3)** — `crates/photon-proto/tests/vectors.rs:262`:
+**Protocol16 PUN Vector3(1, 2, 3)**:
 
 ```
 63 56 00 0C 3F 80 00 00 40 00 00 00 40 40 00 00
@@ -843,65 +784,34 @@ D6 0C 3F 80 00 00 40 00 00 00 40 40 00 00
 | `00 0C` | `len` (i16 BE) | 12 bytes |
 | `3F 80 00 00 ...` | payload | x, y, z = 1.0, 2.0, 3.0, f32 BE (same bytes as in P18) |
 
-## Implementation map
-
-| Item | Path |
-|---|---|
-| `enum P16TypeCode` | `crates/photon-proto/src/protocol16.rs:19` |
-| P16 dictionary header type check | `crates/photon-proto/src/protocol16.rs:51` |
-| P16 value to type code (writer) | `crates/photon-proto/src/protocol16.rs:105` |
-| P16 reader / writer | `crates/photon-proto/src/protocol16.rs:142`, `protocol16.rs:509` |
-| `enum P18TypeCode` | `crates/photon-proto/src/protocol18.rs:20` |
-| `Protocol18Options` (FloatZero, slim bound, disconnect endianness) | `crates/photon-proto/src/protocol18.rs:73` |
-| P18 varint / zigzag | `crates/photon-proto/src/protocol18.rs:102`..`144` |
-| P18 dictionary key/value type tables | `crates/photon-proto/src/protocol18.rs:172`, `protocol18.rs:208` |
-| P18 reader / writer | `crates/photon-proto/src/protocol18.rs:260`, `protocol18.rs:683` |
-| P18 compact int / long writer | `crates/photon-proto/src/protocol18.rs:780`, `protocol18.rs:801` |
-| P18 untyped writer | `crates/photon-proto/src/protocol18.rs:883` |
-| `Value` model | `crates/photon-proto/src/value.rs:15` |
-| `ValueType` (declared dictionary types) | `crates/photon-proto/src/value.rs:156` |
-| `Hashtable`, `Dictionary`, `DictionaryArray`, `CustomArray` | `crates/photon-proto/src/value.rs:261`, `:350`, `:415`, `:426` |
-| `enum PhotonCustomTypeCode` / registries | `crates/photon-proto/src/custom.rs:281`, `custom.rs:214`, `custom.rs:232` |
-| `PhotonVector2` / `PhotonVector3` / `PhotonVector4` / `PhotonQuaternion` / `PhotonPlayer` | `crates/photon-proto/src/custom.rs:315`, `:334`, `:355`, `:378`, `:461` |
-| `enum PhotonSerializationProtocol` (`Protocol`), `Codec`, `CodecOptions` | `crates/photon-proto/src/codec.rs:14`, `:53`, `:34` |
-| Count bounding | `crates/photon-proto/src/cursor.rs:61` |
-| Test vectors | `crates/photon-proto/tests/vectors.rs`, `crates/photon-proto/tests/review.rs` |
-| Hex decoder example | `crates/photon-proto/examples/decodehex.rs` |
-
 ## Open questions
 
-1. **P18 OperationResponse `return_code` byte order.** The code reads and writes it LE
-   (`crates/photon-proto/src/protocol18.rs:625`, `:1098`), consistent with
-   `docs/protocol/photon-serialization.md` §3.8. `docs/protocol/photon-codes-reference.md`
-   §2 says `i16 BE`. Code wins here; every captured response cited so far has return code
-   0, which does not distinguish. TODO: confirm with a non-zero return code capture
-   (e.g. the failing op226 with 32752).
-2. **P18 DisconnectMessage code byte order.** Default LE; `disconnect_code_big_endian`
-   switches to BE (`crates/photon-proto/src/protocol18.rs:86`). Only source (SE-P18)
-   reads BE. Uncertain; see [photon-messages.md](photon-messages.md).
-3. **FloatZero / DoubleZero (32 / 33) on write.** Readers accept them; the writer emits
-   them only with `compact_float_zero` (default off). Whether the official library emits
-   them is uncertain.
+1. **P18 OperationResponse `return_code` byte order.** This page gives it as LE,
+   consistent with `docs/protocol/photon-serialization.md` §3.8.
+   `docs/protocol/photon-codes-reference.md` §2 says `i16 BE`. Every captured response
+   cited so far has return code 0, which does not distinguish. TODO: confirm with a
+   non-zero return code capture (e.g. the failing op226 with 32752).
+2. **P18 DisconnectMessage code byte order.** This page assumes LE; the only source
+   (SE-P18) reads BE. Uncertain; see [photon-messages.md](photon-messages.md).
+3. **FloatZero / DoubleZero (32 / 33) on write.** Readers accept them. Whether the
+   official library emits them is uncertain.
 4. **Slim custom upper bound 228 vs 227.** Writers only produce 128..227; readers accept
-   up to `max_slim_custom_type` = 228 by default. Uncertain (doc §3.3).
-5. **P18 array-of-array Dictionary value headers (`40 ...`).** The code rejects `0x40`
-   as a dictionary value type (`crates/photon-proto/src/protocol18.rs:232`) because the
-   two public sources disagree (doc §3.6). TODO: verify against the official DLL.
-6. **P16 dynamic marker `0x2A` in Dictionary[] headers.** The code accepts 0 and 0x2A
-   everywhere (`crates/photon-proto/src/protocol16.rs:45`); the SE-P16 reference treats
-   only 0 as dynamic in DictionaryArray. Deliberate leniency; writers emit 0.
-7. **Debug message empty-string asymmetry.** P16 writes `Some("")` as null (`2A`),
-   P18 writes it as `07 00`, so a P16 round trip turns `Some("")` into `None`. Matches
-   doc §2.5 for P16; P18 behaviour for empty strings is not specified in the doc.
-8. **Null Hashtable keys.** `Hashtable::insert` accepts a `Null` key and both writers
-   emit it, but both readers drop null-key entries
-   (`crates/photon-proto/src/protocol16.rs:384`, `protocol18.rs:503`). Not a wire bug
-   (matches SE-P16), but encode-then-decode is lossy for such tables.
-9. **`photon-codes-reference.md` §3 lists only `128 CustomTypeSlim`.** The code (and
-   `photon-serialization.md` §3.3) treat it as the range 128..228; this page follows the
-   code.
+   up to 228. Uncertain (doc §3.3).
+5. **P18 array-of-array Dictionary value headers (`40 ...`).** This page treats `0x40`
+   as an invalid dictionary value type because the two public sources disagree
+   (doc §3.6). TODO: verify against the official DLL.
+6. **P16 dynamic marker `0x2A` in Dictionary[] headers.** This page accepts 0 and 0x2A
+   everywhere; the SE-P16 reference treats only 0 as dynamic in DictionaryArray.
+   Writers emit 0.
+7. **Debug message empty-string asymmetry.** P16 encodes an empty debug message as
+   null (`2A`), P18 as `07 00`, so P16 cannot distinguish an empty message from a
+   missing one. Matches doc §2.5 for P16; P18 behaviour for empty strings is not
+   specified in the doc.
+8. **Null Hashtable keys.** A writer can emit a null key, but readers drop null-key
+   entries (matches SE-P16), so encode-then-decode is lossy for such tables.
+9. **`photon-codes-reference.md` §3 lists only `128 CustomTypeSlim`.**
+   `photon-serialization.md` §3.3 treats it as the range 128..228; this page follows
+   §3.3.
 10. **VRChat custom types (CURRENT).** Whether the current client still registers
     `'d'` Vector2, `'e'` Vector4, and which Quaternion order it uses, is TODO
     (`docs/protocol/vrchat-photon.md` §1.1, HIST-2021 only).
-11. **`docs/formats/README.md` index** is not updated by this page; add an entry when
-    the index exists.

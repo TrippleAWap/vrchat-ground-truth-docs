@@ -1,4 +1,4 @@
-# Official VRChat client: observable behaviour (what OpenVRC must match)
+# Official VRChat client behaviour
 
 Status: research notes, compiled 2026-11-21 from public sources only. No traffic was sent
 to VRChat or Photon servers while writing this, and no credentials were used.
@@ -16,10 +16,6 @@ or an official doc). It has not been checked against live traffic by us.
 `[uncertain]` marks an inference, a single unverified claim, an emulator's guess, or
 historical (2021–22, "HIST") behaviour that may have changed.
 
-Version values (client version, `AppVersion`, `unityVersion`,
-platform, Photon AppId, User-Agent) must all match the original VRChat client, identity values (hwid / `X-MacAddress`) must be random
-to introduce animosity which is a basic human right.
-
 ---
 
 ## 1. Startup: API call sequence and headers
@@ -31,7 +27,7 @@ default headers on every API request:
 
 ```
 User-Agent:       VRC.Core.BestHTTP
-X-MacAddress:     <API.DeviceID>          (the hwid; random in OpenVRC)
+X-MacAddress:     <API.DeviceID>          (the hwid)
 X-SDK-Version:    <sdk version>           (SDK only)
 X-Platform:       <platform>              e.g. standalonewindows
 X-Unity-Version:  <Application.unityVersion>
@@ -49,9 +45,7 @@ A 2022 headless bot copied the *game* client's headers as: `X-Requested-With: XM
 [uncertain/HIST: https://github.com/d4ne/XanotyPhoton/blob/HEAD/Modules/VRChat/VRBot/VRBot.cs,
 `SetupClient`]. Whether the 2026 client still sends `X-Requested-With`/`Origin`/`apiKey` is unknown.
 
-OpenVRC decision (see the preamble): the User-Agent and version headers match the official
-client. The UA defaults to `VRC.Core.BestHTTP`, and every value can be overridden in config.
-The hwid is a random 40-hex-character value, generated once and kept. SPEC-GAP: exact 2026 game header set.
+SPEC-GAP: exact 2026 game header set.
 
 ### 1.2 Call sequence
 
@@ -69,7 +63,7 @@ No public source gives a full ordered trace of the 2026 game client's startup. W
 HIST: in 2021–22, while in a world, the bot sent `PUT /visits` with `{"userId","worldId":<location>}`
 every 30 s. Before each join it sent `PUT /joins` with the same body [uncertain/HIST: XanotyPhoton
 VRBot.cs, `VisitPing` timer 30000 ms and `JoinRoom`]. Neither path is in the community spec. SPEC-GAP:
-whether the 2026 client still calls them. Keep them off by default, behind a config flag.
+whether the 2026 client still calls them.
 
 ---
 
@@ -194,8 +188,7 @@ Each step and its sources follow below.
   - SPEC-GAP: the 2026 path, method, and whether more query parameters are sent are unconfirmed.
     The response key `version` and the room key `3` agree across eras: the HIST bot sent `3: 1` and the 2026 client
     sends `3: 2` [confirmed: Harmonyasha Operations.md]. That suggests key 3 = token/protocol version
-    [uncertain]. OpenVRC should make the path template configurable, default it to `instances/{location}/join`,
-    and copy `version` into room key 3 when present.
+    [uncertain].
 - Server side (emulators): the Photon plugin validates the JWT against the room
   (`/photon/validateJoin?jwt=&roomId=[&onCreate=true]`). It rejects with "Invalid join token." if the token is invalid,
   "Game is full." at `actors >= capacity*2` (staff, world author and instance creator are exempt),
@@ -217,13 +210,12 @@ Each step and its sources follow below.
 - The server strips or overrides client-set player properties. It forces `inVRMode`, `showSocialRank`,
   `isInvisible=false` and `canModerateInstance`, and rejects a non-matching `user.displayName`, `modTag` or `isInvisible`
   from non-privileged users ("Can't set …") [uncertain: Kumo PropertyService.cs]. Clients see server-filled
-  `user`/`avatarDict` records (vrchat-photon.md §4.2). OpenVRC must send only the documented keys.
+  `user`/`avatarDict` records (vrchat-photon.md §4.2).
 - Log lines around a join, in order: `Destination set: <location>`, `Joining <location>`,
   `Joining or Creating Room: <world name>`, `Successfully joined room`, `Spent <s> entering world.`,
   `OnPlayerJoined <name> (<usr>)` …
   [confirmed: log lines in Modbot BehaviourEventParser.cs; Romantic S3-FIRST-CAPTURE.md §2.6;
   https://feedback.vrchat.com/bug-reports/p/instance-join-failures-regardless-of-instance-population (2021)].
-  Useful as user-visible milestones; OpenVRC need not log the same text.
 
 ### 2.6 First things sent and received after join
 
@@ -256,7 +248,7 @@ Best reconstruction (vrchat-photon.md §6.11 has the payload details):
   So a world switch is Game → Master → Game, with no NameServer hop and no op 231.
 - After Leave on a GameServer, LoadBalancingClient reconnects to the Master [confirmed: photon-serialization.md §6.2 step 6].
 - A pre-join long-lived UDP flow to a non-Photon endpoint on port 27017 (`VS01` magic) persisted across world changes
-  [confirmed: Romantic S3-FIRST-CAPTURE.md §2.7]. Its owner is unknown (likely a Steam service) [uncertain]. Not needed for OpenVRC.
+  [confirmed: Romantic S3-FIRST-CAPTURE.md §2.7]. Its owner is unknown (likely a Steam service) [uncertain].
 
 ---
 
@@ -325,9 +317,8 @@ Framing basics are in photon-transport.md §9 / §9.3. This section fills that d
   that every init presents ("PeerBase sets up encryption using encryption data from InitRequest",
   "DecryptAuthToken to decrypt token in InitV3 request": Photon Server 5 notes, §2.3).
 - Conflict: VoxTrace PROTOCOL.md says "the client randomly generates" the key per session. Photon's LoadBalancingClient
-  takes it from `192` [uncertain which is right for VRChat's Photon 5.1.17 build]. OpenVRC: use `EncryptionData[1]`
-  as the 32-byte AES key unchanged. If the length ≠ 32 or the first server datagram fails tag verification,
-  surface `SPEC-GAP` errors (do not guess a KDF).
+  takes it from `192` (`EncryptionData[1]`)
+  [uncertain which is right for VRChat's Photon 5.1.17 build].
 - Key derivation from secret1: none observed. The decryptor uses the 32 raw key bytes directly with AES-GCM [confirmed: crypto.py].
   Whether those bytes equal secret1 byte-for-byte has not been checked publicly [uncertain].
 
@@ -361,9 +352,7 @@ VoxTrace PROTOCOL.md §2]. Command length/sequence fields are 4-byte BE [confirm
   connections (§5.1).
 - The server→client nonce is the server's own random prefix plus a counter with gaps (shared across clients)
   [confirmed: same §2.5]. Receivers must not assume contiguity. Use the nonce from the datagram.
-- OpenVRC rule: one `GcmSession { key, nonce: [u8;12] }` per auth session, shared by all peers. Initialise it from a CSPRNG
-  and increment it (96-bit BE, wrapping is fatal: rekey by re-authenticating) *before or after* each seal, consistently.
-  Never reuse a nonce. The very first value's prefix/counter split does not matter to the server, which reads the nonce from the wire.
+- The server reads the nonce from the wire, so the initial prefix/counter split is not significant to it [uncertain].
 
 ### 5.3 When encryption turns on
 
@@ -378,16 +367,15 @@ VoxTrace PROTOCOL.md §2]. Command length/sequence fields are 4-byte BE [confirm
   [confirmed: Romantic S3-FIRST-CAPTURE.md §2.4(a), G14 row].
 - Photon 5.1.17: "Connections with Datagram Encryption now skip over corrupted incoming datagrams" (no disconnect).
   5.1.15 fixed "DatagramEncryptedConnection bool could flip mid-datagram-assembly" [confirmed:
-  https://doc.photonengine.com/realtime/v5/getting-started/release-notes]. OpenVRC: on a tag failure, drop the datagram and count it.
-  Do not disconnect.
+  https://doc.photonengine.com/realtime/v5/getting-started/release-notes]. So on a tag failure the datagram is
+  dropped and the connection is kept.
 - Fragment size shrinks when encryption is on (`fragmentLengthDatagramEncrypt`) [confirmed: Romantic S3-STATIC-PRESTEPS.md §1.2;
   changelog "Fragment length for Datagram Encryption gets recalculated when the encryption gets enabled"].
-  SPEC-GAP: the exact value. Derive it as `mtu − 12(cmd) − 20(frag hdr) − 35(GCM) − 5(inner hdr)` and verify in a loopback test.
+  SPEC-GAP: the exact value; plausibly `mtu − 12(cmd) − 20(frag hdr) − 35(GCM) − 5(inner hdr)` [uncertain].
 - Randomized initial sequence numbers: with PUN-style `InitDatagramEncryption(…, true, true)`, add `secret1[i % len]`
   to each channel's sequence counters [confirmed for Photon 4.x: photon-transport.md §9.3]. The Server 5 notes list
   "Encrypted Enet: support random initial sequence numbers" [confirmed: Server 5 release notes]. Whether VRChat's
-  5.1.17 build applies it is [uncertain]. SPEC-GAP: make it a config flag, default on, and log reliable-seq
-  mismatches.
+  5.1.17 build applies it is [uncertain]. SPEC-GAP.
 
 ### 5.4 NameServer leg
 
@@ -402,7 +390,7 @@ narrow capture [confirmed: Romantic S3-FIRST-CAPTURE.md §2.6, log at 20:22:08 b
 | Situation | Official behaviour | Source |
 |---|---|---|
 | API GET failure (SDK) | up to 5 attempts. Delay before the next = `((i+1) × 1 s)^2` → 1, 4, 9, 16, 25 s, only when `allowRetry`. Default request timeout 30 s | [confirmed: VRCApi.cs `Get<T>`, `DEFAULT_RETRY_*`] |
-| API in the game client | SPEC-GAP: retry policy not public. Use the SDK policy for idempotent GETs, no automatic retry for writes, and honour 429 | [uncertain] |
+| API in the game client | SPEC-GAP: retry policy not public | [uncertain] |
 | Photon reliable resend | RTT-based, doubling `roundTripTimeout`. Disconnect after `SentCountAllowance` resends or `DisconnectTimeout` | [confirmed: photon-transport.md §7] |
 | Photon client timeout | LBC sets `DisconnectCause.ClientTimeout` (StatusCode.TimeoutDisconnect); `ServerTimeout` on DisconnectByServerTimeout. No automatic reconnect inside LBC; the app decides | [confirmed: LoadBalancingClient.cs `OnStatusChanged`] |
 | Auth failure (`32767`, `32755`, `32753` expired) | disconnect, no retry; surface it to the user | [confirmed: LoadBalancingClient.cs] |
@@ -413,13 +401,11 @@ narrow capture [confirmed: Romantic S3-FIRST-CAPTURE.md §2.6, log at 20:22:08 b
 
 ---
 
-## 7. Fidelity checklist (acceptance tests)
-
-"Loopback" means the test runs against a local fake server. "Capture" means comparing OpenVRC's own outgoing bytes in a test harness.
+## 7. Behaviour checklist
 
 | # | Behaviour | Expected | Source |
 |---|---|---|---|
-| F1 | API default headers | `User-Agent` (default `VRC.Core.BestHTTP`), `X-Platform` (default `standalonewindows`), `X-Unity-Version`, `Accept: application/json` match the official client; `X-MacAddress` is a random persisted hwid | §1.1, VRCApi.cs |
+| F1 | API default headers | `User-Agent` (default `VRC.Core.BestHTTP`), `X-Platform` (default `standalonewindows`), `X-Unity-Version`, `Accept: application/json` as sent by the official client; `X-MacAddress` carries the hwid (`API.DeviceID`) | §1.1, VRCApi.cs |
 | F2 | Cookie scoping | `auth`/`twoFactorAuth` cookies only to host `api.vrchat.cloud` | VRCApi.cs `GetCookies` |
 | F3 | API GET retry | ≤5 attempts, delays 1/4/9/16/25 s, only for retryable GETs | VRCApi.cs |
 | F4 | AuthenticateOnce once | exactly one op 231 per session (per region); none on world switch | Harmonyasha Operations.md |
@@ -436,7 +422,7 @@ narrow capture [confirmed: Romantic S3-FIRST-CAPTURE.md §2.6, log at 20:22:08 b
 | F15 | Leave | op 254 with zero params, then Game → Master → Game reconnect, no NameServer hop | §2.7 |
 | F16 | GCM cipher | AES-256-GCM, 32-byte key = `EncryptionData[1]` | §5.1 |
 | F17 | GCM layout | `hdr(7) | nonce(12) | ct | tag(16)`, `hdr[2] = 0x01` | §5.2 |
-| F18 | GCM AAD | AAD = `hdr(7) || nonce(12)`. A loopback fake that seals with that AAD must round-trip; a 1-bit flip in hdr fails | crypto.py |
+| F18 | GCM AAD | AAD = `hdr(7) || nonce(12)`; a 1-bit flip in hdr fails tag verification | crypto.py |
 | F19 | Nonce uniqueness | one 96-bit BE counter per session, +1 per datagram, **not reset** across Master/Game reconnects | Romantic §2.5 |
 | F20 | Encryption latch | send plain until the first valid encrypted datagram arrives; then encrypted only; drop plain incoming | photon-transport.md §9 |
 | F21 | Bad tag | drop the datagram, keep the connection | Realtime 5.1.17 notes |
@@ -447,7 +433,7 @@ narrow capture [confirmed: Romantic S3-FIRST-CAPTURE.md §2.6, log at 20:22:08 b
 | F26 | Transport ping | Photon ping when idle every 1000 ms; disconnect timeout from config (default 30000 ms if mapped) | §3 |
 | F27 | Master change | on 254 with param 203 (or room prop 248), update the master before raising player-left | creator-docs ownership.md |
 | F28 | Token update | event 223 / any response `221` replaces the stored token | LBC |
-| F29 | Auth errors | 32767/32755/32753 → disconnect with a typed error, no retry loop | LBC |
+| F29 | Auth errors | 32767/32755/32753 → disconnect, no retry | LBC |
 | F30 | Join failure | on JoinGame failure, return to the "pick instance" state without re-login | 2021 log |
 
 ---

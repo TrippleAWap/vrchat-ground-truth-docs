@@ -1,13 +1,12 @@
 # Photon UDP transport (eNet)
 
 Photon's reliable-UDP layer, a modified eNet. It carries every Photon message
-between OpenVRC and the Photon NameServer, Master and Game servers. This page covers
+between a client and the Photon NameServer, Master and Game servers. This page covers
 the datagram header (plain, CRC, encrypted), the 12-byte command header, every
 command body, fragmentation, channel and sequence rules, the 2-byte `F3` message
 header inside Send* payloads, the Init/InitResponse handshake, CRC, the two
 datagram-encryption envelopes (CBC+HMAC, GCM), payload encryption, and the
-Diffie-Hellman ExchangeKeys parameters. Implemented in `crates/photon-transport/`
-and `crates/photon-realtime/src/encryption.rs`.
+Diffie-Hellman ExchangeKeys parameters.
 
 Out of scope, documented elsewhere:
 - The value encoding of message bodies (GpBinary Protocol16/18):
@@ -66,10 +65,6 @@ C→S             ACK + SERVERTIME(ch FF)
 … datagram encryption: client switches only after the server's first 0x01 datagram
 ```
 
-Source: `crates/photon-transport/src/engine.rs:895` (VerifyConnect handling),
-`crates/photon-transport/src/engine.rs:1074` (InitResponse detection),
-`crates/photon-transport/src/engine.rs:806` (switch to encryption).
-
 ### Channels and sequencing
 
 - Channel ids `0..channel_count-1` (default 2) are application channels; `0xFF` is the
@@ -100,13 +95,7 @@ Source: `crates/photon-transport/src/engine.rs:895` (VerifyConnect handling),
   `r = secret1[i % len]`. Mode 11 **sets** the channel's incoming reliable, outgoing
   reliable and outgoing reliable-unsequenced counters to `r`. Modes 12/13 **add** `r`.
 
-Source: `crates/photon-transport/src/engine.rs:446` (send side),
-`crates/photon-transport/src/engine.rs:1008` (unsequenced window),
-`crates/photon-transport/src/engine.rs:1025` (randomization),
-`crates/photon-transport/src/config.rs:9` (`RandomizeMode`).
-
-API delivery classes and the commands they produce (`enum Delivery`,
-`crates/photon-transport/src/engine.rs:21`):
+API delivery classes and the commands they produce:
 
 | Delivery | Command type (fits) | Command type (needs fragmenting) | Flags |
 |----------|--------------------|----------------------------------|------:|
@@ -122,12 +111,11 @@ A message longer than the fragment length is split into
 command with its own reliable seq. `start_sequence_number` is the seq of slice 0, so
 slice `n` has `reliable_seq = start + n`. Fragment length by cipher, MTU 1200:
 
-| Cipher | Formula | MTU 1200 | Source |
-|--------|---------|---------:|--------|
-| none (plain or CRC) | `mtu − 12 − 36` | 1152 | `crates/photon-transport/src/engine.rs:417` |
-| CBC+HMAC (modes 10/11) | `n = mtu/16·16; n −= 48 − (mtu − n); n − 56` | 1096 | `crates/photon-transport/src/crypto/datagram.rs:105` |
-| `GcmCipher` (transport default) | `(mtu − 35) − 5 − 36` | 1124 | `crates/photon-transport/src/crypto/datagram.rs:26` |
-| `SessionGcmCipher` (realtime, mode 12/13) | `mtu − 12 − 20 − 35 − 5` | 1128 | `crates/photon-realtime/src/encryption.rs:272` |
+| Cipher | Formula | MTU 1200 |
+|--------|---------|---------:|
+| none (plain or CRC) | `mtu − 12 − 36` | 1152 |
+| CBC+HMAC (modes 10/11) | `n = mtu/16·16; n −= 48 − (mtu − n); n − 56` | 1096 |
+| GCM (modes 12/13) [uncertain] | `mtu − 12 − 20 − 35 − 5` | 1128 |
 
 When a cipher is installed the encrypted fragment length is used from the start,
 even before encryption turns on, so the fragments still fit after the switch.
@@ -141,30 +129,25 @@ count or total disagrees with the first one is rejected too. When all `fragment_
 slices have arrived, their byte total must equal `total_length`. Each slice is then copied
 to `fragment_offset` in a buffer of `total_length` bytes. Type 8 messages are delivered
 in reliable order at `start_sequence_number` and use up `fragment_count` sequence
-numbers. Type 15 messages are delivered as soon as they are complete. Source:
-`crates/photon-transport/src/engine.rs:1179`, `crates/photon-transport/src/engine.rs:1205`.
+numbers. Type 15 messages are delivered as soon as they are complete.
 
 ### CRC
 
 When `flags == 0xCC` a CRC is written at datagram offset 12. Algorithm: reflected CRC-32,
 polynomial `0xEDB88320`, init `0xFFFFFFFF`, **no final XOR** (= bitwise NOT of
 CRC-32/IEEE). It covers the whole datagram with bytes 12..16 zeroed. Check value
-`photon_crc("123456789") = 0x340BC6D9`. CRC is off by default (`crc_enabled`). Source:
-`crates/photon-transport/src/crc.rs:27`, `crates/photon-transport/src/datagram.rs:64`.
+`photon_crc("123456789") = 0x340BC6D9`. CRC is off by default.
 
 ### WebSocket (WSS) transport
 
-**Not implemented in OpenVRC.** `photon-transport` is UDP only, and `photon-realtime`
-asks for `ExpectedProtocol = UDP` (`crates/photon-realtime/src/config.rs:282`). According to
-`docs/protocol/photon-transport.md` §10.2 (decompiled client, not checked against
-OpenVRC code), each WS binary message carries one bare `F3 <type> body` message. On WS
+According to `docs/protocol/photon-transport.md` §10.2 (decompiled client), each WS
+binary message carries one bare `F3 <type> body` message. On WS
 there are no eNet datagram or command headers, no CRC, no datagram encryption, and
 no Init unless a token is used. Status: uncertain.
 
 ## Enums
 
 ### enum PhotonDatagramFlags
-Source: `crates/photon-transport/src/datagram.rs:10`.
 
 ```cpp
 // Datagram header byte 2. Any other value is rejected (UnknownDatagramFlags).
@@ -176,10 +159,9 @@ enum class PhotonDatagramFlags : u8 {
 ```
 
 ### enum PhotonCommandType
-Source: `crates/photon-transport/src/command.rs:24`.
 
 ```cpp
-// Command header byte 0. Header size by type (header_size_for, command.rs:240):
+// Command header byte 0. Header size by type:
 // 16 for 7 and 11, 32 for 8 and 15, 12 for all others. A command whose `length`
 // is below its header size, or past the end of the datagram, is a decode error.
 enum class PhotonCommandType : u8 {
@@ -200,14 +182,13 @@ enum class PhotonCommandType : u8 {
     SendReliableUnsequenced = 14, // CT_EG_SEND_RELIABLE_UNSEQUENCED. Reliable, delivered on arrival; struct CmdSendReliableUnsequenced
     SendFragmentUnsequenced = 15, // CT_EG_SEND_FRAGMENT_UNSEQUENCED. Slice of a reliable-unsequenced message; struct CmdSendFragmentUnsequenced
     AckUnsequenced          = 16, // CT_EG_ACK_UNSEQUENCED. Acknowledges a reliable unsequenced command; struct CmdAckUnsequenced
-    Ack2                    = 17, // CT_EG_ACK_2. [uncertain] listed in photon-deep-transport.md §4.1 only; OpenVRC decodes it as struct CmdUnknown
+    Ack2                    = 17, // CT_EG_ACK_2. [uncertain] listed in photon-deep-transport.md §4.1 only; decoded here as struct CmdUnknown
     Ack2Unsequenced         = 18, // CT_EG_ACK_2_UNSEQUENCED. [uncertain] same as 17
     Ack2Null                = 19, // CT_EG_ACK_2_NULL. [uncertain] same as 17
 };
 ```
 
 ### enum PhotonCommandFlags
-Source: `crates/photon-transport/src/command.rs:19`.
 
 ```cpp
 // Flags (bitmask), command header byte 2.
@@ -221,37 +202,34 @@ enum class PhotonCommandFlags : u8 {
 ```
 
 ### enum PhotonDisconnectReason
-Source: `crates/photon-transport/src/engine.rs:53`.
 
 ```cpp
 // The `reserved` byte of a Disconnect command. Any other value from the server
 // maps to ServerUnknown(b).
 enum class PhotonDisconnectReason : u8 {
     ServerLogic     = 1, // server: disconnect by server logic
-    ServerTimeout   = 2, // server: timeout. The client also writes 2 when it disconnects after a reliable command times out (engine.rs:620)
+    ServerTimeout   = 2, // server: timeout. The client also writes 2 when it disconnects after a reliable command times out
     ServerUserLimit = 3, // server: user limit reached
     ClientDefault   = 4, // the client's default reserved byte (CLIENT_RESERVED_BYTE), written on a normal client Disconnect
 };
 ```
 
 ### enum PhotonMessageMagic
-Source: `crates/photon-transport/src/message.rs:7`.
 
 ```cpp
-// Byte 0 of a Send* payload. The legacy-InitV3 magic 0xF5 is not implemented
+// Byte 0 of a Send* payload. The legacy-InitV3 magic 0xF5 is not covered here
 // (see Open questions).
 enum class PhotonMessageMagic : u8 {
-    F3 = 0xF3, // normal Photon message; always written by OpenVRC
-    FD = 0xFD, // [uncertain] accepted on receive by photon-transport only; meaning unknown. photon-proto's Envelope::parse rejects it
+    F3 = 0xF3, // normal Photon message
+    FD = 0xFD, // [uncertain] meaning unknown
 };
 ```
 
 ### enum PhotonMessageType
-Source: `crates/photon-transport/src/message.rs:16`.
 
 ```cpp
-// EgMessageType: bits 0..6 of message byte 1. Bit 7 (0x80, ENCRYPTED_BIT,
-// message.rs:11) marks a payload-encrypted body; see struct PhotonPayloadEncryptedMessage.
+// EgMessageType: bits 0..6 of message byte 1. Bit 7 (0x80, ENCRYPTED_BIT)
+// marks a payload-encrypted body; see struct PhotonPayloadEncryptedMessage.
 // Bodies are specified in photon-messages.md.
 enum class PhotonMessageType : u8 {
     Init                      = 0, // client → server, first reliable message on ch 0; struct PhotonInitMessage
@@ -268,28 +246,25 @@ enum class PhotonMessageType : u8 {
 ```
 
 ### enum InitSerializationProtocol
-Source: `crates/photon-transport/src/message.rs:72`.
 
 ```cpp
 // Init byte 3 (minor protocol version; byte 2 is always 1).
 enum class InitSerializationProtocol : u8 {
     GpBinaryV16 = 6, // Protocol16 (1.6)
-    GpBinaryV18 = 8, // Protocol18 (1.8), OpenVRC default
+    GpBinaryV18 = 8, // Protocol18 (1.8)
 };
 ```
 
 ### enum TransportEncryptionMode
-Source: `crates/photon-realtime/src/encryption.rs:169`.
 
 ```cpp
-// EncryptionData[0] (param 192). The code values live in photon-messages.md
-// (constants crates/photon-proto/src/codes.rs:330); this enum gives what each mode
-// does to the transport. Any other value is a setup error.
+// EncryptionData[0] (param 192). The code values live in photon-messages.md;
+// this enum gives what each mode does to the transport. Any other value is a setup error.
 enum class TransportEncryptionMode : u8 {
     PayloadEncryption                   = 0,  // no datagram cipher. secret1 is used directly as the payload AES key; struct PhotonPayloadEncryptedMessage
     DatagramEncryption                  = 10, // struct PhotonCbcHmacEnvelope (secret1 AES, secret2 HMAC); no sequence randomization
     DatagramEncryptionRandomSequence    = 11, // struct PhotonCbcHmacEnvelope; sequence counters SET to secret1[i % len]
-    DatagramEncryptionGCMRandomSequence = 12, // [uncertain] handled like 13 by OpenVRC; no constant in photon-proto
+    DatagramEncryptionGCMRandomSequence = 12, // [uncertain] assumed to behave like 13; the constant is commented out in Photon Realtime
     DatagramEncryptionGCM               = 13, // [uncertain] struct PhotonGcmEnvelope (secret1 raw AES-256 key); sequence counters INCREMENTED by secret1[i % len] when randomization is enabled
 };
 ```
@@ -297,7 +272,6 @@ enum class TransportEncryptionMode : u8 {
 ## Structures
 
 ### struct PhotonPacketHeader
-Source: `crates/photon-transport/src/datagram.rs:26`.
 
 ```cpp
 // Plain datagram: 12 bytes, or 16 when flags == 0xCC, then the commands.
@@ -313,11 +287,10 @@ struct PhotonPacketHeader {
 ```
 
 ### struct PhotonEncryptedDatagramHeader
-Source: `crates/photon-transport/src/datagram.rs:73`.
 
 ```cpp
 // Cleartext header of an encrypted datagram. Once the first encrypted datagram has
-// arrived, a plain datagram is a protocol error (engine.rs:802) and every outgoing
+// arrived, a plain datagram is a protocol error and every outgoing
 // datagram is encrypted.
 struct PhotonEncryptedDatagramHeader { // size: 7
     bei16 peer_id;             // 0x00  as in struct PhotonPacketHeader
@@ -329,7 +302,6 @@ struct PhotonEncryptedDatagramHeader { // size: 7
 ```
 
 ### struct PhotonEncryptedDatagramInner
-Source: `crates/photon-transport/src/datagram.rs:82`.
 
 ```cpp
 // Plaintext inside the envelope: 5 bytes + commands.
@@ -341,7 +313,6 @@ struct PhotonEncryptedDatagramInner {
 ```
 
 ### struct PhotonCommandHeader
-Source: `crates/photon-transport/src/command.rs:251`.
 
 ```cpp
 struct PhotonCommandHeader { // size: 12
@@ -355,7 +326,6 @@ struct PhotonCommandHeader { // size: 12
 ```
 
 ### struct CmdAck
-Source: `crates/photon-transport/src/command.rs:152`.
 
 ```cpp
 // Type 1.
@@ -367,7 +337,6 @@ struct CmdAck { // size: 20
 ```
 
 ### struct CmdAckUnsequenced
-Source: `crates/photon-transport/src/command.rs:159`.
 
 ```cpp
 // Type 16. Used when the acked command had the Unsequenced flag.
@@ -379,7 +348,6 @@ struct CmdAckUnsequenced { // size: 20
 ```
 
 ### struct CmdConnect
-Source: `crates/photon-transport/src/command.rs:59`.
 
 ```cpp
 // Type 2, channel 0xFF, flags 1, reliable_seq 1 on a fresh connection.
@@ -398,7 +366,6 @@ struct CmdConnect { // size: 44
 ```
 
 ### struct CmdVerifyConnect
-Source: `crates/photon-transport/src/command.rs:168`.
 
 ```cpp
 // Type 3, server → client, channel 0xFF. 12 + 2 + n bytes (n = 30 seen, giving 44).
@@ -410,7 +377,6 @@ struct CmdVerifyConnect {
 ```
 
 ### struct CmdDisconnect
-Source: `crates/photon-transport/src/command.rs:175`.
 
 ```cpp
 // Type 4, channel 0xFF.
@@ -420,7 +386,6 @@ struct CmdDisconnect { // size: 12
 ```
 
 ### struct CmdPing
-Source: `crates/photon-transport/src/command.rs:177`.
 
 ```cpp
 // Type 5, channel 0xFF, flags 1.
@@ -430,17 +395,15 @@ struct CmdPing { // size: 12
 ```
 
 ### struct CmdServerTime
-Source: `crates/photon-transport/src/command.rs:197`.
 
 ```cpp
 // Type 12, channel 0xFF, flags 1.
 struct CmdServerTime { // size: 12
-    PhotonCommandHeader header; // 0x00  no body. Sent once after InitResponse. When it is acked with RTT sample s ≤ rtt: server_time_offset = serverSentTime + s/2 − now, where serverSentTime is the header sent_time of the datagram that carried the ack. Otherwise it is requested again (engine.rs:864)
+    PhotonCommandHeader header; // 0x00  no body. Sent once after InitResponse. When it is acked with RTT sample s ≤ rtt: server_time_offset = serverSentTime + s/2 − now, where serverSentTime is the header sent_time of the datagram that carried the ack. Otherwise it is requested again
 };
 ```
 
 ### struct CmdSendReliable
-Source: `crates/photon-transport/src/command.rs:179`.
 
 ```cpp
 // Type 6, flags 1. 12 + n bytes.
@@ -451,7 +414,6 @@ struct CmdSendReliable {
 ```
 
 ### struct CmdSendUnreliable
-Source: `crates/photon-transport/src/command.rs:181`.
 
 ```cpp
 // Type 7, flags 0. 16 + n bytes.
@@ -463,7 +425,6 @@ struct CmdSendUnreliable {
 ```
 
 ### struct CmdSendUnsequenced
-Source: `crates/photon-transport/src/command.rs:190`.
 
 ```cpp
 // Type 11, flags 2. 16 + n bytes.
@@ -475,7 +436,6 @@ struct CmdSendUnsequenced {
 ```
 
 ### struct CmdSendReliableUnsequenced
-Source: `crates/photon-transport/src/command.rs:199`.
 
 ```cpp
 // Type 14, flags 3. 12 + n bytes.
@@ -486,7 +446,6 @@ struct CmdSendReliableUnsequenced {
 ```
 
 ### struct PhotonFragmentHeader
-Source: `crates/photon-transport/src/command.rs:133`.
 
 ```cpp
 // At command offset 12 of types 8 and 15.
@@ -500,7 +459,6 @@ struct PhotonFragmentHeader { // size: 20
 ```
 
 ### struct CmdSendFragment
-Source: `crates/photon-transport/src/command.rs:188`.
 
 ```cpp
 // Type 8, flags 1. 32 + n bytes.
@@ -512,7 +470,6 @@ struct CmdSendFragment {
 ```
 
 ### struct CmdSendFragmentUnsequenced
-Source: `crates/photon-transport/src/command.rs:201`.
 
 ```cpp
 // Type 15, flags 3. 32 + n bytes.
@@ -524,18 +481,16 @@ struct CmdSendFragmentUnsequenced {
 ```
 
 ### struct CmdUnknown
-Source: `crates/photon-transport/src/command.rs:203`.
 
 ```cpp
 // Types 0, 9, 10, 13, 17+. `length` bytes.
 struct CmdUnknown {
     PhotonCommandHeader header; // 0x00  any unhandled command_type
-    VAR(u8, data, length - 12); // kept raw and skipped by length; the engine ignores it (still acked if the reliable flag is set)
+    VAR(u8, data, length - 12); // kept raw and skipped by length; the receiver ignores it (still acked if the reliable flag is set)
 };
 ```
 
 ### struct PhotonMessageHeader
-Source: `crates/photon-transport/src/message.rs:41`.
 
 ```cpp
 // First bytes of every Send* payload or reassembled message.
@@ -547,13 +502,10 @@ struct PhotonMessageHeader { // size: 2
 ```
 
 ### struct PhotonInitMessage
-Source: `crates/photon-transport/src/message.rs:105`.
 
 ```cpp
 // Legacy Init, sent as SendReliable on channel 0 (fragmented if needed).
-// PeerConfig.custom_init (crates/photon-transport/src/config.rs:36) sends
-// caller-provided bytes in place of this message, e.g. the HTTP-style token Init.
-// OpenVRC does not build that Init itself; its layout is in
+// The HTTP-style token Init replaces this message; its layout is in
 // docs/protocol/photon-transport.md §6.1.
 struct PhotonInitMessage { // size: 41
     PhotonMessageMagic magic;                 // 0x00  0xF3
@@ -570,7 +522,6 @@ struct PhotonInitMessage { // size: 41
 ```
 
 ### struct PhotonInitResponse
-Source: `crates/photon-transport/src/engine.rs:1077`.
 
 ```cpp
 // Server → client, the first message the client dispatches after the Init.
@@ -582,7 +533,6 @@ struct PhotonInitResponse {
 ```
 
 ### struct PhotonPayloadEncryptedMessage
-Source: `crates/photon-transport/src/crypto/mod.rs:20`.
 
 ```cpp
 // 2 + 16·k bytes. Payload encryption is skipped once datagram encryption is active.
@@ -594,7 +544,6 @@ struct PhotonPayloadEncryptedMessage {
 ```
 
 ### struct PhotonExchangeKeysRequest
-Source: `crates/photon-realtime/src/ops.rs:148`.
 
 ```cpp
 // Message type 6 (InternalOperationRequest), op code 0, reliable, ch 0, not encrypted.
@@ -604,16 +553,15 @@ struct PhotonExchangeKeysRequest {
 };
 ```
 
-Diffie-Hellman parameters (`crates/photon-transport/src/crypto/dh.rs:11`):
+Diffie-Hellman parameters:
 - Prime: RFC 2409 First Oakley Group, 768-bit, 96 bytes big-endian (`FFFFFFFF FFFFFFFF C90FDAA2 … A63A3620 FFFFFFFF FFFFFFFF`).
-- Generator **22** (`dh.rs:21`).
+- Generator **22**.
 - Secret: 160 random bits from a CSPRNG, not zero.
 - Public key `g^x mod p` and shared secret `y^x mod p` are encoded big-endian with no leading zero bytes.
 - A server key `y` is rejected unless `1 < y < p−1`.
-- Payload AES key = `SHA-256(shared)` (32 bytes) (`dh.rs:81`).
+- Payload AES key = `SHA-256(shared)` (32 bytes).
 
 ### struct PhotonExchangeKeysResponse
-Source: `crates/photon-realtime/src/client.rs:932`.
 
 ```cpp
 // Message type 7 (InternalOperationResponse), op code 0.
@@ -624,7 +572,6 @@ struct PhotonExchangeKeysResponse {
 ```
 
 ### struct TransportEncryptionData
-Source: `crates/photon-realtime/src/encryption.rs:19`.
 
 ```cpp
 // Not a byte layout: a Dictionary<byte,object> or Hashtable, param 192 of the
@@ -637,11 +584,10 @@ struct TransportEncryptionData {
 ```
 
 ### struct PhotonCbcHmacEnvelope
-Source: `crates/photon-transport/src/crypto/datagram.rs:39`.
 
 ```cpp
 // EncryptionMode 10/11. 7 + 16 + 16·k + 32 bytes (minimum body 64).
-// Confirmed by implementation; no capture. Max inner plaintext at MTU 1200: 1135 bytes.
+// Not checked against a capture. Max inner plaintext at MTU 1200: 1135 bytes.
 struct PhotonCbcHmacEnvelope {
     PhotonEncryptedDatagramHeader header; // 0x00  cleartext
     u8 iv[16];                            // 0x07  fresh random IV per datagram
@@ -651,7 +597,6 @@ struct PhotonCbcHmacEnvelope {
 ```
 
 ### struct PhotonGcmEnvelope
-Source: `crates/photon-realtime/src/encryption.rs:205`.
 
 ```cpp
 // [uncertain] key and AAD not confirmed against a VRChat capture.
@@ -659,24 +604,17 @@ Source: `crates/photon-realtime/src/encryption.rs:205`.
 // Max inner plaintext at MTU 1200: 1165 bytes.
 struct PhotonGcmEnvelope {
     PhotonEncryptedDatagramHeader header; // 0x00  cleartext; authenticated
-    u8 nonce[12];                         // 0x07  cleartext. Client: one 96-bit big-endian counter per auth session, CSPRNG start, +1 per datagram, NOT reset across Master/Game connections (GcmNonceCounter, encryption.rs:83). Receivers use the nonce from the wire
+    u8 nonce[12];                         // 0x07  cleartext. Client: one 96-bit big-endian counter per auth session, CSPRNG start, +1 per datagram, NOT reset across Master/Game connections. Receivers use the nonce from the wire
     VAR(u8, ciphertext, "n");  // AES-256-GCM over struct PhotonEncryptedDatagramInner. Key = the 32 raw secret1 bytes
-    VAR(u8, tag, 16);          // GCM tag. AAD = header(7) ‖ nonce(12) (SessionGcmCipher, default GcmAadMode::HeaderAndNonce)
+    VAR(u8, tag, 16);          // GCM tag. AAD = header(7) ‖ nonce(12)
 };
 ```
-
-Variants that are only configurable: `GcmAadMode::HeaderOnly`
-(`crates/photon-realtime/src/encryption.rs:147`) uses AAD = header(7). The lower-level
-`photon_transport::crypto::GcmCipher` (`crates/photon-transport/src/crypto/datagram.rs:164`)
-defaults to key = `secret1`, a random nonce per datagram and AAD = header. It can be
-switched to `SHA-256(secret1)` (`GcmKeyDerivation::Sha256`) or to no AAD (`GcmAad::None`).
 
 ## Worked example
 
 Vector V1 from `docs/protocol/photon-transport.md` §11: a **real capture**
 (Albion Online server → client, published as `payload1` in AutoDruid/photon-parser
-`internal/session/session_test.go`). It is decoded and re-encoded byte for byte by the test
-`v1_ack_verify_connect` in `crates/photon-transport/src/datagram.rs:191`. One datagram
+`internal/session/session_test.go`). One datagram
 carries an Ack and a VerifyConnect.
 
 ```
@@ -712,9 +650,8 @@ d7 a1                     peer_id        0xD7A1 (adopted; written in later heade
 00 00 00 02               throttle_dec   2
 ```
 
-Second vector, also from a real capture (V4, AutoDruid `TestParseSessionv16`). The
-test `v4_encrypted_event_header` (`crates/photon-transport/src/datagram.rs:276`) checks
-only the command and message headers:
+Second vector, also from a real capture (V4, AutoDruid `TestParseSessionv16`). Only the
+command and message headers are shown:
 
 ```
 06 00 01 00 00 00 00 5e 00 00 00 12   SendReliable ch0 flags1 reserved0 length 94 seq 18
@@ -722,88 +659,40 @@ f3 84                                 PhotonMessageHeader: magic F3, type 0x84 =
 f5 26 3e 06 …                         80-byte AES-CBC ciphertext (5 blocks) = 94 − 12 − 2
 ```
 
-The Init bytes come from the **constructed** (not captured) vector V7, test
-`v7_legacy_init` (`crates/photon-transport/src/message.rs:142`):
+The Init bytes come from the **constructed** (not captured) vector V7:
 `f3 00 01 08 1e 41 08 0e 00` + `"LoadBalancing"` zero-padded to 32 bytes: magic, Init,
 protocol 1.8, SDK 15<<1, lib 4.1.8.14.
 
-## Implementation map
-
-| Item | Location |
-|------|----------|
-| enum PhotonDatagramFlags | `crates/photon-transport/src/datagram.rs:10` |
-| enum PhotonCommandType | `crates/photon-transport/src/command.rs:24` |
-| enum PhotonCommandFlags | `crates/photon-transport/src/command.rs:19` |
-| enum PhotonDisconnectReason | `crates/photon-transport/src/engine.rs:34` |
-| enum PhotonMessageMagic | `crates/photon-transport/src/message.rs:7` |
-| enum PhotonMessageType | `crates/photon-transport/src/message.rs:16` (also `crates/photon-proto/src/message.rs:218`) |
-| enum InitSerializationProtocol | `crates/photon-transport/src/message.rs:72` |
-| enum TransportEncryptionMode | `crates/photon-proto/src/codes.rs:330`, dispatch `crates/photon-realtime/src/encryption.rs:169` |
-| struct PhotonPacketHeader | `crates/photon-transport/src/datagram.rs:26`; encode `:51`, decode `:104` |
-| struct PhotonEncryptedDatagramHeader / PhotonEncryptedDatagramInner | `crates/photon-transport/src/datagram.rs:73` |
-| struct PhotonCommandHeader | `crates/photon-transport/src/command.rs:251` |
-| Command bodies (all types, struct Cmd*) | `crates/photon-transport/src/command.rs:150` (`CommandKind`); encode `:341`, decode `:387` |
-| struct CmdConnect params | `crates/photon-transport/src/command.rs:59` |
-| struct PhotonFragmentHeader | `crates/photon-transport/src/command.rs:133` |
-| Fragment validation / reassembly | `crates/photon-transport/src/engine.rs:1179`, `:1205` |
-| Sequencing, windows, dispatch | `crates/photon-transport/src/engine.rs:446`, `:1008`, `:1049` |
-| Randomized sequence numbers | `crates/photon-transport/src/engine.rs:1025`, `crates/photon-transport/src/config.rs:18` |
-| CRC | `crates/photon-transport/src/crc.rs:27` |
-| struct PhotonMessageHeader | `crates/photon-transport/src/message.rs:41` |
-| struct PhotonInitMessage | `crates/photon-transport/src/message.rs:105` |
-| struct PhotonPayloadEncryptedMessage | `crates/photon-transport/src/crypto/mod.rs:20` |
-| Diffie-Hellman | `crates/photon-transport/src/crypto/dh.rs:27` |
-| struct PhotonExchangeKeysRequest / PhotonExchangeKeysResponse | `crates/photon-realtime/src/ops.rs:148`, `crates/photon-realtime/src/client.rs:925` |
-| struct TransportEncryptionData | `crates/photon-realtime/src/encryption.rs:19` |
-| struct PhotonCbcHmacEnvelope | `crates/photon-transport/src/crypto/datagram.rs:39` |
-| struct PhotonGcmEnvelope | `crates/photon-realtime/src/encryption.rs:205`; alt `crates/photon-transport/src/crypto/datagram.rs:164` |
-| Peer defaults (MTU, channels, timeouts) | `crates/photon-transport/src/config.rs:86` |
-
 ## Open questions
 
-1. **GCM key, AAD and nonce are not confirmed against a VRChat capture.** OpenVRC
+1. **GCM key, AAD and nonce are not confirmed against a VRChat capture.** This page
    follows `docs/protocol/client-behavior.md` §5.2: raw `secret1`, AAD = header‖nonce,
    and a session counter. `docs/protocol/photon-transport.md` §9.3 still lists the layout as TODO.
    `docs/protocol/photon-deep-transport.md` §6.2 says the nonce is "built from the channel +
-   sequence counters", which contradicts the code (`crates/photon-realtime/src/encryption.rs:111`).
-   Code wins.
+   sequence counters", which contradicts `client-behavior.md` §5.2.
 2. `photon-deep-transport.md` §6.2 says `Secret1`/`Secret2` are "AES-GCM keys for the two
-   directions". The code uses `secret1` as the single AES key (both directions) and
-   `secret2` only as the CBC-mode HMAC key (`crates/photon-realtime/src/encryption.rs:171`).
-3. `photon-deep-transport.md` §6.1 calls ExchangeKeys "op 250". The code sends it as
-   InternalOperationRequest op **0** (`crates/photon-realtime/src/ops.rs:148`), which agrees with
-   `photon-transport.md` §8.1.
+   directions". This page treats `secret1` as the single AES key (both directions) and
+   `secret2` only as the CBC-mode HMAC key.
+3. `photon-deep-transport.md` §6.1 calls ExchangeKeys "op 250". This page gives it as
+   InternalOperationRequest op **0**, which agrees with `photon-transport.md` §8.1.
 4. Command types 17/18/19 (Ack2 family) and the feature flags appear only in
-   `photon-deep-transport.md` §4.1. The code treats them as unknown commands
-   (`crates/photon-transport/src/command.rs:446`). If a VRChat server negotiated Ack2, its
-   acks would be ignored and reliable commands would time out. `TODO`: capture.
-5. Code inconsistency: `photon-transport` accepts message magic `0xFD`
-   (`crates/photon-transport/src/message.rs:63`), but `photon-proto`'s `Envelope::parse` rejects it
-   (`crates/photon-proto/src/message.rs:286`). Meaning of `0xFD` is `TODO`.
-6. Two different GCM defaults in code: `photon_transport::crypto::GcmCipher` uses AAD =
-   header only and random nonces. `SessionGcmCipher` uses AAD = header‖nonce and a
-   counter. Only the second is wired up by default. Its fragment length (1128) also
-   differs from the trait default (1124). `TODO`: settle against a capture.
-7. Randomized sequence numbers: `photon-transport.md` §9.3 says `highestReceivedAck` is
-   adjusted too. The code does not track it (SPEC-GAP at `crates/photon-transport/src/engine.rs:1030`).
-   Whether VRChat's Photon 5.1.17 applies randomization at all is uncertain.
-8. EncryptionMode 12 is handled like 13 (`crates/photon-realtime/src/encryption.rs:177`), but
-   `photon-proto` has no constant for it, and Realtime has it commented out.
-9. Code is stricter than the decompile on fragment validation: number `>=` count is
+   `photon-deep-transport.md` §4.1. This page treats them as unknown commands. If a VRChat
+   server negotiated Ack2, a client that ignores these acks would see its reliable commands
+   time out. `TODO`: capture.
+5. Meaning of message magic `0xFD` is `TODO`.
+6. Randomized sequence numbers: `photon-transport.md` §9.3 says `highestReceivedAck` is
+   adjusted too; this page does not cover that (SPEC-GAP). Whether VRChat's Photon 5.1.17
+   applies randomization at all is uncertain.
+7. EncryptionMode 12 is assumed to behave like 13, but there is no confirmed constant for
+   it, and Photon Realtime has it commented out.
+8. The fragment validation above is stricter than the decompile: number `>=` count is
    rejected (`photon-transport.md` §3 says `>`). It also requires
    `start + number == reliable_seq` and `count ≤ total_length`. Fine for spec-following
    servers; not checked against VRChat traffic.
-10. InitResponse body layout: `TODO` (the client ignores it).
-11. Command type 13 (`SendUnreliableProcessed`) semantics: `TODO`.
-12. InitV3 (`0xF5` magic, `InitV3Flags`) and the HTTP-style token Init are not built by
-    OpenVRC (`crates/photon-transport/src/message.rs:103` SPEC-GAP). Layouts are only in
-    `docs/protocol/photon-transport.md` §6.
-13. WebSocket/WSS framing is not implemented. VRChat's NameServer/Master legs reportedly use
-    WSS (`photon-deep-transport.md` §7), while OpenVRC connects over UDP. `TODO`: confirm
-    that VRChat's servers accept UDP for those legs.
-14. Possible code bug: `Engine::fragment_length` and `Engine::budget` compute
-    `mtu − 48` / `mtu − 12|16` with unchecked `usize` subtraction
-    (`crates/photon-transport/src/engine.rs:421`, `:652`). A configured `mtu` below 48 would
-    panic in debug builds and wrap in release builds. `PeerConfig.mtu` is not validated.
-15. `photon-deep-transport.md` §2 cites `crates/photon-proto/src/codec.rs` for the `0xF3`
-    magic. It is defined at `crates/photon-proto/src/message.rs:261`.
+9. InitResponse body layout: `TODO` (the client ignores it).
+10. Command type 13 (`SendUnreliableProcessed`) semantics: `TODO`.
+11. InitV3 (`0xF5` magic, `InitV3Flags`) and the HTTP-style token Init are not specified on
+    this page (SPEC-GAP). Layouts are only in `docs/protocol/photon-transport.md` §6.
+12. WebSocket/WSS framing is not specified on this page. VRChat's NameServer/Master legs
+    reportedly use WSS (`photon-deep-transport.md` §7). `TODO`: confirm that VRChat's
+    servers accept UDP for those legs.

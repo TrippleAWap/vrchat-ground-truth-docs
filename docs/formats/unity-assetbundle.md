@@ -1,33 +1,32 @@
 # Unity AssetBundle (UnityFS + SerializedFile)
 
-The container and object formats OpenVRC parses to load VRChat worlds (`.vrcw`) and avatars
+The container and object formats of VRChat worlds (`.vrcw`) and avatars
 (`.vrca`): the UnityFS archive (header, blocks-info, storage blocks, directory), the
 SerializedFile (`CAB-*` node) inside it (header, metadata, type table, TypeTree, object table,
-script types, externals), the TypeTree-driven object encoding, and the per-class field layouts the
-`unity-assets` crate reads (GameObject, Transform, renderers, Mesh, Texture2D, Material, Shader,
+script types, externals), the TypeTree-driven object encoding, and the per-class field layouts of
+the main asset classes (GameObject, Transform, renderers, Mesh, Texture2D, Material, Shader,
 AssetBundle, colliders). Everything here is read-only parsing of content the local user can already
 view. Out of scope: VRChat SDK `MonoBehaviour` payloads such as the scene descriptor and spawn points
-(not yet documented here; parsed by `crates/unity-assets/src/descriptor.rs`); export or re-serialization; the legacy pre-v6
-UnityWeb/UnityRaw layout, which the code rejects (narrative in
+(not yet documented here); export or re-serialization; the legacy pre-v6
+UnityWeb/UnityRaw layout (narrative in
 `docs/protocol/unity-assetbundle.md` §2.6). Research notes, sources and confidence tags for
 third-party readers (AssetStudio, UnityPy, AssetRipper) live in `docs/protocol/unity-assetbundle.md`;
-this page is the reference spec, written as compiled C++ definitions, with the code as ground truth.
+this page is the reference spec, written as compiled C++ definitions.
 
 ## Conventions
 
 Byte order: **big-endian** for the UnityFS header, the blocks-info blob and the SerializedFile
 header; SerializedFile metadata and object data use the endianness given by the header's endian
 byte (`0` = little-endian, which is what PC and Android builds use). Exceptions: the LZMA
-`dict_size` is little-endian, and Texture2D pixel data is always decoded as little-endian.
-Integers are two's complement, widths as stated. `cstring` is NUL-terminated UTF-8 (decoded
-lossily). `AlignedString` is `i32 len` + `len` bytes UTF-8 + `align(4)`. `align(N)` pads with
+`dict_size` is little-endian, and Texture2D pixel data is little-endian.
+Integers are two's complement, widths as stated. `cstring` is NUL-terminated UTF-8. `AlignedString` is `i32 len` + `len` bytes UTF-8 + `align(4)`. `align(N)` pads with
 zeros to a multiple of N measured from the start of the enclosing stream: the bundle file for
-UnityFS, the SerializedFile node for metadata and object data. Every count is an `i32` checked to
-be non-negative and to fit in the remaining bytes before anything is allocated. Unity engine
+UnityFS, the SerializedFile node for metadata and object data. Every count is an `i32`; a valid
+count is non-negative and fits in the remaining bytes. Unity engine
 versions are compared as `(major, minor, patch)` parsed from strings such as `"2022.3.22f1"`;
 `"5.x.x"` and `"0.0.0"` do not parse. VRChat ships Unity `2022.3.22f1`, so UnityFS archive version
-8 and SerializedFile version 22 are the paths that matter; other branches are documented where the
-code handles them.
+8 and SerializedFile version 22 are the paths that matter; other branches are documented where
+known.
 
 Notation: every enum and structure below is a `cpp` code block compiled (clang++, C++20) after
 [`include/format_prelude.hpp`](include/format_prelude.hpp), which defines the vocabulary. The type
@@ -42,7 +41,7 @@ order. Structs are packed. A member comment starting with a hex offset (`// 0x04
 `ALIGN(4)` is `align(4)`, with its condition in the comment. After the first `VAR`/`ALIGN`
 members carry no offset comment and the struct gives wire order only; a fixed position is then
 written `at 0x10`. TypeTree-driven asset classes (GameObject, Mesh, Texture2D, Material, …) list
-the fields the crate reads, by name, in serialized order, with no offsets. A base class is written
+selected fields by name, in serialized order, with no offsets. A base class is written
 `VAR(Base, base)`. Status: unmarked = confirmed; `[uncertain]` or `TODO` inline. Generic Unity
 names are prefixed to stay unique across all pages (`UnityPPtr`, `UnityAABB`,
 `UnitySerializedType`).
@@ -75,128 +74,114 @@ UnityFS file
 ## Enums
 
 ### enum ArchiveFlags
-Source: `crates/unity-assets/src/bundle.rs:10`.
 
 ```cpp
-// Flags (bitmask), BundleHeader.flags. Rule gate for bit 0x200:
-// `crates/unity-assets/src/bundle.rs:47` (LoadOptions::archive_flag_rule can force
-// either rule), `crates/unity-assets/src/version.rs:41`.
+// Flags (bitmask), BundleHeader.flags.
 // Bit 0x200 has two meanings. The "new" rule (0x200 = padding, encryption = 0x1400)
 // applies when the header's engine revision is >= 2020.3.34, >= 2021.3.2 (2021.x) or
 // >= 2022.1.1 (2022.x), any 2023+ version, or when the revision does not parse;
 // 2019 and older use the "old" rule (0x200 = encryption).
 enum class ArchiveFlags : u32 {
     CompressionTypeMask            = 0x3F,   // `enum CompressionType` of the blocks-info blob only
-    BlocksAndDirectoryInfoCombined = 0x40,   // Directory is inside the blocks-info blob. Required: the code rejects archives without it
+    BlocksAndDirectoryInfoCombined = 0x40,   // Directory is inside the blocks-info blob
     BlocksInfoAtTheEnd             = 0x80,   // Blocks-info blob is the last `compressed_blocks_info_size` bytes of the file instead of following the header
-    OldWebPluginCompatibility      = 0x100,  // Defined, ignored by the code
-    BlockInfoNeedPaddingAtStart    = 0x200,  // New rule: `align(16)` after the blocks-info before the first data block. Old rule: UnityCN encryption, rejected
-    UsesAssetBundleEncryption      = 0x1400, // New rule only: UnityCN encryption (`0x400` old bit, `0x1000` new bit); any bit set is rejected with `Error::Encrypted`
+    OldWebPluginCompatibility      = 0x100,
+    BlockInfoNeedPaddingAtStart    = 0x200,  // New rule: `align(16)` after the blocks-info before the first data block. Old rule: UnityCN encryption
+    UsesAssetBundleEncryption      = 0x1400, // New rule only: UnityCN encryption (`0x400` old bit, `0x1000` new bit); any bit set means the archive is encrypted
 };
 ```
 
 ### enum CompressionType
-Source: `crates/unity-assets/src/compression.rs:7`.
 
 ```cpp
 // Low 6 bits of a u32/u16 flags field (`flags & 0x3F`): ArchiveFlags for the
 // blocks-info blob, StorageBlockFlags for a data block.
-// Values 5..63 are rejected with `UnsupportedCompression`.
+// Values 5..63 are undefined.
 enum class CompressionType : u8 {
     None  = 0,      // Stored; the first `uncompressed_size` bytes are used
     Lzma  = 1,      // Raw LZMA1 with a 5-byte props header and no size field; see `struct LzmaBlock`
     Lz4   = 2,      // Raw LZ4 block format (not frame); output must be exactly `uncompressed_size`
-    Lz4Hc = 3,      // Same decoder as Lz4
-    Lzham = 4,      // Removed by Unity; rejected (`UnsupportedCompression(4)`)
+    Lz4Hc = 3,      // Same block format as Lz4
+    Lzham = 4,      // Removed by Unity
 };
 ```
 
 ### enum StorageBlockFlags
-Source: `crates/unity-assets/src/bundle.rs:28`.
 
 ```cpp
 // Flags (bitmask), StorageBlock.flags.
 enum class StorageBlockFlags : u16 {
     CompressionTypeMask = 0x3F,   // `enum CompressionType` of this data block
-    Streamed            = 0x40,   // Defined, ignored by the code
+    Streamed            = 0x40,
 };
 ```
 
 ### enum NodeFlags
-Source: `crates/unity-assets/src/bundle.rs:36`.
 
 ```cpp
 // Flags (bitmask), DirectoryNode.flags; 0 = plain entry.
-// 0x4 is [uncertain]: whether every Unity build sets it is unconfirmed
-// (`crates/unity-assets/src/loader.rs:65`).
+// 0x4 is [uncertain]: whether every Unity build sets it is unconfirmed.
 enum class NodeFlags : u32 {
-    Directory      = 1,      // Directory entry; ignored by the code
-    Deleted        = 2,      // Deleted entry; ignored by the code
-    SerializedFile = 4,      // [uncertain] Node is a SerializedFile. The loader also accepts unflagged nodes that pass `is_serialized_file`, and keeps flagged nodes that fail to parse as raw resources
+    Directory      = 1,      // Directory entry
+    Deleted        = 2,      // Deleted entry
+    SerializedFile = 4,      // [uncertain] Node is a SerializedFile. Unflagged nodes may still pass the SerializedFileHeader sanity check
 };
 ```
 
 ### enum ClassID
-Source: `crates/unity-assets/src/serialized.rs:11`.
 
 ```cpp
-// UnitySerializedType.class_id; ObjectInfo.class_id. Only the IDs the crate names.
-// "Read" = the crate decodes objects of that class; "named" = the constant exists
-// but no reader uses it yet.
+// UnitySerializedType.class_id; ObjectInfo.class_id. A subset of Unity's class IDs.
 enum class ClassID : i32 {
-    GameObject          = 1,      // Scene node; read (`struct GameObject`)
-    Component           = 2,      // Base class; named
-    Transform           = 4,      // Hierarchy and local TRS; read (`struct Transform`)
-    Material            = 21,     // Read (`struct Material`)
-    MeshRenderer        = 23,     // Read (`struct MeshRenderer`)
-    Renderer            = 25,     // Base class; named
-    Texture             = 27,     // Base class; named
-    Texture2D           = 28,     // Read (`struct Texture2D`)
-    MeshFilter          = 33,     // Read (`struct MeshFilter`)
-    Mesh                = 43,     // Read (`struct Mesh`)
-    Shader              = 48,     // Name only (`struct Shader`)
-    Rigidbody           = 54,     // Named; not read
-    MeshCollider        = 64,     // Read (`struct MeshCollider`)
-    BoxCollider         = 65,     // Read (`struct BoxCollider`)
-    Cubemap             = 89,     // Named
-    Avatar              = 90,     // Named
-    Animator            = 95,     // Named
-    RenderSettings      = 104,    // Named
-    Light               = 108,    // Named
-    MonoBehaviour       = 114,    // VRChat SDK components; type tree only. Also selects `script_id` in `struct UnitySerializedType` (v≥16)
-    MonoScript          = 115,    // Named
-    SphereCollider      = 135,    // Read (`struct SphereCollider`)
-    CapsuleCollider     = 136,    // Read (`struct CapsuleCollider`)
-    SkinnedMeshRenderer = 137,    // Read (`struct SkinnedMeshRenderer`)
-    AssetBundle         = 142,    // Manifest object; read (`struct AssetBundle`)
-    CharacterController = 143,    // Named
-    PreloadData         = 150,    // Named
-    TerrainCollider     = 154,    // Named; heightmaps not read
-    LightmapSettings    = 157,    // Named
-    RectTransform       = 224,    // Read as `struct Transform`
+    GameObject          = 1,      // Scene node (`struct GameObject`)
+    Component           = 2,      // Base class
+    Transform           = 4,      // Hierarchy and local TRS (`struct Transform`)
+    Material            = 21,     // `struct Material`
+    MeshRenderer        = 23,     // `struct MeshRenderer`
+    Renderer            = 25,     // Base class
+    Texture             = 27,     // Base class
+    Texture2D           = 28,     // `struct Texture2D`
+    MeshFilter          = 33,     // `struct MeshFilter`
+    Mesh                = 43,     // `struct Mesh`
+    Shader              = 48,     // `struct Shader` (name only)
+    Rigidbody           = 54,
+    MeshCollider        = 64,     // `struct MeshCollider`
+    BoxCollider         = 65,     // `struct BoxCollider`
+    Cubemap             = 89,
+    Avatar              = 90,
+    Animator            = 95,
+    RenderSettings      = 104,
+    Light               = 108,
+    MonoBehaviour       = 114,    // VRChat SDK components. Also selects `script_id` in `struct UnitySerializedType` (v≥16)
+    MonoScript          = 115,
+    SphereCollider      = 135,    // `struct SphereCollider`
+    CapsuleCollider     = 136,    // `struct CapsuleCollider`
+    SkinnedMeshRenderer = 137,    // `struct SkinnedMeshRenderer`
+    AssetBundle         = 142,    // Manifest object (`struct AssetBundle`)
+    CharacterController = 143,
+    PreloadData         = 150,
+    TerrainCollider     = 154,
+    LightmapSettings    = 157,
+    RectTransform       = 224,    // Subclass of Transform; starts with the `struct Transform` fields
 };
 ```
 
 ### enum MetaFlag
-Source: `crates/unity-assets/src/typetree.rs:7`.
 
 ```cpp
-// Flags (bitmask), TypeTreeNode.meta_flag. Other bits are carried but not interpreted.
+// Flags (bitmask), TypeTreeNode.meta_flag. Other bits are not covered here.
 enum class MetaFlag : i32 {
     AlignBytes = 0x4000, // After reading this node's value, `align(4)`. On an `Array` node (or the `Array` child of a vector/map node) the alignment happens after the whole array
 };
 ```
 
 ### enum CommonString
-Source: `crates/unity-assets/src/typetree.rs:243`.
 
 ```cpp
 // Unity's built-in string table: a concatenation of NUL-terminated strings; each
-// value is the cumulative byte offset (computed at
-// `crates/unity-assets/src/typetree.rs:356`). Used when bit 31 (0x80000000) of
+// value is the cumulative byte offset. Used when bit 31 (0x80000000) of
 // TypeTreeNode.type_offset or name_offset is set; the value is `offset & 0x7FFFFFFF`.
-// Entries after Hash128 are not carried; an unknown offset yields the placeholder
-// name `<common:N>` and a warning. Enumerator names are the string made into an
+// Entries after Hash128 are not listed. Enumerator names are the string made into an
 // identifier (C++ keywords get a trailing `_`, `PPtr<X>` -> `PPtr_X`, spaces -> `_`,
 // `Type*` -> `TypePtr`); the exact string is the comment. All 109 confirmed.
 enum class CommonString : u32 {
@@ -313,11 +298,10 @@ enum class CommonString : u32 {
 ```
 
 ### enum VertexChannel
-Source: `crates/unity-assets/src/mesh.rs:95`.
 
 ```cpp
-// Index into VertexData.m_Channels (2018+ 14-channel layout). A mesh with fewer than
-// 14 channels (pre-2018 layout) is rejected.
+// Index into VertexData.m_Channels (2018+ 14-channel layout). Pre-2018 meshes have fewer
+// than 14 channels and are not covered.
 enum class VertexChannel : u8 {
     Vertex       = 0,      // Position; padded to 3 components
     Normal       = 1,      // Padded to 3 components
@@ -337,12 +321,10 @@ enum class VertexChannel : u8 {
 ```
 
 ### enum VertexFormat
-Source: `crates/unity-assets/src/mesh.rs:107`.
 
 ```cpp
-// ChannelInfo.format, 2019+ numbering. Component reads use the SerializedFile
-// endianness (`crates/unity-assets/src/mesh.rs:134`). Other values are rejected as
-// malformed. Pre-2019 numbering is not remapped.
+// ChannelInfo.format, 2019+ numbering. Components use the SerializedFile
+// endianness. Pre-2019 numbering differs and is not covered.
 enum class VertexFormat : u8 {
     Float   = 0,      // 4 bytes, IEEE f32
     Float16 = 1,      // 2 bytes, IEEE half
@@ -360,18 +342,16 @@ enum class VertexFormat : u8 {
 ```
 
 ### enum IndexFormat
-Source: `crates/unity-assets/src/mesh.rs:12`.
 
 ```cpp
 // Mesh.m_IndexFormat.
 enum class IndexFormat : i32 {
-    UInt16 = 0,      // 2-byte indices; also used for any value other than 1
+    UInt16 = 0,      // 2-byte indices
     UInt32 = 1,      // 4-byte indices
 };
 ```
 
 ### enum GfxPrimitiveType
-Source: `crates/unity-assets/src/mesh.rs:31`.
 
 ```cpp
 // SubMesh.topology.
@@ -379,14 +359,13 @@ enum class GfxPrimitiveType : i32 {
     Triangles     = 0,      // Triangle list
     TriangleStrip = 1,      // Converted to a list; degenerate triangles skipped, odd triangles flipped
     Quads         = 2,      // Each quad split into `(0,1,2)` and `(0,2,3)`
-    Lines         = 3,      // No triangles; `submesh_triangles` errors
+    Lines         = 3,      // No triangles
     LineStrip     = 4,      // No triangles
     Points        = 5,      // No triangles
 };
 ```
 
 ### enum UVInfoNibble
-Source: `crates/unity-assets/src/mesh.rs:792`.
 
 ```cpp
 // Flags (bitmask) on a 4-bit field: `(CompressedMesh.m_UVInfo >> (4 * k)) & 0xF`
@@ -400,14 +379,11 @@ enum class UVInfoNibble : u8 {
 ```
 
 ### enum TextureFormat
-Source: `crates/unity-assets/src/texture.rs:13`.
 
 ```cpp
-// Texture2D.m_TextureFormat. Subset the crate names or decodes (`decode_texture`,
-// `crates/unity-assets/src/texture.rs:232`). Any other value, including RGB9e5Float
-// (22), PVRTC (30..33) and ATC (35, 36), is rejected with UnsupportedTextureFormat.
-// ASTC HDR names (66..71) come from `docs/protocol/unity-assetbundle.md` §6.8; the
-// code only maps them to block sizes and runs the LDR ASTC decoder on them.
+// Texture2D.m_TextureFormat. A subset of Unity's values; not listed: RGB9e5Float (22),
+// PVRTC (30..33) and ATC (35, 36). ASTC HDR names (66..71) come from
+// `docs/protocol/unity-assetbundle.md` §6.8.
 enum class TextureFormat : i32 {
     Alpha8             = 1,      // 1 B/px → `(255,255,255,a)`
     ARGB4444           = 2,      // 2 B/px LE, nibbles A=12 R=8 G=4 B=0
@@ -421,13 +397,13 @@ enum class TextureFormat : i32 {
     DXT5               = 12,     // BC3, 16-byte blocks
     RGBA4444           = 13,     // 2 B/px LE, nibbles R=12 G=8 B=4 A=0
     BGRA32             = 14,     // 4 B/px
-    RHalf              = 15,     // 2 B/px half, clamped to unorm
+    RHalf              = 15,     // 2 B/px half
     RGHalf             = 16,     // 4 B/px
     RGBAHalf           = 17,     // 8 B/px
     RFloat             = 18,     // 4 B/px f32
     RGFloat            = 19,     // 8 B/px
     RGBAFloat          = 20,     // 16 B/px
-    BC6H               = 24,     // 16-byte blocks, decoded unsigned
+    BC6H               = 24,     // 16-byte blocks
     BC7                = 25,     // 16-byte blocks
     BC4                = 26,     // 8-byte blocks
     BC5                = 27,     // 16-byte blocks
@@ -457,7 +433,7 @@ enum class TextureFormat : i32 {
     R8                 = 63,     // 1 B/px
     ETC_RGB4Crunched   = 64,     // Always Unity's crunch fork
     ETC2_RGBA8Crunched = 65,     // Always Unity's crunch fork
-    ASTC_HDR_4x4       = 66,     // [uncertain] 16-byte 4×4 blocks (decoded as LDR ASTC)
+    ASTC_HDR_4x4       = 66,     // [uncertain] 16-byte 4×4 blocks
     ASTC_HDR_5x5       = 67,     // [uncertain] 16-byte 5×5 blocks
     ASTC_HDR_6x6       = 68,     // [uncertain] 16-byte 6×6 blocks
     ASTC_HDR_8x8       = 69,     // [uncertain] 16-byte 8×8 blocks
@@ -470,10 +446,9 @@ enum class TextureFormat : i32 {
 ```
 
 ### enum CapsuleDirection
-Source: `crates/unity-assets/src/colliders.rs:144`.
 
 ```cpp
-// CapsuleCollider.m_Direction, clamped to 0..2, default 1.
+// CapsuleCollider.m_Direction, default 1.
 enum class CapsuleDirection : i32 {
     X = 0,      // Capsule axis along local X
     Y = 1,      // Capsule axis along local Y (default when absent)
@@ -482,11 +457,10 @@ enum class CapsuleDirection : i32 {
 ```
 
 ### enum BuiltinMeshPathID
-Source: `crates/unity-assets/src/colliders.rs:25`.
 
 ```cpp
 // m_PathID of a PPtr<Mesh> into the external file `unity default resources`.
-// [uncertain] all values: single source (a code comment); no test vector.
+// [uncertain] all values: single source; no test vector.
 enum class BuiltinMeshPathID : i64 {
     Cube     = 10202,  // [uncertain] Built-in cube mesh
     Cylinder = 10206,  // [uncertain] Built-in cylinder mesh
@@ -500,20 +474,18 @@ enum class BuiltinMeshPathID : i64 {
 ## Structures
 
 ### struct BundleHeader
-Source: `crates/unity-assets/src/bundle.rs:59`.
 
 ```cpp
-// Big-endian. 0x32 bytes for "UnityFS", "5.x.x", "2022.3.22f1"; test vector
-// `crates/unity-assets/src/bundle.rs:501`.
+// Big-endian. 0x32 bytes for "UnityFS", "5.x.x", "2022.3.22f1" (worked example 1).
 struct BundleHeader {
-    VAR(cstring, signature);   // "UnityFS". "UnityWeb"/"UnityRaw" are accepted only at version >= 6 and add `pad`; anything else -> UnsupportedSignature
-    be32  version;             // archive format version: 6, 7, 8 (2022.3), 9. < 6 rejected; > 9 parsed with v9 rules and a warning
-    VAR(cstring, unity_version);  // player version, usually "5.x.x"; not interpreted
+    VAR(cstring, signature);   // "UnityFS". "UnityWeb"/"UnityRaw" at version >= 6 use the same layout and add `pad`
+    be32  version;             // archive format version: 6, 7, 8 (2022.3), 9. < 6 is the legacy layout (out of scope)
+    VAR(cstring, unity_version);  // player version, usually "5.x.x"
     VAR(cstring, unity_revision); // engine revision, e.g. "2022.3.22f1"; selects the ArchiveFlags rule and the 2019.4.15 alignment quirk
-    bei64 size;                // declared bundle size; informational, not checked
+    bei64 size;                // declared bundle size
     be32  compressed_blocks_info_size;   // bytes of the blocks-info blob in the file
-    be32  uncompressed_blocks_info_size; // decompressed size; must be <= LoadOptions::max_decompressed_size
-    be32  flags;               // enum ArchiveFlags; must include 0x40; encryption bits rejected
+    be32  uncompressed_blocks_info_size; // decompressed size
+    be32  flags;               // enum ArchiveFlags
     VAR(u8, pad, "present only if signature != \"UnityFS\"");
     ALIGN(16);                 // if version >= 7, or engine revision is 2019.x and >= 2019.4.15 (UnityPy quirk for v6 files)
     VAR(u8, blocks_info, compressed_blocks_info_size, "here unless flags & 0x80 (then the file's last bytes)"); // compressed struct BlocksInfo
@@ -523,33 +495,30 @@ struct BundleHeader {
 ```
 
 ### struct LzmaBlock
-Source: `crates/unity-assets/src/compression.rs:76`.
 
 ```cpp
 // Little-endian (deviates from the BE container). 5 + var bytes.
 struct LzmaBlock {
     u8   props;      // 0x00 lc + 9 * (lp + 5 * pb); must be < 225
-    le32 dict_size;  // 0x01 little-endian; the decoder memory limit is max(out_len, 4096)
+    le32 dict_size;  // 0x01 little-endian
     VAR(u8, stream, "to the end of the block"); // raw LZMA1 stream. No 8-byte size field: the output length is the block's uncompressed_size and must match exactly
 };
 ```
 
 ### struct BlocksInfo
-Source: `crates/unity-assets/src/bundle.rs:358`.
 
 ```cpp
 // Big-endian; the decompressed blocks-info blob.
 struct BlocksInfo {
-    u8    uncompressed_data_hash[16]; // 0x00 read and ignored
+    u8    uncompressed_data_hash[16]; // 0x00
     bei32 block_count;                // 0x10
     VAR(StorageBlock, blocks, block_count);  // 10 bytes each (version < 9) or 18 (version >= 9)
     bei32 node_count;
-    VAR(DirectoryNode, nodes, node_count);   // each node must lie inside the uncompressed stream, and node sizes may not sum to more than the stream (overlap guard)
+    VAR(DirectoryNode, nodes, node_count);   // each node must lie inside the uncompressed stream
 };
 ```
 
 ### struct StorageBlock
-Source: `crates/unity-assets/src/bundle.rs:80`.
 
 ```cpp
 // Big-endian. 10 bytes (archive version < 9) or 18 bytes (>= 9).
@@ -557,56 +526,52 @@ struct StorageBlock {
     be32 uncompressed_size; // 0x00 contribution to the concatenated stream
     be32 compressed_size;   // 0x04 bytes in the file; block must end within the file
     be16 flags;             // 0x08 enum StorageBlockFlags
-    VAR(be64, offset, "version >= 9"); // read and ignored; blocks are assumed contiguous from the data start
+    VAR(be64, offset, "version >= 9"); // [uncertain] use unconfirmed; see Open questions
 };
 ```
 
 ### struct DirectoryNode
-Source: `crates/unity-assets/src/bundle.rs:91`.
 
 ```cpp
 // Big-endian. 20 bytes + cstring.
 struct DirectoryNode {
-    bei64 offset; // 0x00 into the concatenated uncompressed block stream; negative rejected
-    bei64 size;   // 0x08 negative rejected
+    bei64 offset; // 0x00 into the concatenated uncompressed block stream; negative is invalid
+    bei64 size;   // 0x08 negative is invalid
     be32  flags;  // 0x10 enum NodeFlags
     VAR(cstring, path); // e.g. "CAB-<hash>", "CAB-<hash>.resS"
 };
 ```
 
 ### struct SerializedFileHeader
-Source: `crates/unity-assets/src/serialized.rs:47`.
 
 ```cpp
-// Big-endian. 16 bytes (v < 9), 20 bytes (v 9..21), 48 bytes (v >= 22); test vector
-// `crates/unity-assets/src/serialized.rs:599`. `version` below = this header's version.
-// Sanity check used to tell a SerializedFile from a raw resource (is_serialized_file,
-// `crates/unity-assets/src/serialized.rs:168`): length >= 16; version (BE at 8) in
+// Big-endian. 16 bytes (v < 9), 20 bytes (v 9..21), 48 bytes (v >= 22); see worked
+// example 3. `version` below = this header's version.
+// Sanity check to tell a SerializedFile from a raw resource: length >= 16; version (BE at 8) in
 // 1..=40; for v >= 22, metadata_size = u32 at 0x14 and file_size = u64 at 0x18 (needs
 // >= 0x20 bytes); otherwise u32s at 0 and 4; then metadata_size >= 13, file_size >= 29,
 // and file_size equals the node length.
 struct SerializedFileHeader {
     be32 metadata_size; // 0x00 v >= 22: 0, superseded by the u32 at 0x14
     be32 file_size;     // 0x04 v >= 22: 0, superseded by the u64 at 0x18
-    be32 version;       // 0x08 format generation; 22 for 2022.3. 0 or > 40 rejected; 23..40 parsed with v22 rules and a warning
+    be32 version;       // 0x08 format generation; 22 for 2022.3
     be32 data_offset;   // 0x0C v >= 22: 0, superseded by the u64 at 0x20. Must be <= file length
     VAR(u8, endian, "version >= 9");      // at 0x10. 0 = little-endian, non-zero = big-endian; applies to metadata and object data. v < 9: this byte is instead at file_size - metadata_size, and metadata follows it there
     VAR(u8, reserved, 3, "version >= 9"); // at 0x11
     VAR(be32, metadata_size_v22, "version >= 22"); // at 0x14 (field name metadata_size)
     VAR(be64, file_size_v22, "version >= 22");     // at 0x18 (field name file_size)
     VAR(be64, data_offset_v22, "version >= 22");   // at 0x20 (field name data_offset); absolute offset of object data within this file
-    VAR(be64, unknown, "version >= 22");           // at 0x28; ignored
+    VAR(be64, unknown, "version >= 22");           // at 0x28; meaning unknown
 };
 ```
 
 ### struct SerializedFileMetadata
-Source: `crates/unity-assets/src/serialized.rs:243`.
 
 ```cpp
 // File endianness (le* shown; see Conventions). `version` = SerializedFileHeader.version.
 struct SerializedFileMetadata {
     VAR(cstring, unity_version, "version >= 7");  // e.g. "2022.3.22f1"
-    VAR(lei32, target_platform, "version >= 8");  // BuildTarget (19 = StandaloneWindows64 in the test builder); not interpreted
+    VAR(lei32, target_platform, "version >= 8");  // BuildTarget (19 = StandaloneWindows64)
     VAR(u8, enable_type_tree, "version >= 13");   // non-zero = true; older files assume true
     lei32 type_count;
     VAR(UnitySerializedType, types, type_count);  // is_ref_type = false
@@ -624,7 +589,6 @@ struct SerializedFileMetadata {
 ```
 
 ### struct UnitySerializedType
-Source: `crates/unity-assets/src/serialized.rs:62`.
 
 ```cpp
 // File endianness. Unity's SerializedType (prefixed to keep C++ names unique).
@@ -634,7 +598,7 @@ struct UnitySerializedType {
     VAR(lei16, script_type_index, "version >= 17"); // -1 = none
     VAR(u8, script_id, 16, "version >= 13 && ((ref type && script_type_index >= 0) || (version < 16 && class_id < 0) || (version >= 16 && class_id == 114))");
     VAR(u8, old_type_hash, 16, "version >= 13");
-    VAR(TypeTreeBlob, type_tree, "enable_type_tree"); // struct TypeTreeBlob if version >= 12 or version == 10, else struct LegacyTypeTreeNode (recursive). v >= 23 is parsed as v22 (Open questions)
+    VAR(TypeTreeBlob, type_tree, "enable_type_tree"); // struct TypeTreeBlob if version >= 12 or version == 10, else struct LegacyTypeTreeNode (recursive). v >= 23: see Open questions
     VAR(cstring, class_name, "enable_type_tree && version >= 21 && ref type");
     VAR(cstring, namespace_, "same condition as class_name"); // field name `namespace`
     VAR(cstring, assembly_name, "same condition as class_name");
@@ -644,26 +608,23 @@ struct UnitySerializedType {
 ```
 
 ### struct ObjectInfo
-Source: `crates/unity-assets/src/serialized.rs:87`.
 
 ```cpp
 // File endianness. 24 bytes after alignment for v22; variable across versions.
-// Lookup by path_id returns the first entry with that ID.
 struct ObjectInfo {
     ALIGN(4);  // if version >= 14 and big_id_enabled == 0
     VAR(lei64, path_id, "i64 if big_id_enabled != 0 or version >= 14; i32 if version < 14");
-    VAR(lei64, byte_start, "i64 if version >= 22 (negative rejected), else u32"); // relative to data_offset; data_offset + byte_start + byte_size must be <= file length
+    VAR(lei64, byte_start, "i64 if version >= 22 (never negative), else u32"); // relative to data_offset; data_offset + byte_start + byte_size must be <= file length
     le32  byte_size;
-    lei32 type_id;  // v >= 16: index into `types` (out of range -> error), and class_id comes from that type. v < 16: the type is found by matching UnitySerializedType.class_id == type_id (negative for scripts)
+    lei32 type_id;  // v >= 16: index into `types`, and class_id comes from that type. v < 16: the type is found by matching UnitySerializedType.class_id == type_id (negative for scripts)
     VAR(le16, class_id, "version < 16");
-    VAR(le16, is_destroyed, "version < 11");           // ignored
-    VAR(lei16, script_type_index, "11 <= version < 17"); // ignored
-    VAR(u8, stripped, "version == 15 || version == 16"); // ignored
+    VAR(le16, is_destroyed, "version < 11");
+    VAR(lei16, script_type_index, "11 <= version < 17");
+    VAR(u8, stripped, "version == 15 || version == 16");
 };
 ```
 
 ### struct ScriptType
-Source: `crates/unity-assets/src/serialized.rs:104`.
 
 ```cpp
 // File endianness. 8 bytes (v < 14) or 12+ bytes (v >= 14).
@@ -675,20 +636,18 @@ struct ScriptType {
 ```
 
 ### struct FileIdentifier
-Source: `crates/unity-assets/src/serialized.rs:113`.
 
 ```cpp
 // File endianness.
 struct FileIdentifier {
     VAR(cstring, temp_empty, "version >= 6"); // usually ""
     VAR(u8, guid, 16, "version >= 5");
-    VAR(lei32, kind, "version >= 5");         // not interpreted (docs/protocol lists 0 NonAsset, 1 DeprecatedCached, 2 SerializedAsset, 3 MetaAsset)
+    VAR(lei32, kind, "version >= 5");         // docs/protocol lists 0 NonAsset, 1 DeprecatedCached, 2 SerializedAsset, 3 MetaAsset)
     VAR(cstring, path);                       // e.g. "archive:/CAB-<hash>/CAB-<hash>". Resolved by basename, case-insensitive, against the bundle's SerializedFile nodes
 };
 ```
 
 ### struct TypeTreeBlob
-Source: `crates/unity-assets/src/typetree.rs:103`.
 
 ```cpp
 // File endianness. 8 + node_count * (24 or 32) + string_buffer_size bytes.
@@ -702,14 +661,13 @@ struct TypeTreeBlob {
 ```
 
 ### struct TypeTreeNode
-Source: `crates/unity-assets/src/typetree.rs:11`.
 
 ```cpp
 // File endianness. 24 bytes (v < 19) or 32 bytes (v >= 19).
 struct TypeTreeNode {
     le16  version;     // 0x00 node version
     u8    level;       // 0x02 depth; 0 = root
-    u8    type_flags;  // 0x03 not used (bit 0 believed IsArray; arrays are detected by the type name `Array`)
+    u8    type_flags;  // 0x03 [uncertain] bit 0 believed IsArray; arrays are detected by the type name `Array`
     le32  type_offset; // 0x04 type name. Bit 31 set: enum CommonString offset `value & 0x7FFFFFFF`; clear: offset into string_buffer
     le32  name_offset; // 0x08 field name; same encoding as type_offset
     lei32 byte_size;   // 0x0C fixed size, -1 if variable
@@ -720,7 +678,6 @@ struct TypeTreeNode {
 ```
 
 ### struct LegacyTypeTreeNode
-Source: `crates/unity-assets/src/typetree.rs:181`.
 
 ```cpp
 // File endianness. Variable, recursive. Used for SerializedFile v < 10 and v == 11.
@@ -728,25 +685,24 @@ struct LegacyTypeTreeNode {
     VAR(cstring, type_name);
     VAR(cstring, name);
     lei32 byte_size;
-    VAR(lei32, variable_count, "version == 2"); // ignored
+    VAR(lei32, variable_count, "version == 2");
     VAR(lei32, index, "version != 3");
     lei32 type_flags;
     lei32 version;
     VAR(lei32, meta_flag, "version != 3");
     lei32 child_count;
-    VAR(LegacyTypeTreeNode, children, child_count); // depth limit 64
+    VAR(LegacyTypeTreeNode, children, child_count);
 };
 ```
 
 ### TypeTree object encoding
 
 An object's bytes (`data_offset + byte_start`, `byte_size` long) are read by walking its type's
-TypeTree from the root (`crates/unity-assets/src/value.rs:179`). Leaf nodes are primitives chosen
+TypeTree from the root. Leaf nodes are primitives chosen
 by type name; a node whose first child is named `Array` is a vector (`struct TypeTreeArray`); a
 `map` node is `struct TypeTreeMap`; any other node with children is a class whose fields are read
 in order; an unknown leaf with `byte_size > 0` is read as `byte_size` raw bytes. After any node
-with `meta_flag & 0x4000` the stream is aligned to 4. A consumed size different from `byte_size`
-only logs a warning. Limits: array length ≤ 2^26, depth ≤ 128.
+with `meta_flag & 0x4000` the stream is aligned to 4.
 
 | TypeTree type name | Read |
 |---|---|
@@ -764,31 +720,28 @@ only logs a warning. Limits: array length ≤ 2^26, depth ≤ 128.
 | `TypelessData` | `i32 size` + `size` bytes (children skipped) |
 
 ### struct AlignedString
-Source: `crates/unity-assets/src/reader.rs:184`.
 
 ```cpp
 // File endianness. 4 + len + padding bytes.
 struct AlignedString {
     lei32 len;              // 0x00
-    VAR(u8, data, len);     // UTF-8, decoded lossily
+    VAR(u8, data, len);     // UTF-8
     ALIGN(4);               // always applied, regardless of meta_flag
 };
 ```
 
 ### struct TypeTreeArray
-Source: `crates/unity-assets/src/value.rs:315`.
 
 ```cpp
 // File endianness.
 struct TypeTreeArray {
-    lei32 size;  // 0x00 child `size` of the `Array` node. Checked against the minimum element size before allocating
-    VAR(Element, data, size); // child `data` subtree, repeated. If the element is a childless UInt8/SInt8, read as one byte slice
+    lei32 size;  // 0x00 child `size` of the `Array` node
+    VAR(Element, data, size); // child `data` subtree, repeated
     ALIGN(4);    // if the `Array` node or its parent vector node has meta_flag & 0x4000
 };
 ```
 
 ### struct TypeTreeMap
-Source: `crates/unity-assets/src/value.rs:221`.
 
 ```cpp
 // File endianness.
@@ -800,7 +753,6 @@ struct TypeTreeMap {
 ```
 
 ### struct UnityPPtr
-Source: `crates/unity-assets/src/classes.rs:11`.
 
 ```cpp
 // File endianness. Unity's PPtr<T>. 12 bytes for v >= 14 (m_PathID is i32 before v14).
@@ -811,7 +763,6 @@ struct UnityPPtr { // size: 12
 ```
 
 ### struct UnityAABB
-Source: `crates/unity-assets/src/classes.rs:111`.
 
 ```cpp
 // File endianness. Unity's AABB.
@@ -822,13 +773,12 @@ struct UnityAABB { // size: 24
 ```
 
 ### struct GameObject
-Source: `crates/unity-assets/src/classes.rs:130`.
 
 ```cpp
-// Class 1. TypeTree-driven: for this and the following class structs the crate reads
-// fields by name through the TypeTree, not at fixed positions, so they carry no
+// Class 1. TypeTree-driven: for this and the following class structs fields are
+// located by name through the TypeTree, not at fixed positions, so they carry no
 // offsets; the order shown is the 2022.3 order from `docs/protocol/unity-assetbundle.md`
-// §6 where known. Only fields the crate reads are listed. File endianness.
+// §6 where known. Only selected fields are listed. File endianness.
 struct GameObject {
     VAR(ComponentPair, m_Component, count); // required. Each entry's `component` UnityPPtr (5.5+), or `second` of the legacy `pair { first: classID, second }`
     le32 m_Layer;                // default 0
@@ -839,10 +789,9 @@ struct GameObject {
 ```
 
 ### struct Transform
-Source: `crates/unity-assets/src/classes.rs:173`.
 
 ```cpp
-// Class 4, and RectTransform (224) through the same reader. TypeTree-driven.
+// Class 4; RectTransform (224) starts with the same fields. TypeTree-driven.
 // Unity space: left-handed, Y-up.
 struct Transform {
     UnityPPtr m_GameObject;       // required
@@ -855,7 +804,6 @@ struct Transform {
 ```
 
 ### struct MeshFilter
-Source: `crates/unity-assets/src/classes.rs:208`.
 
 ```cpp
 // Class 33. TypeTree-driven.
@@ -866,7 +814,6 @@ struct MeshFilter {
 ```
 
 ### struct Renderer
-Source: `crates/unity-assets/src/classes.rs:227`.
 
 ```cpp
 // Shared base of MeshRenderer (23) and SkinnedMeshRenderer (137). TypeTree-driven.
@@ -884,18 +831,16 @@ struct Renderer {
 ```
 
 ### struct MeshRenderer
-Source: `crates/unity-assets/src/classes.rs:261`.
 
 ```cpp
 // Class 23. TypeTree-driven; base fields are struct Renderer.
 struct MeshRenderer {
     VAR(Renderer, base);  // struct Renderer fields first
-    UnityPPtr m_AdditionalVertexStreams; // kept only if non-null
+    UnityPPtr m_AdditionalVertexStreams;
 };
 ```
 
 ### struct SkinnedMeshRenderer
-Source: `crates/unity-assets/src/classes.rs:280`.
 
 ```cpp
 // Class 137. TypeTree-driven; base fields are struct Renderer.
@@ -906,13 +851,12 @@ struct SkinnedMeshRenderer {
     UnityPPtr m_Mesh;                // required
     VAR(UnityPPtr, m_Bones, count);  // parallel to Mesh.m_BindPose
     VAR(lef32, m_BlendShapeWeights, count); // 0..100 per blend-shape channel
-    UnityPPtr m_RootBone;            // kept only if non-null
+    UnityPPtr m_RootBone;
     UnityAABB m_AABB;
 };
 ```
 
 ### struct SubMesh
-Source: `crates/unity-assets/src/mesh.rs:400`.
 
 ```cpp
 // File endianness. Fields read by name; offsets from
@@ -921,7 +865,7 @@ struct SubMesh { // size: 48
     le32      firstByte;   // 0x00 required. Byte offset into the index buffer
     le32      indexCount;  // 0x04 required
     lei32     topology;    // 0x08 enum GfxPrimitiveType; default 0
-    le32      baseVertex;  // 0x0C added to indices only if the caller asks (Open questions)
+    le32      baseVertex;  // 0x0C whether it is added to indices: see Open questions
     le32      firstVertex; // 0x10
     le32      vertexCount; // 0x14
     UnityAABB localAABB;   // 0x18
@@ -929,7 +873,6 @@ struct SubMesh { // size: 48
 ```
 
 ### struct Mesh
-Source: `crates/unity-assets/src/mesh.rs:279`.
 
 ```cpp
 // Class 43. TypeTree-driven. File endianness.
@@ -940,8 +883,8 @@ struct Mesh {
     VAR(lef32, m_BindPose, "count * 16"); // each a Matrix4x4f object with exactly 16 float fields, kept in serialized order
     VAR(le32, m_BoneNameHashes, count);
     le32 m_RootBoneNameHash;
-    VAR(le32, m_VariableBoneCountWeights_m_Data, count); // field m_VariableBoneCountWeights.m_Data. TODO encoding unknown; a non-empty array is logged and ignored
-    u8    m_MeshCompression; // non-zero -> decode m_CompressedMesh. It is also decoded when no positions came from m_VertexData and m_CompressedMesh.m_Vertices.m_NumItems > 0
+    VAR(le32, m_VariableBoneCountWeights_m_Data, count); // field m_VariableBoneCountWeights.m_Data. TODO encoding unknown
+    u8    m_MeshCompression; // non-zero -> geometry is in m_CompressedMesh. m_CompressedMesh can also carry the positions when m_VertexData has none (m_CompressedMesh.m_Vertices.m_NumItems > 0)
     lei32 m_IndexFormat;     // enum IndexFormat
     VAR(u8, m_IndexBuffer, len); // raw indices in file endianness; submesh i uses [firstByte / indexSize, + indexCount)
     VAR(VertexData, m_VertexData);
@@ -952,11 +895,10 @@ struct Mesh {
 ```
 
 ### struct VertexData
-Source: `crates/unity-assets/src/mesh.rs:573`.
 
 ```cpp
 // TypeTree-driven. File endianness.
-// Stream layout (stream_layout, `crates/unity-assets/src/mesh.rs:551`): streams are not
+// Stream layout: streams are not
 // serialized. stream_count = max(channel.stream) + 1; stream s has
 // stride_s = sum(sizeof(format) * dimension) over its channels with dimension > 0;
 // stream 0 starts at 0 and offset_{s+1} = align16(offset_s + vertex_count * stride_s).
@@ -971,7 +913,6 @@ struct VertexData {
 ```
 
 ### struct ChannelInfo
-Source: `crates/unity-assets/src/mesh.rs:83`.
 
 ```cpp
 // Bytes only (no byte order).
@@ -984,7 +925,6 @@ struct ChannelInfo { // size: 4
 ```
 
 ### struct BlendShapeData
-Source: `crates/unity-assets/src/mesh.rs:431`.
 
 ```cpp
 // TypeTree-driven. File endianness.
@@ -997,7 +937,6 @@ struct BlendShapeData {
 ```
 
 ### struct BlendShapeVertex
-Source: `crates/unity-assets/src/mesh.rs:179`.
 
 ```cpp
 // File endianness.
@@ -1010,7 +949,6 @@ struct BlendShapeVertex { // size: 40
 ```
 
 ### struct MeshBlendShape
-Source: `crates/unity-assets/src/mesh.rs:192`.
 
 ```cpp
 // File endianness. 12 bytes including align(4).
@@ -1024,7 +962,6 @@ struct MeshBlendShape { // size: 12
 ```
 
 ### struct MeshBlendShapeChannel
-Source: `crates/unity-assets/src/mesh.rs:205`.
 
 ```cpp
 // File endianness.
@@ -1037,11 +974,10 @@ struct MeshBlendShapeChannel {
 ```
 
 ### struct CompressedMesh
-Source: `crates/unity-assets/src/mesh.rs:780`.
 
 ```cpp
-// TypeTree-driven. File endianness. Decoded when Mesh.m_MeshCompression != 0 (or as a
-// fallback, see struct Mesh). Field order from `docs/protocol/unity-assetbundle.md`
+// TypeTree-driven. File endianness. Used when Mesh.m_MeshCompression != 0 (see
+// struct Mesh). Field order from `docs/protocol/unity-assetbundle.md`
 // §6.7.3 (5.0+ layout).
 struct CompressedMesh {
     VAR(PackedFloatVector, m_Vertices);    // vertex_count = m_NumItems / 3; 3 floats per vertex
@@ -1059,7 +995,6 @@ struct CompressedMesh {
 ```
 
 ### struct PackedFloatVector
-Source: `crates/unity-assets/src/mesh.rs:662`.
 
 ```cpp
 // File endianness.
@@ -1070,13 +1005,12 @@ struct PackedFloatVector {
     lei32 len;        // 0x0C
     VAR(u8, m_Data, len); // items of m_BitSize bits, LSB-first across bytes; must hold (start + count) * bits bits
     ALIGN(4);
-    u8 m_BitSize;     // 0..=32, else error. value = item * m_Range / (2^bits - 1) + m_Start; bits = 0 -> every value is m_Start (count capped at 2^24)
+    u8 m_BitSize;     // 0..=32. value = item * m_Range / (2^bits - 1) + m_Start; bits = 0 -> every value is m_Start
     ALIGN(4);
 };
 ```
 
 ### struct PackedIntVector
-Source: `crates/unity-assets/src/mesh.rs:701`.
 
 ```cpp
 // File endianness.
@@ -1091,7 +1025,6 @@ struct PackedIntVector {
 ```
 
 ### struct StreamingInfo
-Source: `crates/unity-assets/src/classes.rs:438`.
 
 ```cpp
 // File endianness.
@@ -1103,7 +1036,6 @@ struct StreamingInfo {
 ```
 
 ### struct GLTextureSettings
-Source: `crates/unity-assets/src/texture.rs:129`.
 
 ```cpp
 // File endianness. Fields read by name; offsets from
@@ -1119,14 +1051,13 @@ struct GLTextureSettings { // size: 24
 ```
 
 ### struct Texture2D
-Source: `crates/unity-assets/src/texture.rs:88`.
 
 ```cpp
-// Class 28 (2022.2+ layout). TypeTree-driven. File endianness; pixel data is always
-// decoded little-endian. Only mip 0 is decoded, to RGBA8 with Unity's bottom-up row order.
+// Class 28 (2022.2+ layout). TypeTree-driven. File endianness; pixel data is
+// little-endian. Rows are stored bottom-up (Unity order).
 struct Texture2D {
     VAR(AlignedString, m_Name);
-    lei32 m_Width;              // required; 0..=65536 (decoder: 1..=16384)
+    lei32 m_Width;              // required; 0..=65536
     lei32 m_Height;             // required; same bounds
     le32  m_CompleteImageSize;  // all mips
     lei32 m_TextureFormat;      // required; enum TextureFormat
@@ -1136,14 +1067,13 @@ struct Texture2D {
     lei32 m_TextureDimension;   // default 2
     GLTextureSettings m_TextureSettings;
     lei32 m_LightmapFormat;     // default 0
-    lei32 m_ColorSpace;         // default 1; stored value, not interpreted
+    lei32 m_ColorSpace;         // default 1
     VAR(u8, image_data, len);   // TypeTree field name "image data" (contains a space). Inline pixels; empty when streamed
     VAR(StreamingInfo, m_StreamData); // pixel source when `image data` is empty
 };
 ```
 
 ### struct UnityTexEnv
-Source: `crates/unity-assets/src/classes.rs:322`.
 
 ```cpp
 // File endianness.
@@ -1155,13 +1085,12 @@ struct UnityTexEnv { // size: 28
 ```
 
 ### struct UnityPropertySheet
-Source: `crates/unity-assets/src/classes.rs:383`.
 
 ```cpp
 // TypeTree-driven. File endianness. Each member is a struct TypeTreeMap (or an array
 // of pair { first, second }, see struct Material).
 struct UnityPropertySheet {
-    VAR(TypeTreeMap, m_TexEnvs); // name -> struct UnityTexEnv; entries without a valid m_Texture dropped
+    VAR(TypeTreeMap, m_TexEnvs); // name -> struct UnityTexEnv
     VAR(TypeTreeMap, m_Ints);    // name -> i32 (2021+)
     VAR(TypeTreeMap, m_Floats);  // name -> f32
     VAR(TypeTreeMap, m_Colors);  // name -> ColorRGBA { r, g, b, a } f32
@@ -1169,7 +1098,6 @@ struct UnityPropertySheet {
 ```
 
 ### struct Material
-Source: `crates/unity-assets/src/classes.rs:375`.
 
 ```cpp
 // Class 21 (2021.2.18+ layout). TypeTree-driven. File endianness. Property maps accept
@@ -1178,7 +1106,7 @@ Source: `crates/unity-assets/src/classes.rs:375`.
 struct Material {
     VAR(AlignedString, m_Name);
     UnityPPtr m_Shader;                         // required
-    VAR(AlignedString, m_ValidKeywords, count); // enabled keywords. If empty, the legacy m_ShaderKeywords string is split on whitespace instead
+    VAR(AlignedString, m_ValidKeywords, count); // enabled keywords. Older files use the legacy whitespace-separated m_ShaderKeywords string instead
     VAR(AlignedString, m_InvalidKeywords, count);
     lei32 m_CustomRenderQueue;                  // default -1 = shader default
     VAR(TypeTreeMap, stringTagMap);             // string -> string
@@ -1187,31 +1115,27 @@ struct Material {
 ```
 
 ### struct Shader
-Source: `crates/unity-assets/src/classes.rs:427`.
 
 ```cpp
-// [uncertain] Class 48. TypeTree-driven. Only the name is read, to choose a
-// substitute shader.
+// [uncertain] Class 48. TypeTree-driven. Only the name is listed.
 struct Shader {
     VAR(AlignedString, m_ParsedForm.m_Name); // [uncertain] tried first (5.5+ SerializedShader); path unconfirmed on a real bundle
-    VAR(AlignedString, m_Name);              // fallback; empty names are treated as absent
+    VAR(AlignedString, m_Name);              // fallback
 };
 ```
 
 ### struct AssetInfo
-Source: `crates/unity-assets/src/classes.rs:462`.
 
 ```cpp
 // File endianness.
 struct AssetInfo { // size: 20
     lei32     preloadIndex; // 0x00 start in AssetBundle.m_PreloadTable
-    lei32     preloadSize;  // 0x04 entry count; out-of-range slices yield nothing
+    lei32     preloadSize;  // 0x04 entry count
     UnityPPtr asset;        // 0x08 required
 };
 ```
 
 ### struct AssetBundle
-Source: `crates/unity-assets/src/classes.rs:504`.
 
 ```cpp
 // Class 142, the bundle's manifest object. TypeTree-driven. File endianness.
@@ -1228,13 +1152,12 @@ struct AssetBundle {
 ```
 
 ### struct Collider
-Source: `crates/unity-assets/src/colliders.rs:177`.
 
 ```cpp
 // Fields common to BoxCollider (65), SphereCollider (135), CapsuleCollider (136) and
 // MeshCollider (64). TypeTree-driven. File endianness.
-struct Collider { // TypeTree-driven, order of the read fields
-    VAR(UnityPPtr, m_GameObject); // collider skipped if it does not resolve to a scene node
+struct Collider { // TypeTree-driven, order of the listed fields
+    VAR(UnityPPtr, m_GameObject);
     u8   m_Enabled;       // bool; default true
     u8   m_IsTrigger;     // bool; default false
     le32 m_ExcludeLayers; // BitField.m_Bits (or a bare integer); 0 if absent (Unity 2022+)
@@ -1243,7 +1166,6 @@ struct Collider { // TypeTree-driven, order of the read fields
 ```
 
 ### struct BoxCollider
-Source: `crates/unity-assets/src/colliders.rs:134`.
 
 ```cpp
 // Class 65. Base fields are struct Collider.
@@ -1255,7 +1177,6 @@ struct BoxCollider {
 ```
 
 ### struct SphereCollider
-Source: `crates/unity-assets/src/colliders.rs:137`.
 
 ```cpp
 // Class 135. Base fields are struct Collider.
@@ -1267,7 +1188,6 @@ struct SphereCollider {
 ```
 
 ### struct CapsuleCollider
-Source: `crates/unity-assets/src/colliders.rs:140`.
 
 ```cpp
 // Class 136. Base fields are struct Collider.
@@ -1281,22 +1201,20 @@ struct CapsuleCollider {
 ```
 
 ### struct MeshCollider
-Source: `crates/unity-assets/src/colliders.rs:146`.
 
 ```cpp
 // Class 64. Base fields are struct Collider.
 struct MeshCollider {
     VAR(Collider, base);  // struct Collider fields first
-    UnityPPtr m_Mesh;   // required. Resolved in the bundle; else, if the external is `unity default resources`, an enum BuiltinMeshPathID; else missing
+    UnityPPtr m_Mesh;   // required. If the external file is `unity default resources`, m_PathID is an enum BuiltinMeshPathID
     u8        m_Convex; // bool; default false
 };
 ```
 
 ## Worked example
 
-**1. UnityFS header** — the `spec_8_header_vector` test vector
-(`crates/unity-assets/src/bundle.rs:501`, also `docs/protocol/unity-assetbundle.md` §8). Size and
-blocks-info sizes are placeholders; the test checks the field decode and the 0x32 → 0x40
+**1. UnityFS header** — synthetic test vector from `docs/protocol/unity-assetbundle.md` §8. Size
+and blocks-info sizes are placeholders; it shows the field layout and the 0x32 → 0x40
 alignment.
 
 ```
@@ -1312,11 +1230,9 @@ Offset  Bytes                                  Field
 000032  00 .. 00                               align(16) because version >= 7 -> blocks-info at 0x40
 ```
 
-**2. Complete uncompressed bundle header + blocks-info** — the bundle built by
-`test_build::build` in the `overlapping_nodes_rejected` test (`crates/unity-assets/src/bundle.rs:593`)
-before it is patched: nodes `("CAB-a", flags 4, 100 bytes)` and `("CAB-b", flags 0, 100 bytes)`,
-`Comp::None`, one block, info not at end, no padding. Bytes regenerated from the builder's layout;
-the test asserts node B's `offset` (100) at 0x7C.
+**2. Complete uncompressed bundle header + blocks-info** — a synthetic bundle with nodes
+`("CAB-a", flags 4, 100 bytes)` and `("CAB-b", flags 0, 100 bytes)`, no compression, one block,
+info not at end, no padding. Node B's `offset` (100) is at 0x7C.
 
 ```
 Offset  Bytes                                            Field
@@ -1324,13 +1240,13 @@ Offset  Bytes                                            Field
 000008  00 00 00 08                                      version = 8
 00000C  35 2E 78 2E 78 00                                unity_version = "5.x.x"
 000012  32 30 32 32 2E 33 2E 32 32 66 31 00              unity_revision = "2022.3.22f1"
-00001E  00 00 00 00 00 00 00 00                          size = 0 (builder does not fill it)
+00001E  00 00 00 00 00 00 00 00                          size = 0 (placeholder)
 000026  00 00 00 56                                      compressed_blocks_info_size = 0x56
 00002A  00 00 00 56                                      uncompressed_blocks_info_size = 0x56
 00002E  00 00 00 40                                      flags = 0x40 (None, Combined)
 000032  00 .. 00                                         align(16)
         -- BlocksInfo (stored, 0x56 bytes) --
-000040  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  uncompressed_data_hash (ignored)
+000040  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  uncompressed_data_hash
 000050  00 00 00 01                                      block_count = 1
 000054  00 00 00 C8                                      blocks[0].uncompressed_size = 200
 000058  00 00 00 C8                                      blocks[0].compressed_size = 200
@@ -1347,9 +1263,8 @@ Offset  Bytes                                            Field
 000096  ..                                               data block 0 (200 bytes): CAB-a then CAB-b
 ```
 
-**3. SerializedFile v22 header + metadata start** — the `spec_8_serialized_header_vector` test
-vector (`crates/unity-assets/src/serialized.rs:599`). The test parses it and checks every field
-below.
+**3. SerializedFile v22 header + metadata start** — synthetic test vector (see
+`docs/protocol/unity-assetbundle.md` §8).
 
 ```
 Offset  Bytes                                  Field
@@ -1375,81 +1290,32 @@ Offset  Bytes                                  Field
 000055  00                                     user_information = ""
 ```
 
-Verified with `cargo test -p unity-assets --lib -- spec_8 overlapping_nodes_rejected` (3 passed).
-
-## Implementation map
-
-| Item | Code |
-|---|---|
-| `enum ArchiveFlags` | `crates/unity-assets/src/bundle.rs:10` (rule `:47`, gate `crates/unity-assets/src/version.rs:41`) |
-| `enum CompressionType`, `struct LzmaBlock` | `crates/unity-assets/src/compression.rs:7`, `:76` |
-| `enum StorageBlockFlags`, `enum NodeFlags` | `crates/unity-assets/src/bundle.rs:28`, `:36` |
-| `struct BundleHeader` (parse) | `crates/unity-assets/src/bundle.rs:59` (`:128`) |
-| `struct BlocksInfo`, `StorageBlock`, `DirectoryNode` | `crates/unity-assets/src/bundle.rs:358`, `:80`, `:91` |
-| Synthetic UnityFS builder | `crates/unity-assets/src/bundle.rs:421` |
-| `struct SerializedFileHeader`, metadata | `crates/unity-assets/src/serialized.rs:47`, `:192` |
-| `is_serialized_file` sanity check | `crates/unity-assets/src/serialized.rs:168` |
-| `struct UnitySerializedType` | `crates/unity-assets/src/serialized.rs:62` (`:448`) |
-| `struct ObjectInfo`, `ScriptType`, `FileIdentifier` | `crates/unity-assets/src/serialized.rs:87`, `:104`, `:113` |
-| `enum ClassID` | `crates/unity-assets/src/serialized.rs:11` |
-| Synthetic SerializedFile builder | `crates/unity-assets/src/serialized.rs:519` |
-| `struct TypeTreeBlob`, `TypeTreeNode`, `LegacyTypeTreeNode` | `crates/unity-assets/src/typetree.rs:103`, `:11`, `:181` |
-| `enum MetaFlag`, `enum CommonString` | `crates/unity-assets/src/typetree.rs:7`, `:243` |
-| TypeTree value reader, `TypeTreeArray`, `TypeTreeMap` | `crates/unity-assets/src/value.rs:179`, `:315`, `:221` |
-| `struct AlignedString` | `crates/unity-assets/src/reader.rs:184` |
-| `struct UnityPPtr`, `UnityAABB` | `crates/unity-assets/src/classes.rs:11`, `:111` |
-| PPtr resolution, resource lookup | `crates/unity-assets/src/loader.rs:156`, `:118` |
-| `struct GameObject`, `Transform`, `MeshFilter` | `crates/unity-assets/src/classes.rs:130`, `:173`, `:208` |
-| `struct Renderer`, `MeshRenderer`, `SkinnedMeshRenderer` | `crates/unity-assets/src/classes.rs:227`, `:261`, `:280` |
-| `struct Material`, `UnityPropertySheet`, `UnityTexEnv` | `crates/unity-assets/src/classes.rs:375`, `:383`, `:322` |
-| `struct Shader` | `crates/unity-assets/src/classes.rs:427` |
-| `struct StreamingInfo`, `AssetBundle`, `AssetInfo` | `crates/unity-assets/src/classes.rs:438`, `:504`, `:462` |
-| `struct Mesh`, `SubMesh` | `crates/unity-assets/src/mesh.rs:279`, `:400` |
-| `enum IndexFormat`, `GfxPrimitiveType` | `crates/unity-assets/src/mesh.rs:12`, `:31` |
-| `enum VertexChannel`, `VertexFormat`, `struct ChannelInfo`, `VertexData` | `crates/unity-assets/src/mesh.rs:95`, `:107`, `:83`, `:573` |
-| Stream layout | `crates/unity-assets/src/mesh.rs:551` |
-| Blend shapes | `crates/unity-assets/src/mesh.rs:431` |
-| `struct CompressedMesh`, `PackedFloatVector`, `PackedIntVector`, `enum UVInfoNibble` | `crates/unity-assets/src/mesh.rs:780`, `:662`, `:701`, `:792` |
-| `enum TextureFormat`, `struct Texture2D`, decoder | `crates/unity-assets/src/texture.rs:13`, `:88`, `:232` |
-| Colliders, `enum CapsuleDirection`, `enum BuiltinMeshPathID` | `crates/unity-assets/src/colliders.rs:131`, `:144`, `:25` |
-
 ## Open questions
 
 - `TODO` Real (non-synthetic) test vectors: every worked example is synthetic. A captured
   `.vrca`/`.vrcw` (or a locally built 2022.3.22f1 cube bundle) is needed to confirm the full path,
   including LZ4/LZMA blocks, type trees and class layouts.
-- `[uncertain]` `NodeFlags` `0x4`: whether every Unity build sets it. The loader falls back to the
-  header sanity check (`crates/unity-assets/src/loader.rs:65`).
-- `[uncertain]` Code vs doc: `docs/protocol/unity-assetbundle.md` §3.4 says that for v < 16
-  `typeID` "equals classID". The code resolves the type by matching `type_id` (negative for script
-  types) rather than the u16 `class_id` field (`crates/unity-assets/src/serialized.rs:303`),
-  following AssetStudio; covered by the `v15_script_object_resolves_type_by_type_id` test.
+- `[uncertain]` `NodeFlags` `0x4`: whether every Unity build sets it. Without it, the
+  `SerializedFileHeader` sanity check identifies SerializedFile nodes.
+- `[uncertain]` `docs/protocol/unity-assetbundle.md` §3.4 says that for v < 16 `typeID` "equals
+  classID". AssetStudio resolves the type by matching `type_id` (negative for script types) rather
+  than the u16 `class_id` field.
 - `TODO` SerializedFile v ≥ 23: `docs/protocol` §3.3 says these use a different
-  `TypeTreeNodeInfoHandler`; the code parses 23..40 with v22 rules and only warns
-  (`crates/unity-assets/src/serialized.rs:198`). Not reached by VRChat (v22).
-- `TODO` UnityFS archive version 9: the per-block `u64 offset` is read but ignored; blocks are
-  assumed contiguous (`crates/unity-assets/src/bundle.rs:369`). Versions > 9 are parsed as v9.
-- `[uncertain]` Code vs doc: `docs/protocol` §4.1 says `char` is 2 bytes (AssetStudio); the code
-  reads 1 byte when the node's `byte_size` is 1 (`crates/unity-assets/src/value.rs:196`).
-- `[uncertain]` Possible bug: the CompressedMesh `m_Triangles` raw-u32 special case always decodes
-  little-endian (`crates/unity-assets/src/mesh.rs:906`), while every other index path honours the
-  file endianness. Harmless for PC/Android (LE) files.
-- `[uncertain]` Under the old flag rule only `0x200` is treated as encryption; `0x400`/`0x1000` are
-  not checked (`crates/unity-assets/src/bundle.rs:180`).
-- `TODO` Common-string table: entries after `Hash128` (offset 1161) are not carried; unknown
-  offsets become `<common:N>` (`crates/unity-assets/src/typetree.rs:223`). Pin the 2022.3 list.
-- `TODO` Whether `SubMesh.baseVertex` must be added to indices; left to the caller
-  (`crates/unity-assets/src/mesh.rs:360`).
-- `TODO` `m_VariableBoneCountWeights` encoding; logged and ignored
-  (`crates/unity-assets/src/mesh.rs:307`).
+  `TypeTreeNodeInfoHandler`; not documented here. Not reached by VRChat (v22).
+- `TODO` UnityFS archive version 9: use of the per-block `u64 offset` is unconfirmed; the layout
+  here assumes blocks are contiguous from the data start.
+- `[uncertain]` `docs/protocol` §4.1 says `char` is 2 bytes (AssetStudio); the table above reads
+  1 byte when the node's `byte_size` is 1.
+- `[uncertain]` Under the old flag rule only `0x200` is known to mean encryption; whether
+  `0x400`/`0x1000` also apply is unconfirmed.
+- `TODO` Common-string table: entries after `Hash128` (offset 1161) are not listed. Pin the 2022.3
+  list.
+- `TODO` Whether `SubMesh.baseVertex` must be added to indices.
+- `TODO` `m_VariableBoneCountWeights` encoding.
 - `TODO` Pre-2018 vertex channel layouts (< 14 channels) and pre-2019 `VertexFormat` numbering are
-  not mapped (`crates/unity-assets/src/mesh.rs:582`).
-- `[uncertain]` Shader name path `m_ParsedForm.m_Name` unconfirmed on a real bundle
-  (`crates/unity-assets/src/classes.rs:428`).
-- `[uncertain]` ASTC HDR formats 66..71 are run through the LDR ASTC decoder.
-- `TODO` RGB9e5Float, PVRTC and ATC textures are not decoded (`crates/unity-assets/src/texture.rs:333`).
-- `TODO` Hard-coded (no type tree) class layouts are not implemented; objects without a type tree
-  fail with `NoTypeTree` (`crates/unity-assets/src/serialized.rs:429`). Whether VRChat bundles
-  always carry type trees is unconfirmed.
-- `[uncertain]` `enum BuiltinMeshPathID` values come from a single code comment.
-- `TODO` `TerrainCollider` (154) and `Rigidbody` (54) are not read.
+  not documented.
+- `[uncertain]` Shader name path `m_ParsedForm.m_Name` unconfirmed on a real bundle.
+- `TODO` Hard-coded (no type tree) class layouts are not documented. Whether VRChat bundles always
+  carry type trees is unconfirmed.
+- `[uncertain]` `enum BuiltinMeshPathID` values come from a single source.
+- `TODO` `TerrainCollider` (154) and `Rigidbody` (54) layouts are not documented.

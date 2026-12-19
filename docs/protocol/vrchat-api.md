@@ -1,8 +1,8 @@
 # VRChat Web API and Pipeline (client-facing subset)
 
 Status: research spec, compiled 2026-11-21 from public sources only. No traffic was sent to VRChat or Photon.
-Scope: the HTTPS JSON API at `api.vrchat.cloud/api/1` and the realtime "pipeline" WebSocket, as an
-OpenVRC client needs them. The Photon wire protocol is out of scope. Only the API-side handoff
+Scope: the HTTPS JSON API at `api.vrchat.cloud/api/1` and the realtime "pipeline" WebSocket, as a
+game client uses them. The Photon wire protocol is out of scope. Only the API-side handoff
 (what token and room name go to Photon) is covered here.
 
 Confidence tags:
@@ -18,8 +18,7 @@ Primary source revisions read:
 > Important: the specification is reverse-engineered by the community, not published by VRChat. Its
 > own description says "the API can disagree with it, and some values are marked `Unknown`"
 > [confirmed: https://github.com/vrchatapi/specification/blob/main/openapi/description.md].
-> A Rust SDK generated from it exists (`vrchatapi-rust`). OpenVRC could depend on it or use it as a
-> reference for types [confirmed: https://github.com/vrchatapi/vrchatapi-rust].
+> A Rust SDK generated from it exists (`vrchatapi-rust`) [confirmed: https://github.com/vrchatapi/vrchatapi-rust].
 
 ---
 
@@ -43,7 +42,6 @@ Primary source revisions read:
 - The pipeline WebSocket also requires a proper User-Agent [confirmed: websocket.mdx above; also
   `VRChatRealtimeConfiguration.UserAgent` in https://github.com/vrchatapi/vrchatapi-csharp/blob/main/wrapper/VRChat.API.Realtime/VRChatRealtimeConfiguration.cs].
 - VRCX sends `User-Agent: VRCX <version>` or `VRCX Nightly <version>` [confirmed: https://github.com/vrcx-team/VRCX/blob/master/Dotnet/Program.cs, `Dotnet/WebApi.cs`].
-- OpenVRC recommendation: `OpenVRC/<semver> <contact-url>`. Do not spoof the official game client's UA.
 
 ### 1.2 Other headers
 
@@ -53,7 +51,7 @@ Primary source revisions read:
 | `Cookie: auth=...; twoFactorAuth=...` | Session plus remembered-2FA | [confirmed: spec `securitySchemes.yaml`] |
 | `X-Platform` | Platform for tutorial endpoints. Only `standalonewindows`, `android`, `ios` are stored; anything else is recorded as `null` | [confirmed: https://github.com/vrchatapi/specification/blob/main/openapi/components/parameters.yaml] |
 | `X-Store` | Store name for tutorial keys (`{platform}:{store}:v1`) | [confirmed: spec `schemas/TutorialKey.yaml`] |
-| Game-client build-identity headers (`X-Client-Version`, `X-GameServer-Version`, `X-Unity-Version`, `X-Store`, `X-VRC-Client-Framework`) + `User-Agent: VRC.Core.BestHTTP` | Sent by the official client on **every** request. Optional for a web/login token; **mandatory** for a client-derived (cookie-jar) token (see §2.5). Values MITM-confirmed; OpenVRC sends them by default (`crates/vrc-api/src/client.rs`) | [confirmed] |
+| Game-client build-identity headers (`X-Client-Version`, `X-GameServer-Version`, `X-Unity-Version`, `X-Store`, `X-VRC-Client-Framework`) + `User-Agent: VRC.Core.BestHTTP` | Sent by the official client on **every** request. Optional for a web/login token; **mandatory** for a client-derived (cookie-jar) token (see §2.5). Values MITM-confirmed (`vrchat-mitm-2026-12-06.md`) | [confirmed] |
 | `X-MacAddress` | Per-install hwid (40-char sha1 hex). Required with a client-derived token; must equal the `macAddress` claim in that session's `twoFactorAuth` JWT (see §2.5) | [confirmed: shape] |
 
 ### 1.3 Legacy `apiKey` query parameter
@@ -64,8 +62,8 @@ Primary source revisions read:
 - `/config` → `clientApiKey` is described as "apiKey to be used for all other requests"
   [confirmed: spec `schemas/APIConfig.yaml`; `paths/miscellaneous.yaml`].
 - The current spec has no `apiKey` query parameter on any operation (grep of `parameters.yaml`).
-  VRCX does not send one either. It is probably not required today [uncertain]. If OpenVRC needs it, read it from
-  `GET /config` → `clientApiKey` rather than hardcoding it.
+  VRCX does not send one either. It is probably not required today [uncertain]. Where it is used, its value is
+  `GET /config` → `clientApiKey`.
 
 ### 1.4 Error envelope
 
@@ -155,9 +153,6 @@ All of these are `POST`, JSON body `{ "code": "<string>" }` (required), security
 | `GET /auth/user/twofactorauth/otp` | List recovery codes | [confirmed: spec] |
 | `GET /auth/user/eos/token` | EOS ID token for the EOS platform | → `{ token: "eyJ..." }`. `HS256` JWT, `aud`/`iss` = `VrcEosProvider`, payload `{ id: usr_..., displayName, nonce, iat, exp }`, **60 s lifetime**. No body, no query; the `nonce` is server-generated. `POST` to the same path is `405`, and `/auth/eos/token` does **not** exist (`400` empty body — this is what made it look unimplemented). Mint it immediately before use. **Client-only**: it works solely in client mode (UA `VRC.Core.BestHTTP` + a client-derived token); a web-mode request gets `400 "This is not a web-accessible endpoint"` (§2.5, `token-capability-probe-2026-12-18.md`). [confirmed: captured from the retail client's memory (il2cpp string table `auth/user/eos/token`), then called by hand: `{"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."}`] |
 
-Persistence plan for OpenVRC: store the `auth` and `twoFactorAuth` cookie values in the OS keychain, use cookie-only
-requests on startup, and fall back to Basic only on a 401.
-
 ### 2.4 Login with Steam (third-party login)
 
 | Step | Detail |
@@ -167,8 +162,8 @@ requests on startup, and fall back to Basic only on a 401.
 | Response | Sets `Set-Cookie: auth=authcookie_...` like a Basic login; `GET /auth/user` (cookie only) then returns the `CurrentUser`. |
 | Second factor / extra step | The retail client's `VRC.Core.APIUser.ThirdPartyLogin` also handles a second factor (HTTP 402 or the `requiresTwoFactorAuth` shape) and a 202 "continue" (`ApiAuthContinue`) result [confirmed: IDA, response handling]. Not observed live — the confirming login went straight to a session. |
 
-[confirmed live 2026-12-04: `openvrc login --steam` and the desktop client's "Log in with Steam" both logged in with a
-real ticket on the first request.] The retail client's third-party login is a cookie-less `POST auth/<provider>` of the
+[confirmed live 2026-12-04: a third-party request built as above and the desktop client's "Log in with Steam" both
+logged in with a real ticket on the first request.] The retail client's third-party login is a cookie-less `POST auth/<provider>` of the
 provider token [confirmed: IDA, method shape]; the path and body key come from the live request, since the client's
 string literals are encrypted. `GetAuthTicketForWebApi` tickets were not tried.
 
@@ -180,8 +175,8 @@ The `auth` cookie value looks identical either way (`authcookie_<uuid>`), but th
 records **how** a session was minted and gates later requests on it. There are two classes.
 
 **Web / login token** — minted by `GET /auth/user` with `Authorization: Basic` (§2.1), by
-Steam login (§2.4), or by device-code (§2.3). This is what VRCX, the `vrchatapi` SDKs and
-OpenVRC's own login produce. It is portable: any request that sends a valid `User-Agent` plus
+Steam login (§2.4), or by device-code (§2.3). This is what VRCX and the `vrchatapi` SDKs
+produce. It is portable: any request that sends a valid `User-Agent` plus
 the `auth` cookie is accepted. No build-identity headers are needed.
 
 **Client-derived token** — minted *inside the running VRChat game client* and written to its
@@ -228,17 +223,16 @@ ramps first drains the bucket and the other then 429s almost immediately, while 
 lets *either* class do 50–60 reads with no 429. `Retry-After: 0`, refills in tens of seconds.
 There is no per-class rate advantage. [details + caveats in the probe doc.]
 
-**Why this matters for OpenVRC.** The lone capability gap — the EOS token being client-only —
+**Why the EOS gap matters.** The lone capability gap — the EOS token being client-only —
 is the one that counts: the EOS token is the entry to the EOS/EAC stack, so a headless
 web/login session (username+password or Steam) **cannot mint one**; only a client-minted
 session in client mode can. That is another face of the op226/EAC client-attestation gate
-(`vrchat-join-sequence.md`, `../EAC_NEXT_STEPS.md`), not a way around it. A client-derived
+(`vrchat-join-sequence.md`), not a way around it. A client-derived
 cookie otherwise confers no extra trust or access to a replayer — it only constrains which UA
 you must send.
 
-Sources: a reference client `src/api/{mod,jar,auth}.rs` (jar parse, the header set, `X-MacAddress`
-derived from the 2FA JWT `macAddress` claim); OpenVRC `crates/vrc-api/src/client.rs`
-(build-identity header constants, MITM-confirmed 2026-12-06); `docs/protocol/vrchat-mitm-2026-12-06.md`.
+Sources: build-identity header values MITM-confirmed 2026-12-06 (`vrchat-mitm-2026-12-06.md`);
+`token-capability-probe-2026-12-18.md`.
 
 ---
 
@@ -327,7 +321,7 @@ ID formats [confirmed: spec schemas `UserID`, `WorldID`, `AvatarID`, `FileID`, `
 | `scanStatus` | enum (incomplete) | `failed, passed, unscanned` |
 | `pluginUrl`, `pluginUrlObject`, `created_at`, `transpilerVersion` | | |
 
-Bundle selection algorithm for OpenVRC [uncertain: derived, not from a source]: filter `unityPackages` by
+Likely bundle selection [uncertain: derived, not from a source]: filter `unityPackages` by
 `platform == "standalonewindows"` (or the target platform), then choose the highest `unitySortNumber`/`assetVersion` that the client's
 loader supports. Some packages may differ by `variant`.
 
@@ -525,15 +519,14 @@ Photon transport itself belongs in a separate doc.
    - The `/join` endpoint is not in vrchatapi/specification, and the spec has no `photon`/`token` join operation (grep done).
    - **Family confirmed [capture 2026-12-04]:** the join token comes from the **`/travel/{location}` API**, not
      `/instances/{loc}/join`. A `travel/{worldId}:{instanceId}~tags` path is present in the client heap (the full
-     location descriptor is the path param). `vrc-api` implements it as `POST /travel/{loc}/request` then
+     location descriptor is the path param). The sequence is `POST /travel/{loc}/request` then
      `GET /travel/{loc}/token` → a JWE for Photon room property key 2.
      - **Sub-path spelling now CONFIRMED by live MITM capture [2026-12-06]:** it is exactly
        `POST /api/1/travel/{location}/request` (`Content-Length: 0` → `200 {"success":{…}}`) followed by
        `GET /api/1/travel/{location}/token` (`Content-Length: 0` → `200`, gzip JSON = the token). Preceded by
        `POST /api/1/instances` when the client creates the instance. `{location}` is the full
        `wrld_…:<n>~<tags>~region(..)` descriptor, URL-encoded. The cert pin was defeated to capture this —
-       see `vrchat-mitm-2026-12-06.md` (supersedes the "MITM impossible" note). What openvrc sends here
-       differs from retail in `X-Client-Version`/`X-Unity-Version` headers (see that doc).
+       see `vrchat-mitm-2026-12-06.md` (supersedes the "MITM impossible" note).
 3. Room name = location string (`worldId:instanceId`) [uncertain, but corroborated by VoxTrace param 255 and by
    pikkmin `JoinRoom(RoomID)` using it as `RoomName`]. The Photon region comes from `~region(..)`/`Instance.photonRegion`.
 4. The emulator (`/photon/validateJoin?jwt=..&roomId=..`) has the Photon plugin validate the join token against the room and

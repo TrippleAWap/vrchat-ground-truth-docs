@@ -31,7 +31,7 @@ token=authcookie_<uuid>&user=usr_<id>&hwid=<40 hex>&platform=standalonewindows&u
   > **Correction 2026-12-07:** a fresh live capture (two frida PID-attach reads of the running retail client,
   > after it bumped 1936→1951) shows the op231 param is actually **`6000.0.67f1-DWR`** — the `-DWR` suffix is
   > present, same as the REST `X-Unity-Version` header. This line's "plain" value was for the 1936 build / may
-  > have been truncated. Ground truth is now in `vrchat-photon.md §2.2`; openvrc.toml ships `-DWR`.
+  > have been truncated. Ground truth is now in `vrchat-photon.md §2.2`.
 - `ApplicationId` (param 224) is **still `bf0942f7-9935-4192-b359-f092fa85bef1`** — the 2020-era value never
   rotated. `[capture 2026-12-04]`
 - Photon client **library `5.1.17.0`** (from the Name-Server connect `?libversion=5.1.17.0&app=bf0942f7&…`).
@@ -104,4 +104,4 @@ The custom-auth validation is server-side on VRChat's Photon dashboard and the j
 anti-cheat session** around every region switch. If that validation requires a valid EAC attestation (the
 whole purpose of it), an unofficial client that is not the real EAC-protected process is rejected at
 `OnCustomAuthentication`. This capture confirms EAC is in the path; it did **not** establish that a join can
-succeed without it — and by design it almost certainly cannot. See `EAC_SETUP.md` / `docs/EAC_*`.
+succeed without it — and by design it almost certainly cannot. See `vrchat-eac.md`.

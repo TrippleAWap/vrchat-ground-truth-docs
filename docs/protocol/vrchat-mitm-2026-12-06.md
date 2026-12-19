@@ -1,22 +1,20 @@
 # VRChat REST/pipeline live capture — cert-pin DEFEATED (2026-12-06)
 
 **This supersedes the "MITM is impossible / cert-pin dead end" conclusion**
-(`http-capture-dead-end` memory, `runtime-capture-2026-12-04.md` §MITM,
-`vrchat-eac.md` "MITM/hooking is BLOCKED"). The cert pin **can** be bypassed, and
-the retail client's **full REST traffic is now captured decrypted** via mitmproxy.
-Method below is reproducible; tools are in `probes/frida/`.
+(`runtime-capture-2026-12-04.md` §MITM, `vrchat-eac.md` "MITM/hooking is
+BLOCKED"). The cert pin **can** be bypassed, and the retail client's **full REST
+traffic is now captured decrypted** via mitmproxy. Method below is reproducible.
 
 The earlier dead end assumed frida-il2cpp-bridge was required and failed on the
-stripped exports. It is not: `probes/frida/il2cpp_resolve.js` resolves method
-name → RVA by walking the decrypted String heap, and the HTTP/TLS/cert method
-names are **not** obfuscated.
+stripped exports. It is not: a frida script can resolve method name → RVA by
+walking the decrypted String heap, and the HTTP/TLS/cert method names are **not**
+obfuscated.
 
 ## The capture rig (reproducible)
 
-Retail `VRChat.exe` launched bare (donor EAC, no kernel driver — the usual
-attachable setup), with three pieces:
+Retail `VRChat.exe` (no kernel driver attached), with three pieces:
 
-1. **Cert-pin bypass** — `probes/frida/pinbypass.js` (frida), hooks by stable RVA
+1. **Cert-pin bypass** — a frida script that hooks by stable RVA
    (no memory scanning):
    - `VRC.Core.ValidateCertificate` (bool) → forced **true**.
    - `NotifyServerCertificate` **×2** → replaced with a **no-op** (the pin throws
@@ -27,16 +25,16 @@ attachable setup), with three pieces:
 2. **mitmproxy 12** in process-local mode, intercepting only the API hosts:
    `mitmdump --mode local:VRChat --allow-hosts '(api|files|assets)\.vrchat\.cloud' -w cap.flows`
    (local mode needs admin once for WinDivert; everything not in allow-hosts —
-   pipeline, donor `donor-host`, telemetry — passes through untouched, so the
+   pipeline, telemetry — passes through untouched, so the
    client stays logged in).
-3. **In-process TLS tap** (optional, for raw bytes) — `probes/frida/http_tap.js`
+3. **In-process TLS tap** (optional, for raw bytes) — a frida script that
    hooks BouncyCastle `ReadApplicationData` (in) + `WriteRecord` (out) + VRC.Core
    `SendRequestInternal` (URL), all by RVA. Captures the BestHTTP path fully; see
    the WebSocket caveat below.
 
-Order: start mitmproxy → launch VRChat → attach `pinbypass.js` fast (before the
+Order: start mitmproxy → launch VRChat → attach the pin-bypass script fast (before the
 TLS handshake). With the pin bypassed, VRChat accepts mitmproxy's cert and the
-full REST stream decrypts. Verified: login completes, EAC donor connects,
+full REST stream decrypts. Verified: login completes, EAC connects,
 `auth/user` + travel + instance flows all captured.
 
 ### Confirmed RVAs (2026-12 build, GameAssembly.dll 260628480 B)
@@ -55,21 +53,21 @@ il2cpp layout on this build (corrects earlier notes): `MethodInfo.name` @ `+0x10
 
 ## REST findings
 
-### Client identity headers (every api.vrchat.cloud request) — DISCREPANCIES vs openvrc
-| header | retail (live) | `openvrc.toml` | note |
-|---|---|---|---|
-| `X-Client-Version` | `2026.4.2p1-1954--Release` | `2026.4.2-1936` | **mismatch** |
-| `X-Unity-Version` | `6000.0.67f1-DWR` | `6000.0.67f1` | **mismatch** (`-DWR` suffix present) |
-| `X-GameServer-Version` | `Release_1936` | — (Photon AppVersion is `Release_1936_2.5`) | openvrc does not send this header |
-| `X-Platform` | `standalonewindows` | ✓ | |
-| `X-Store` | `steam` | — | |
-| `X-VRC-Client-Framework` | `unity` | — | |
-| `X-MacAddress` | `<40hex>` | ✓ (hwid) | |
-| `User-Agent` | `VRC.Core.BestHTTP` | ✓ | |
+### Client identity headers (every api.vrchat.cloud request)
+Retail (live) values:
+| header | retail (live) | note |
+|---|---|---|
+| `X-Client-Version` | `2026.4.2p1-1954--Release` | |
+| `X-Unity-Version` | `6000.0.67f1-DWR` | `-DWR` suffix present |
+| `X-GameServer-Version` | `Release_1936` | Photon AppVersion is `Release_1936_2.5` |
+| `X-Platform` | `standalonewindows` | |
+| `X-Store` | `steam` | |
+| `X-VRC-Client-Framework` | `unity` | |
+| `X-MacAddress` | `<40hex>` | hwid |
+| `User-Agent` | `VRC.Core.BestHTTP` | |
 
 Auth is the `auth=authcookie_…; twoFactorAuth=<JWT>` cookie (as known). These
-version mismatches are prime suspects for any server-side version gating — worth
-aligning in openvrc and retesting op231/op226.
+version values are candidates for any server-side version gating against op231/op226.
 
 ### Join-token flow — resolves the `vrchat-api.md` §4 SPEC-GAP
 A join to location `wrld_…:<n>~hidden(usr_…)~region(us)` is three calls:
@@ -83,11 +81,10 @@ A join to location `wrld_…:<n>~hidden(usr_…)~region(us)` is three calls:
 
 ### EOS/EAC-relevant
 `GET /api/1/auth/user/eos/token` is fetched at login (the `VrcEosProvider` EOS
-JWT the donor logs in with). Captured decrypted — useful for cross-checking the
-EAC donor token path.
+JWT the client's EOS/EAC session logs in with). Captured decrypted.
 
-Raw capture (local, not committed; contains the account's live cookies/tokens):
-`scratchpad/capture-join-full.flows` — read with `mitmdump -nr <file>`.
+The raw `.flows` capture is not published (it contains the account's live
+cookies and tokens); read such a file with `mitmdump -nr <file>`.
 
 ## Open: pipeline WebSocket NOT captured (harder than expected)
 `wss://pipeline.vrchat.cloud` resists both capture paths. Facts established:

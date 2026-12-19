@@ -1,7 +1,7 @@
 # Photon messages and LoadBalancing codes
 
 Photon message bodies (the bytes after the `F3 <type>` envelope inside a transport
-command payload) and every Photon Realtime / LoadBalancing code table OpenVRC knows:
+command payload) and every Photon Realtime / LoadBalancing code table:
 operation, parameter, event and return codes, property keys, option enums, and the
 parameter set of each operation and event the client sends or reads. It sits between
 [`photon-transport.md`](photon-transport.md) (eNet/WebSocket commands, Init, datagram
@@ -29,9 +29,8 @@ struct containing one documents wire order). Enumerators that share a value are 
 Parameter sets (`Op*Params`, `Ev*Params`, `*ResponseParams`, …) are not fixed layouts: each
 member is one entry of the ParameterTable, written
 `VAR(<Protocol18 value type>, <name>, "param <code>, <required/optional/condition>")`.
-OpenVRC writes keys in the order the official `LoadBalancingPeer` inserts them, and members
-are listed in that order (the table is semantically unordered). Value type names are the
-`Value` variants: `Byte` (3 / 34 ByteZero), `Boolean` (27 false / 28 true; 2 is accepted on
+Members are listed in the order the official `LoadBalancingPeer` inserts the keys (the
+table is semantically unordered). Value type names: `Byte` (3 / 34 ByteZero), `Boolean` (27 false / 28 true; 2 is accepted on
 read), `Int` (any of 9 CompressedInt, 11/12 Int1, 13/14 Int2, 30 IntZero), `Short`, `String`
 (7), `ByteArray` (0x43), `IntArray` (0x49), `StringArray` (0x47), `ObjectArray` (23),
 `Hashtable` (21), `Dictionary` (20), `any`; `A | B` = either type.
@@ -53,7 +52,7 @@ transport command payload  (photon-transport.md)
 ParameterTable = u8 count | count × struct PhotonParameter (u8 key = enum PhotonParameterCode, value)
 ```
 
-VRChat session, as OpenVRC drives it (`crates/photon-realtime/src/client.rs`):
+VRChat session flow:
 
 ```
 NameServer : [Internal op 0 ExchangeKeys] → op 231 AuthenticateOnce (full form)
@@ -65,15 +64,15 @@ in room    : op 253 RaiseEvent (VRChat events) / ev 255, 254, 253 / op 254 Leave
 ## Enums
 
 The low 7 bits of envelope byte 1 are `enum PhotonMessageType`, defined once in
-[`photon-transport.md`](photon-transport.md) (codes 0..9; 10..127 are rejected as
-`UnknownMessageType` by `crates/photon-proto/src/message.rs:218`). Bodies on this page:
+[`photon-transport.md`](photon-transport.md) (codes 0..9; 10..127 are
+undefined). Bodies on this page:
 2 Operation → struct PhotonOperationRequest, 3 OperationResponse → struct
 PhotonOperationResponse, 4 Event → struct PhotonEventData, 5 DisconnectReason → struct
 PhotonDisconnectMessage, 6/7 InternalOperation* → same bodies as 2/3. Init (0/1),
 Message (8) and RawMessage (9) are passed through raw.
 
 ### enum PhotonEnvelopeFlag
-Flags (bitmask) on envelope byte 1. Source: `crates/photon-proto/src/message.rs:263`.
+Flags (bitmask) on envelope byte 1.
 
 ```cpp
 enum class PhotonEnvelopeFlag : u8 {
@@ -83,7 +82,6 @@ enum class PhotonEnvelopeFlag : u8 {
 ```
 
 ### enum PhotonOperationCode
-Source: `crates/photon-proto/src/codes.rs:9`.
 
 ```cpp
 enum class PhotonOperationCode : u8 {
@@ -91,28 +89,28 @@ enum class PhotonOperationCode : u8 {
     Leave                     = 254, // leave the room; struct OpLeaveParams
     RaiseEvent                = 253, // send an event to the room; struct OpRaiseEventParams. All VRChat gameplay traffic
     SetProperties             = 252, // set actor or room properties; struct OpSetPropertiesParams
-    GetProperties             = 251, // get properties; not built by OpenVRC
-    ExchangeKeysForEncryption = 250, // R4 only: key exchange. OpenVRC uses internal op 0 instead (struct OpExchangeKeysParams)
+    GetProperties             = 251, // get properties
+    ExchangeKeysForEncryption = 250, // R4 only: key exchange. Internal op 0 is used instead (struct OpExchangeKeysParams)
     ChangeGroups              = 248, // change interest groups; struct OpChangeGroupsParams
     AuthenticateOnce          = 231, // authenticate once on the NameServer, token reused; struct OpAuthenticateParams. VRChat uses this
     Authenticate              = 230, // authenticate on every server; struct OpAuthenticateParams
     JoinLobby                 = 229, // struct OpJoinLobbyParams
-    LeaveLobby                = 228, // no parameters; not built by OpenVRC
+    LeaveLobby                = 228, // no parameters
     CreateGame                = 227, // struct OpCreateGameParams
     JoinGame                  = 226, // struct OpJoinGameParams. VRChat's room join (sent twice: Master, then GameServer)
-    JoinRandomGame            = 225, // also JoinRandomOrCreate; struct OpJoinRandomGameParams. Not built by OpenVRC
-    FindFriends               = 222, // struct OpFindFriendsParams; not built by OpenVRC
-    GetLobbyStats             = 221, // lobby statistics; not built by OpenVRC
-    GetRegions                = 220, // region list; struct OpGetRegionsParams. Not built by OpenVRC
+    JoinRandomGame            = 225, // also JoinRandomOrCreate; struct OpJoinRandomGameParams
+    FindFriends               = 222, // struct OpFindFriendsParams
+    GetLobbyStats             = 221, // lobby statistics
+    GetRegions                = 220, // region list; struct OpGetRegionsParams
     WebRpc                    = 219, // R4 only
     ServerSettings            = 218, // struct OpServerSettingsParams
-    GetGameList               = 217, // SQL-lobby game list; not built by OpenVRC
+    GetGameList               = 217, // SQL-lobby game list
 };
 ```
 
 ### enum PhotonParameterCode
 Several codes carry more than one name (aliases share the value); the meaning depends on
-the operation. Value type in parentheses. Source: `crates/photon-proto/src/codes.rs:56`.
+the operation. Value type in parentheses.
 
 ```cpp
 enum class PhotonParameterCode : u8 {
@@ -196,7 +194,7 @@ enum class PhotonParameterCode : u8 {
 
 ### enum PhotonEventCode
 LoadBalancing (server) events only; VRChat events are in
-[`vrchat-events.md`](vrchat-events.md). Source: `crates/photon-proto/src/codes.rs:144`.
+[`vrchat-events.md`](vrchat-events.md).
 
 ```cpp
 enum class PhotonEventCode : u8 {
@@ -205,11 +203,11 @@ enum class PhotonEventCode : u8 {
     PropertiesChanged = 253, // struct EvPropertiesChangedParams
     SetProperties     = 253, //   alias of PropertiesChanged
     ErrorInfo         = 251, // server error text; struct EvErrorInfoParams
-    CacheSliceChanged = 250, // not read by OpenVRC
-    GameList          = 230, // lobby game list (param 222 GameList); not read by OpenVRC
-    GameListUpdate    = 229, // lobby game list delta (param 222); not read by OpenVRC
-    QueueState        = 228, // not read by OpenVRC
-    Match             = 227, // not read by OpenVRC
+    CacheSliceChanged = 250,
+    GameList          = 230, // lobby game list (param 222 GameList)
+    GameListUpdate    = 229, // lobby game list delta (param 222)
+    QueueState        = 228,
+    Match             = 227,
     AppStats          = 226, // application statistics; struct EvAppStatsParams
     LobbyStats        = 224, // lobby statistics; struct EvLobbyStatsParams
     AuthEvent         = 223, // token refresh; struct EvAuthEventParams
@@ -219,7 +217,7 @@ enum class PhotonEventCode : u8 {
 ```
 
 ### enum PhotonErrorCode
-OperationResponse `return_code` (also called ReturnCode). Source: `crates/photon-proto/src/codes.rs:169`.
+OperationResponse `return_code` (also called ReturnCode).
 
 ```cpp
 enum class PhotonErrorCode : i16 {
@@ -261,7 +259,7 @@ enum class PhotonErrorCode : i16 {
 ```
 
 ### enum PhotonGamePropertyKey
-Byte keys inside param 248 / 251 Hashtables. Source: `crates/photon-proto/src/codes.rs:209`.
+Byte keys inside param 248 / 251 Hashtables.
 
 ```cpp
 enum class PhotonGamePropertyKey : u8 {
@@ -284,7 +282,7 @@ VRChat also puts its own byte keys 2..7 into GameProperties (key 2 = instance JW
 opaque); see [`vrchat-events.md`](vrchat-events.md) for VRChat-defined properties.
 
 ### enum PhotonActorProperties
-Byte keys inside player-property Hashtables. Source: `crates/photon-proto/src/codes.rs:230`.
+Byte keys inside player-property Hashtables.
 
 ```cpp
 enum class PhotonActorProperties : u8 {
@@ -296,7 +294,7 @@ enum class PhotonActorProperties : u8 {
 ```
 
 ### enum PhotonEventCaching
-Param 247. Source: `crates/photon-proto/src/codes.rs:242`.
+Param 247.
 
 ```cpp
 enum class PhotonEventCaching : u8 {
@@ -316,7 +314,7 @@ enum class PhotonEventCaching : u8 {
 ```
 
 ### enum PhotonReceiverGroup
-Param 246. Source: `crates/photon-proto/src/codes.rs:262`.
+Param 246.
 
 ```cpp
 enum class PhotonReceiverGroup : u8 {
@@ -327,19 +325,19 @@ enum class PhotonReceiverGroup : u8 {
 ```
 
 ### enum PhotonJoinMode
-Param 215. Source: `crates/photon-proto/src/codes.rs:273`.
+Param 215.
 
 ```cpp
 enum class PhotonJoinMode : u8 {
     Default           = 0, // join only; param 215 omitted
     CreateIfNotExists = 1, // VRChat sends this on both op 226
-    JoinOrRejoin      = 2, // not built by OpenVRC
+    JoinOrRejoin      = 2,
     RejoinOnly        = 3, // rejoin
 };
 ```
 
 ### enum PhotonMatchmakingMode
-Param 223 in JoinRandomGame. Source: `crates/photon-proto/src/codes.rs:285`.
+Param 223 in JoinRandomGame.
 
 ```cpp
 enum class PhotonMatchmakingMode : u8 {
@@ -350,7 +348,7 @@ enum class PhotonMatchmakingMode : u8 {
 ```
 
 ### enum PhotonLobbyType
-Param 212. Source: `crates/photon-proto/src/codes.rs:296`.
+Param 212.
 
 ```cpp
 enum class PhotonLobbyType : u8 {
@@ -361,7 +359,7 @@ enum class PhotonLobbyType : u8 {
 ```
 
 ### enum PhotonCustomAuthenticationType
-Param 217. Source: `crates/photon-proto/src/codes.rs:307`.
+Param 217.
 
 ```cpp
 enum class PhotonCustomAuthenticationType : u8 {
@@ -381,18 +379,18 @@ enum class PhotonCustomAuthenticationType : u8 {
 ```
 
 ### enum PhotonEncryptionMode
-Param 193; also `EncryptionData` key 0. Source: `crates/photon-proto/src/codes.rs:330`.
+Param 193; also `EncryptionData` key 0.
 
 ```cpp
 enum class PhotonEncryptionMode : u8 {
     PayloadEncryption     = 0,
     DatagramEncryption    = 10, // R4 only
-    DatagramEncryptionGCM = 13, // R5; VRChat and OpenVRC default
+    DatagramEncryptionGCM = 13, // R5; VRChat default
 };
 ```
 
 ### enum PhotonEncryptionDataParameters
-Keys of the param 192 Dictionary. Source: `crates/photon-proto/src/codes.rs:343`.
+Keys of the param 192 Dictionary.
 
 ```cpp
 enum class PhotonEncryptionDataParameters : u8 {
@@ -403,11 +401,11 @@ enum class PhotonEncryptionDataParameters : u8 {
 ```
 
 ### enum PhotonConnectionProtocol
-Param 195. Source: `crates/photon-proto/src/codes.rs:354`.
+Param 195.
 
 ```cpp
 enum class PhotonConnectionProtocol : u8 {
-    Udp             = 0, // VRChat and OpenVRC default
+    Udp             = 0, // VRChat default
     Tcp             = 1,
     WebSocket       = 4,
     WebSocketSecure = 5,
@@ -415,11 +413,11 @@ enum class PhotonConnectionProtocol : u8 {
 ```
 
 ### enum PhotonRoomOptionFlags
-Flags (bitmask). Param 191, sent as `Int`. Source: `crates/photon-proto/src/codes.rs:366`.
+Flags (bitmask). Param 191, sent as `Int`.
 
 ```cpp
 enum class PhotonRoomOptionFlags : i32 {
-    CheckUserOnJoin           = 0x01, // always set by OpenVRC
+    CheckUserOnJoin           = 0x01,
     DeleteCacheOnLeave        = 0x02, // set when CleanupCacheOnLeave (default)
     SuppressRoomEvents        = 0x04,
     PublishUserId             = 0x08,
@@ -433,7 +431,7 @@ Default request value `0x23` (VRChat sends 35). The VRChat GameServer echoes `0x
 op 226 response.
 
 ### enum PhotonWebFlags
-Flags (bitmask). Param 234. Source: `crates/photon-proto/src/codes.rs:382`.
+Flags (bitmask). Param 234.
 
 ```cpp
 enum class PhotonWebFlags : u8 {
@@ -447,11 +445,11 @@ enum class PhotonWebFlags : u8 {
 ## Structures
 
 ### struct PhotonEnvelope
-2 bytes + body. Source: `crates/photon-proto/src/message.rs:267`.
+2 bytes + body.
 
 ```cpp
 struct PhotonEnvelope {
-    u8 magic; // 0x00  always 0xF3; anything else is InvalidMagic
+    u8 magic; // 0x00  always 0xF3; anything else is invalid
     u8 type;  // 0x01  low 7 bits PhotonMessageType; bit 7 PhotonEnvelopeFlag
     VAR(u8, body, "rest of the payload"); // ciphertext if encrypted, else the body for `type`
                                           // (structs below). Trailing bytes after a decoded body are an error
@@ -459,7 +457,7 @@ struct PhotonEnvelope {
 ```
 
 ### struct PhotonParameter
-One entry of a ParameterTable. Source: `crates/photon-proto/src/protocol18.rs:593`.
+One entry of a ParameterTable.
 
 ```cpp
 struct PhotonParameter {
@@ -469,7 +467,7 @@ struct PhotonParameter {
 ```
 
 ### struct PhotonOperationRequest
-Message types 2 and 6. Source: `crates/photon-proto/src/protocol18.rs:615`.
+Message types 2 and 6.
 
 ```cpp
 struct PhotonOperationRequest {
@@ -480,7 +478,7 @@ struct PhotonOperationRequest {
 ```
 
 ### struct PhotonOperationResponse
-Message types 3 and 7. Source: `crates/photon-proto/src/protocol18.rs:622`.
+Message types 3 and 7.
 
 ```cpp
 struct PhotonOperationResponse {
@@ -493,7 +491,7 @@ struct PhotonOperationResponse {
 ```
 
 ### struct PhotonEventData
-Message type 4. Source: `crates/photon-proto/src/protocol18.rs:631`.
+Message type 4.
 
 ```cpp
 struct PhotonEventData {
@@ -504,21 +502,21 @@ struct PhotonEventData {
 ```
 
 ### struct PhotonDisconnectMessage
-Message type 5. Source: `crates/photon-proto/src/protocol18.rs:638`.
+Message type 5.
 
 ```cpp
 struct PhotonDisconnectMessage {
-    lei16 code; // 0x00  disconnect code. [uncertain] byte order: Protocol18 LE by default
-                //       (the disconnect_code_big_endian option switches to BE)
+    lei16 code; // 0x00  disconnect code. [uncertain] byte order: assumed LE in Protocol18;
+                //       the only source reads BE
     VAR(Value, debug_message); // Null or String
     VAR(u8, param_count);      // Protocol16: be16
-    VAR(PhotonParameter, params, param_count); // OpenVRC only logs code and message
+    VAR(PhotonParameter, params, param_count);
 };
 ```
 
 ### struct OpExchangeKeysParams
 InternalOperationRequest (type 6), op code 0; DH key exchange sent on the NameServer
-before authenticating. Source: `crates/photon-realtime/src/ops.rs:148`.
+before authenticating.
 
 ```cpp
 struct OpExchangeKeysParams {
@@ -529,14 +527,13 @@ struct OpExchangeKeysParams {
 
 ### struct OpAuthenticateParams
 Op 230 Authenticate / op 231 AuthenticateOnce, full form (NameServer). Sent reliable and
-payload-encrypted. Source: `crates/photon-realtime/src/ops.rs:83`. Values confirmed against a
+payload-encrypted. Values confirmed against a
 live retail capture (`docs/protocol/captures/op231-op226-flow-2026-12-07.md`, build
 `6000.0.67f1-DWR`); that capture's op231 request is exactly these 7 params, in this order.
 
 ```cpp
 struct OpAuthenticateParams {
-    VAR(Boolean, lobby_stats,       "param 211, optional, op 230 only");  // when lobby stats are wanted;
-                                                                         // OpenVRC never sets it on the NameServer
+    VAR(Boolean, lobby_stats,       "param 211, optional, op 230 only");  // when lobby stats are wanted
     VAR(Byte,    expected_protocol, "param 195, required, op 231 only");  // PhotonConnectionProtocol; VRChat 0 [capture]
     VAR(Byte,    encryption_mode,   "param 193, required, op 231 only");  // PhotonEncryptionMode; VRChat 13 [capture]
     VAR(String,  app_version,       "param 220, required"); // VRChat build string; "Release_1936_2.5" [capture 2026-12-07]
@@ -554,9 +551,9 @@ struct OpAuthenticateParams {
 
 ### struct OpAuthenticateTokenParams
 Token shortcut for op 230/231 on Master and GameServer, sent reliable and unencrypted.
-With the default `TokenDelivery::Init`, OpenVRC sends no op at all: the token rides in the
-Init message ([`photon-transport.md`](photon-transport.md)) and the server answers with an
-unsolicited op 230/231 response. Source: `crates/photon-realtime/src/ops.rs:130`.
+Alternatively the token rides in the Init message
+([`photon-transport.md`](photon-transport.md)); then no op is sent and the server answers
+with an unsolicited op 230/231 response.
 
 ```cpp
 struct OpAuthenticateTokenParams {
@@ -567,7 +564,7 @@ struct OpAuthenticateTokenParams {
 
 ### struct AuthResponseParams
 OperationResponse 230/231 with return code 0. Every parameter is optional; the NameServer
-response must carry 221 and 230. Source: `crates/photon-realtime/src/response.rs:42`. Confirmed
+response must carry 221 and 230. Confirmed
 against the live NameServer op231 response in
 `docs/protocol/captures/op231-op226-flow-2026-12-07.md` (6 params: 196, 230, 221, 245, 225, 192).
 
@@ -580,8 +577,7 @@ struct AuthResponseParams {
                                                     // GpType String, ~6636 bytes, valid UTF-8 (base64-like) [capture];
                                                     // opaque, out of scope. (An earlier heap-scan capture mis-sized it
                                                     // into non-UTF-8 heap junk; the managed byte[] capture shows a clean
-                                                    // String that decode_message parses fine, so opt_string's String
-                                                    // read is correct here.)
+                                                    // String.)
     VAR(String,     user_id,         "param 225, optional"); // assigned Photon user id (GUID) [capture]
     VAR(String,     nick_name,       "param 202, optional");
     VAR(String,     cluster,         "param 196, optional"); // "default" [capture]
@@ -590,15 +586,15 @@ struct AuthResponseParams {
                                                     // also accepted. Installs the datagram cipher
     VAR(any,        data,            "param 245, optional"); // custom-auth webhook response; observed
                                                     // Dictionary<String,Object>{"Token": "authcookie_<redacted>"}
-                                                    // [capture] (opaque, out of scope); surfaced as CustomAuthResponse
+                                                    // [capture] (opaque, out of scope)
     VAR(Int,        position,        "param 223, optional"); // seen in the VRChat GameServer op 231 response (Int(0));
-                                                    // meaning TODO, ignored by OpenVRC
+                                                    // meaning TODO
 };
 ```
 
 ### struct OpServerSettingsParams
 Op 218. Sent on the Master after AuthenticateOnce, only when lobby stats are enabled
-(VRChat config: not sent). Source: `crates/photon-realtime/src/ops.rs:153`.
+(VRChat config: not sent).
 
 ```cpp
 struct OpServerSettingsParams {
@@ -607,18 +603,17 @@ struct OpServerSettingsParams {
 ```
 
 ### struct OpGetRegionsParams
-Op 220 (NameServer). [uncertain] Not built by OpenVRC; layout from `photon-serialization.md`
-§6.2. Source: `crates/photon-proto/src/codes.rs:45`.
+Op 220 (NameServer). [uncertain] Layout from `photon-serialization.md` §6.2.
 
 ```cpp
-struct OpGetRegionsParams { // [uncertain] not implemented
+struct OpGetRegionsParams { // [uncertain]
     VAR(String, application_id, "param 224, required"); // sent encrypted. Response: param 210 Region
         // (StringArray region codes) and param 230 Address (StringArray, parallel)
 };
 ```
 
 ### struct OpJoinLobbyParams
-Op 229. Source: `crates/photon-realtime/src/ops.rs:175`.
+Op 229.
 
 ```cpp
 struct OpJoinLobbyParams {
@@ -628,8 +623,8 @@ struct OpJoinLobbyParams {
 ```
 
 ### struct OpJoinGameParams
-Op 226. Same builder for Master (matchmaking) and GameServer (real join); GameServer-only
-parameters are marked. Source: `crates/photon-realtime/src/ops.rs:393`. Confirmed against the
+Op 226. Same parameter set for Master (matchmaking) and GameServer (real join); GameServer-only
+parameters are marked. Confirmed against the
 live capture (`docs/protocol/captures/op231-op226-flow-2026-12-07.md`): JoinGame #1 (Master)
 was `{255, 215=1}`, JoinGame #2 (GameServer) was `{255, 215, 249, 250, 248, 241, 232, 191}`.
 
@@ -656,7 +651,6 @@ VRChat JoinGame #1 (Master) is exactly `{255, 215=1}`; JoinGame #2 (GameServer) 
 ### struct RoomOptionsParams
 The `RoomOptionsToOpParameters` block appended to op 227, to op 226 with
 CreateIfNotExists on the GameServer, and (with 251 instead of 248) to JoinRandomOrCreate.
-Source: `crates/photon-realtime/src/ops.rs:324`.
 
 ```cpp
 struct RoomOptionsParams {
@@ -676,7 +670,7 @@ struct RoomOptionsParams {
 ```
 
 ### struct OpCreateGameParams
-Op 227. Source: `crates/photon-realtime/src/ops.rs:393`.
+Op 227.
 
 ```cpp
 struct OpCreateGameParams {
@@ -691,11 +685,10 @@ struct OpCreateGameParams {
 ```
 
 ### struct OpJoinRandomGameParams
-Op 225. [uncertain] Not built by OpenVRC; parameters from `photon-serialization.md` §6.6.
-Source: `crates/photon-proto/src/codes.rs:39`.
+Op 225. [uncertain] Parameters from `photon-serialization.md` §6.6.
 
 ```cpp
-struct OpJoinRandomGameParams { // [uncertain] not implemented
+struct OpJoinRandomGameParams { // [uncertain]
     VAR(Hashtable,   game_properties,   "param 248"); // expected room properties filter (incl. 255 MaxPlayers as Byte)
     VAR(Byte,        match_making_type, "param 223, only if not FillRoom"); // PhotonMatchmakingMode
     VAR(String,      lobby_name,        "param 213"); // lobby
@@ -708,7 +701,7 @@ struct OpJoinRandomGameParams { // [uncertain] not implemented
 ```
 
 ### struct GameServerTicketParams
-Successful Master response to op 226/227. Source: `crates/photon-realtime/src/response.rs:70`.
+Successful Master response to op 226/227.
 
 ```cpp
 struct GameServerTicketParams {
@@ -718,7 +711,7 @@ struct GameServerTicketParams {
 ```
 
 ### struct JoinResponseParams
-Successful GameServer response to op 226/227. Source: `crates/photon-realtime/src/room.rs:108`.
+Successful GameServer response to op 226/227.
 
 ```cpp
 struct JoinResponseParams {
@@ -727,15 +720,15 @@ struct JoinResponseParams {
     VAR(Int,       master_client_id,  "param 203, optional");
     VAR(Hashtable, player_properties, "param 249, optional");  // Int actorNr -> Hashtable props;
                                                                // server values override requested ones
-    VAR(IntArray,  actor_list,        "param 252, optional");  // all actor numbers (capped at MAX_ACTORS)
-    VAR(Int,       room_option_flags, "param 191, not read");  // seen from VRChat (115 = 0x73)
-    VAR(String,    plugin_name,       "param 201, not read");  // seen from VRChat ("Network")
-    VAR(String,    plugin_version,    "param 200, not read");  // seen from VRChat ("1")
+    VAR(IntArray,  actor_list,        "param 252, optional");  // all actor numbers
+    VAR(Int,       room_option_flags, "param 191");             // seen from VRChat (115 = 0x73)
+    VAR(String,    plugin_name,       "param 201");             // seen from VRChat ("Network")
+    VAR(String,    plugin_version,    "param 200");             // seen from VRChat ("1")
 };
 ```
 
 ### struct OpLeaveParams
-Op 254. VRChat sends no parameters. Source: `crates/photon-realtime/src/ops.rs:471`.
+Op 254. VRChat sends no parameters.
 
 ```cpp
 struct OpLeaveParams {
@@ -746,7 +739,7 @@ struct OpLeaveParams {
 
 ### struct OpRaiseEventParams
 Op 253. See `enum PhotonEventCaching` for which branches drop parameters. Transport options
-(reliability, channel, encryption) are not serialized. Source: `crates/photon-realtime/src/ops.rs:517`.
+(reliability, channel, encryption) are not serialized.
 
 ```cpp
 struct OpRaiseEventParams {
@@ -761,7 +754,7 @@ struct OpRaiseEventParams {
 ```
 
 ### struct OpSetPropertiesParams
-Op 252, actor or room. Source: `crates/photon-realtime/src/ops.rs:564`.
+Op 252, actor or room.
 
 ```cpp
 struct OpSetPropertiesParams {
@@ -774,7 +767,7 @@ struct OpSetPropertiesParams {
 ```
 
 ### struct OpChangeGroupsParams
-Op 248. Source: `crates/photon-realtime/src/ops.rs:589`.
+Op 248.
 
 ```cpp
 struct OpChangeGroupsParams {
@@ -784,10 +777,10 @@ struct OpChangeGroupsParams {
 ```
 
 ### struct OpFindFriendsParams
-Op 222. [uncertain] Not built by OpenVRC. Source: `crates/photon-proto/src/codes.rs:136`.
+Op 222. [uncertain]
 
 ```cpp
-struct OpFindFriendsParams { // [uncertain] not implemented
+struct OpFindFriendsParams { // [uncertain]
     VAR(StringArray, find_friends_request_list, "param 1, required"); // user ids
     VAR(Int,         find_friends_options,      "param 2, optional"); // flags. Response: 1 online list (bool[]),
                                                                       // 2 room id list (StringArray)
@@ -795,7 +788,7 @@ struct OpFindFriendsParams { // [uncertain] not implemented
 ```
 
 ### struct EvJoinParams
-Event 255. Source: `crates/photon-realtime/src/room.rs:200`.
+Event 255.
 
 ```cpp
 struct EvJoinParams {
@@ -806,7 +799,7 @@ struct EvJoinParams {
 ```
 
 ### struct EvLeaveParams
-Event 254. Source: `crates/photon-realtime/src/room.rs:230`.
+Event 254.
 
 ```cpp
 struct EvLeaveParams {
@@ -817,7 +810,7 @@ struct EvLeaveParams {
 ```
 
 ### struct EvPropertiesChangedParams
-Event 253. Source: `crates/photon-realtime/src/room.rs:268`.
+Event 253.
 
 ```cpp
 struct EvPropertiesChangedParams {
@@ -827,16 +820,16 @@ struct EvPropertiesChangedParams {
 ```
 
 ### struct EvErrorInfoParams
-Event 251. Source: `crates/photon-realtime/src/client.rs:677`.
+Event 251.
 
 ```cpp
 struct EvErrorInfoParams {
-    VAR(String, info, "param 218"); // error text, surfaced as ClientEvent::ErrorInfo
+    VAR(String, info, "param 218"); // error text
 };
 ```
 
 ### struct EvAuthEventParams
-Event 223. Source: `crates/photon-realtime/src/client.rs:671`.
+Event 223.
 
 ```cpp
 struct EvAuthEventParams {
@@ -845,11 +838,10 @@ struct EvAuthEventParams {
 ```
 
 ### struct EvAppStatsParams
-Event 226. [uncertain] Not parsed by OpenVRC (passed through as a raw event); layout from
-`photon-serialization.md` §6.9. Source: `crates/photon-proto/src/codes.rs:158`.
+Event 226. [uncertain] Layout from `photon-serialization.md` §6.9.
 
 ```cpp
-struct EvAppStatsParams { // [uncertain] not parsed
+struct EvAppStatsParams { // [uncertain]
     VAR(Int, peer_count,        "param 229");
     VAR(Int, game_count,        "param 228");
     VAR(Int, master_peer_count, "param 227");
@@ -857,11 +849,10 @@ struct EvAppStatsParams { // [uncertain] not parsed
 ```
 
 ### struct EvLobbyStatsParams
-Event 224. [uncertain] Not parsed by OpenVRC; layout from `photon-serialization.md` §6.9.
-Source: `crates/photon-proto/src/codes.rs:159`.
+Event 224. [uncertain] Layout from `photon-serialization.md` §6.9.
 
 ```cpp
-struct EvLobbyStatsParams { // [uncertain] not parsed
+struct EvLobbyStatsParams { // [uncertain]
     VAR(StringArray, lobby_name, "param 213"); // lobby names
     VAR(ByteArray,   lobby_type, "param 212"); // lobby types
     VAR(IntArray,    peer_count, "param 229"); // peers per lobby
@@ -872,10 +863,8 @@ struct EvLobbyStatsParams { // [uncertain] not parsed
 ## Worked example
 
 **1. Real VRChat op 226 JoinGame #2 success response** (GameServer → client), captured
-from the retail client: `.analysis/op226_IN_3_t32199.hex` (the tap reads a fixed window;
-the message is the first 61 bytes, the rest is padding). Decoded with
-`cargo run -p photon-proto --example decode226 -- <hex>` → `consumed 61 of 61 bytes`.
-Contains no secrets.
+from the retail client (the capture read a fixed window; the message is the first 61 bytes,
+the rest is padding). Contains no secrets.
 
 ```
 F3                    PhotonEnvelope.magic
@@ -901,8 +890,7 @@ C9 07 07 4E 65 74 77 6F 72 6B   param 201 PluginName    = String "Network"
 C8 07 01 31                     param 200 PluginVersion = String "1"
 ```
 
-**2. RaiseEvent request vector** (`#[test] raise_event_matches_vector_7_3`,
-`crates/photon-realtime/src/ops.rs:846`; also `crates/photon-proto/tests/vectors.rs:219`):
+**2. RaiseEvent request vector** (constructed, not captured):
 `RaiseEvent(code 7, content "hi")`, default options.
 
 ```
@@ -915,52 +903,28 @@ F5 07 02 68 69        param 245 Data = String "hi"
 
 Protocol16 equivalent: `F3 02 FD 00 02 F4 62 07 F5 73 00 02 68 69` (u16 BE param count).
 
-## Implementation map
-
-| Item | Location |
-|------|----------|
-| enum PhotonMessageType, struct PhotonEnvelope, enum PhotonEnvelopeFlag | `crates/photon-proto/src/message.rs:218`, `:267`, `:263` |
-| struct PhotonOperationRequest / PhotonOperationResponse / PhotonEventData / PhotonDisconnectMessage (types) | `crates/photon-proto/src/message.rs:102`, `:127`, `:163`, `:201` |
-| InternalOperationRequest/Response aliases | `crates/photon-proto/src/message.rs:211` |
-| Parameter table (ordered) | `crates/photon-proto/src/message.rs:11` |
-| Protocol18 body reader / writer | `crates/photon-proto/src/protocol18.rs:593`–`:678`, `:1064`–`:1133` |
-| Protocol16 body reader / writer | `crates/photon-proto/src/protocol16.rs:425`, `:751` |
-| Codec encode/decode message | `crates/photon-proto/src/codec.rs:557`, `:589` |
-| All code enums (Photon*) | `crates/photon-proto/src/codes.rs:9`–`:390` |
-| Operation builders (Op*Params, RoomOptionsParams) | `crates/photon-realtime/src/ops.rs:83`–`:598` |
-| AuthResponseParams, GameServerTicketParams | `crates/photon-realtime/src/response.rs:42`, `:70` |
-| JoinResponseParams, EvJoinParams/EvLeaveParams/EvPropertiesChangedParams | `crates/photon-realtime/src/room.rs:108`, `:191` |
-| EvAuthEventParams, EvErrorInfoParams, PhotonDisconnectMessage handling | `crates/photon-realtime/src/client.rs:670`, `:640` |
-| Auth flow, token shortcut, ServerSettings, ExchangeKeys | `crates/photon-realtime/src/client.rs:898`, `:1023`, `:968`, `:925` |
-| EncryptionData parsing | `crates/photon-realtime/src/encryption.rs:40` |
-| AuthMode / TokenDelivery / AuthValues, defaults | `crates/photon-realtime/src/config.rs:78`, `:88`, `:123`, `:274` |
-
 ## Open questions
 
-- `PropertyTypeFlag` (LoadBalancing `None/Game/Actor/GameAndActor`) has no constant in
-  `codes.rs` and no value in the repo docs; TODO if a code path ever needs it.
+- `PropertyTypeFlag` (LoadBalancing `None/Game/Actor/GameAndActor`) has no known numeric
+  values in these docs; TODO.
 - `docs/protocol/photon-codes-reference.md` §2 says the OperationResponse `returnCode` is
-  `i16 BE`; the Protocol18 codec reads/writes it little-endian
-  (`crates/photon-proto/src/protocol18.rs:625`, `:1098`). Code wins. Same mismatch in
-  `crates/photon-proto/examples/decode226.rs:26` (reads BE); it only works because the
-  captured codes are 0.
-- `PhotonDisconnectMessage.code` endianness in Protocol18 is uncertain (only source reads BE;
-  default LE) — `crates/photon-proto/src/protocol18.rs:86`.
-- `AuthResponse.parse` rejects a non-`String` param 221 (`crates/photon-realtime/src/response.rs:49`),
-  but `docs/protocol/photon-deep-events.md` §3 describes the retail GameServer op 231
-  response's 221 as binary, "not a UTF-8 string". If it is really a `ByteArray`, the
-  GameServer auth would fail with `InvalidResponse`. Needs a capture check.
+  `i16 BE`; this page gives it as little-endian in Protocol18, consistent with
+  `docs/protocol/photon-serialization.md` §3.8. Every captured code so far is 0, which does
+  not distinguish.
+- `PhotonDisconnectMessage.code` endianness in Protocol18 is uncertain (the only source
+  reads BE; this page assumes LE).
+- This page types param 221 of the auth response as `String` (matching the NameServer
+  capture), but `docs/protocol/photon-deep-events.md` §3 describes the retail GameServer
+  op 231 response's 221 as binary, "not a UTF-8 string". Needs a capture check.
 - Param 223 `Int(0)` in the VRChat GameServer op 231 response: meaning unknown (Position?).
-- `EncryptionData` doc comment lists modes 0, 10, 11, 12, 13
-  (`crates/photon-realtime/src/encryption.rs:20`) but `enum PhotonEncryptionMode` defines only
-  0, 10, 13; names for 11 and 12 are TODO (commented out in R5).
+- `enum PhotonEncryptionMode` defines only 0, 10, 13; names for modes 11 and 12 are TODO
+  (commented out in R5; see [`photon-transport.md`](photon-transport.md)).
 - VRChat custom GameProperties keys 3..7 and the obfuscated `"Active"` enum value: TODO
   (document in [`vrchat-events.md`](vrchat-events.md) once known).
 - Exact current `AppVersion` (220) string VRChat sends: TODO.
 - What the Master answers to VRChat JoinGame #1 beyond 230/255: TODO.
 - `PhotonMessageType` 8 Message / 9 RawMessage and Init bodies: TODO (raw pass-through).
 - Types of params 194, 190, 189, 188 and parameters of event 220 CommandEvent: TODO.
-- ChangeGroups empty-array = "all groups" semantic is uncertain
-  (`crates/photon-realtime/src/ops.rs:588`).
+- ChangeGroups empty-array = "all groups" semantic is uncertain.
 - GetRegions, JoinRandomGame, FindFriends, AppStats and LobbyStats layouts come from
-  `photon-serialization.md` only; OpenVRC does not build or parse them.
+  `photon-serialization.md` only; not checked against a capture.

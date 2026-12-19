@@ -20,8 +20,8 @@ Out of scope on purpose: nothing
 movement payload (event 12). What is public is: the header facts in §1.2, the complete
 *field inventory* of the pose from an IL2CPP name dump (§1.3–§1.5), the set of
 quantisers the client has (§1.6), and the rate/interest knobs (§1.8). Bit widths, field
-order on the wire and constants are not public. §1.10 says how OpenVRC should behave
-given that.
+order on the wire and constants are not public. §1.10 lists what follows from
+that.
 
 ---
 
@@ -366,20 +366,16 @@ captured data, and only apply where a field actually uses that family:
 | −2.0 | `00 C0` |
 | 0.0 | `00 00` |
 
-### 1.10 What OpenVRC should do with this
+### 1.10 Consequences and open questions
 
-- Receive: treat event 12 as opaque except for the first 4 bytes as `i32 LE` server time
-  [uncertain], and use packet length as a coarse "has tracking" signal. Do not guess
-  positions from unknown offsets and present them as real.
-- Until the layout is known, remote player placement has to come from data that *is*
-  decodable: the spawn point (§4), and event 74 object poses for owned objects.
-- `openvrc-testkit` may define its own event 12 fixture, but must label it synthetic.
-  A fixture shaped like §1.2 (`i32 time, u8 flags, 3×f32 pos, …`) is a reasonable
-  placeholder as long as nothing asserts it matches VRChat.
-- Send: a client that never raises event 12 is simply a player with no transform updates.
-  Fabricating a guessed layout would send malformed pose data to other clients, which is
+- Of event 12, only the first 4 bytes (`i32 LE` server time) [uncertain] and the packet
+  length are interpretable today; positions at unknown offsets cannot be read.
+- Until the layout is known, remote player placement can only be inferred from data that
+  *is* decodable: the spawn point (§4), and event 74 object poses for owned objects.
+- A client that never raises event 12 is simply a player with no transform updates.
+  A guessed layout would put malformed pose data in front of other clients, which is
   exactly the "bytes that break the avatar" class of problem Both.md describes for event
-  7. Do not send event 12 until the layout is confirmed.
+  7.
 - The highest-value missing artefact is one legitimately self-captured, decrypted event 12
   sample with a known ground-truth position (stand at a spawn of known coordinates).
   Searching the payload for the three `f32` values would settle §1.4 immediately.
@@ -440,9 +436,8 @@ the thumbnail to show while the bundle loads. `user.allowAvatarCopying` is a clo
 permission and irrelevant to rendering.
 
 Private avatars: for a non-public avatar the `assetUrl` alone is not sufficient and a
-separate per-file token arrives by event 73 [confirmed: OnEvent.md]. Out of scope; OpenVRC
-should show the fallback (`favatarDict`) or a placeholder for any avatar it cannot fetch
-with the normal authenticated request.
+separate per-file token arrives by event 73 [confirmed: OnEvent.md]. That token flow is
+out of scope here; `favatarDict` carries the fallback avatar.
 
 ### 2.3 Avatar change
 
@@ -465,9 +460,8 @@ with the normal authenticated request.
 - `avatarEyeHeight` / `avatarHipHeight` change on their own when the player rescales
   (§1.6), without an avatar change.
 
-Receiver rule for OpenVRC: on every property update for an actor, compare
-`avatarDict.id` **and** the selected package's `assetUrl` (the same id can be re-uploaded
-with a new file version) against what is loaded; reload when either differs.
+An avatar change is therefore visible as a change of `avatarDict.id` **or** of the selected
+package's `assetUrl` (the same id can be re-uploaded with a new file version) [uncertain].
 
 ### 2.4 How the bundle is fetched
 
@@ -507,8 +501,7 @@ with a new file version) against what is loaded; reload when either differs.
    It fails for private avatars the caller cannot see; treat that as "use fallback".
 5. The payload is a UnityFS AssetBundle (`.vrca`), decoded per `unity-assetbundle.md`.
 
-Official client cache naming, useful for OpenVRC's own cache keys and for recognising an
-already-downloaded bundle [confirmed:
+Official client cache naming, useful for recognising an already-downloaded bundle [confirmed:
 https://github.com/vrcx-team/VRCX/blob/master/Dotnet/AssetBundleManager.cs]:
 
 ```
@@ -792,10 +785,7 @@ spawn point; pickups are respawned or destroyed according to
 `ObjectBehaviourAtRespawnHeight` [confirmed: vrc_scenedescriptor.md; ClientSim
 `GetRespawnHeight`, `ShouldObjectsDestroyAtRespawnHeight`].
 
-For OpenVRC's viewer: replace the hard-coded origin spawn
-(`crates/openvrc/src/commands/world_view.rs`, `SPAWN = [0,0,0]`) with `spawns[0]`'s world
-position and yaw, keep the origin as the fallback when no descriptor is found, and clamp
-the fly camera's reset to `RespawnHeightY`. `ReferenceCamera`'s `Camera` component gives
+`ReferenceCamera`'s `Camera` component gives
 far clip and clear colour; the simulator clamps near clip to 0.01–0.05 [confirmed:
 ClientSim `CopyCameraValues`].
 

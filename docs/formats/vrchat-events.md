@@ -18,8 +18,8 @@ scope here: the byte layout of movement, IK and avatar-parameter streams (events
   [`include/format_prelude.hpp`](include/format_prelude.hpp): packed structs, byte order in
   the type name (`lei32` = little-endian i32, `bef32` = big-endian f32), `VAR(type, name,
   count-or-condition)` for anything variable-size or conditional. A member comment that
-  starts with a hex offset (`// 0x04`) and `// size: N` on a struct's opening line are
-  checked by `scripts/check_format_docs.py`. Status: unmarked = confirmed; `[uncertain]`
+  starts with a hex offset (`// 0x04`) gives the member's byte offset, and `// size: N` on
+  a struct's opening line gives its size. Status: unmarked = confirmed; `[uncertain]`
   or `TODO` inline otherwise. Era: `CURRENT` (2025–2026 captures, Photon Realtime v5) and
   `HIST-2021` (PUN era), labels as in `docs/protocol/vrchat-photon.md`; historic-only types
   carry a `Hist2021` suffix.
@@ -76,26 +76,22 @@ Join (op 231 → op 226 #1 → op 226 #2 → post-join raises 34, 202, 3)
 ## Enums
 
 ### enum VrcEventCode
-Source: `crates/vrc-net/src/events.rs:20`.
 
 ```cpp
 // Op 253 param 244 outgoing; EventData.Code incoming. Era: CURRENT. HIST-2021 meanings
 // are in VrcEventCodeHist2021 (do not dispatch CURRENT traffic on that one).
 // Codes 223 (AuthEvent), 226 (AppStats, sender -1), 253 (PropertiesChanged), 254 (Leave)
 // and 255 (Join) are Photon LoadBalancing events, not VRChat ones: see photon-messages.md.
-// The crate returns any code not listed here as VrcEventKind::Unknown with the raw payload,
-// and a listed code whose payload does not match as VrcEventKind::Malformed
-// (crates/vrc-net/src/events.rs:396).
 enum class VrcEventCode : u8 {
     Voice                 = 1,   // [uncertain] CURRENT widths inferred. USpeak/Opus voice, byte[]; struct VrcVoicePacketCurrent
     ExecutiveMessage      = 2,   // server text shown on screen / disconnect reason; struct VrcExecutiveMessage
     SyncRequest           = 3,   // empty event aimed at one actor (252=[actor]) after join
-    MasterSync            = 4,   // [uncertain] "Master sync"; VRCX treats it as master changed; payload kept raw
+    MasterSync            = 4,   // [uncertain] "Master sync"; VRCX treats it as master changed
     DataSyncRequest       = 5,   // empty event aimed at the master (252=[actor])
     Rpc                   = 6,   // [uncertain] 26-byte header unknown. RPC trigger, byte[]; struct VrcRpcCurrent
     UnreliableObjectSync  = 7,   // unreliable object sync (drones, can carry movement); layout in vrchat-movement.md
     Interest              = 8,   // [uncertain] interest management; struct VrcInterestPayload
-    ReliableSerialization = 9,   // [uncertain] HIST-2021 only; not seen in CURRENT captures; kept raw
+    ReliableSerialization = 9,   // [uncertain] HIST-2021 only; not seen in CURRENT captures
     UdonSceneSync         = 10,  // Udon sync of scene objects; struct VrcUdonSceneSync
     UdonPlayerSync        = 11,  // [uncertain] Udon sync of player objects (chunked FlatBuffers); struct VrcUdonPlayerSync
     Movement              = 12,  // player movement / IK; layout in vrchat-movement.md
@@ -107,7 +103,7 @@ enum class VrcEventCode : u8 {
     JoinWorld             = 20,  // "Join world", sender 0, no payload
     Unknown21             = 21,  // TODO seen in captures, purpose and payload unknown (docs/protocol/vrchat-photon.md:350)
     TakeOwnership         = 22,  // [viewId, newOwner]; struct VrcTakeOwnership
-    Unknown23             = 23,  // TODO seen outgoing in a retail capture: 246=1 (All), payload object[] { IntArray [] } (.analysis/retail_photon.jsonl:121); not modelled by the crate
+    Unknown23             = 23,  // TODO seen outgoing in a retail capture: 246=1 (All), payload object[] { IntArray [] }
     SnapshotIn            = 24,  // instance snapshot chunk, server -> client; struct VrcSnapshotChunkIn
     SnapshotOut           = 25,  // snapshot chunk, client -> server; struct VrcSnapshotChunkOut
     Unknown26             = 26,  // TODO seen in captures, purpose unknown (docs/protocol/vrchat-photon.md:350)
@@ -126,7 +122,7 @@ enum class VrcEventCode : u8 {
     Unknown67             = 67,  // TODO labelled "AppId" by one source, payload unknown (docs/protocol/vrchat-photon.md:363)
     PortalLegacy          = 70,  // [uncertain] portal path read by VRCX, sub-code in [0]; struct VrcPortalLegacy
     EmojiLegacy           = 71,  // [uncertain] legacy emoji, replaced by 76; struct VrcEmojiLegacy
-    PrivateAvatarToken    = 73,  // [uncertain] private-avatar access token, single-use; recognised and discarded by the crate
+    PrivateAvatarToken    = 73,  // [uncertain] private-avatar access token, single-use
     WorldObject           = 74,  // world-object multiplexer (portal, pedestal, sticker, print, drone, props, warp); struct VrcWorldObject
     Emoji                 = 76,  // emoji {0: id, 1: token}; struct VrcEmoji
     Instantiate           = 202, // PUN-style player instantiate of own VRCPlayer (retail capture); struct VrcInstantiate
@@ -172,7 +168,6 @@ enum class VrcEventCodeHist2021 : u8 {
 ```
 
 ### enum VrcSenderActor
-Source: `crates/vrc-net/src/session.rs:48`.
 
 ```cpp
 // Incoming EventData param 254. Only the special values are listed; any positive value is
@@ -184,7 +179,6 @@ enum class VrcSenderActor : i32 {
 ```
 
 ### enum VrcModerationType
-Source: `crates/vrc-net/src/moderation.rs:14`.
 
 ```cpp
 // Event 33, key 0. HIST-2021 ModNetworkEvent table plus CURRENT 25.
@@ -202,8 +196,8 @@ enum class VrcModerationType : u8 {
     WarpToInstance    = 11, // [uncertain] warp: key 8 world id, key 9 instance id
     TeleportUser      = 12, // [uncertain] HIST-2021 name only (key 6 location data)
     QueryOrMessage    = 13, // HIST-2021 "Query"; CURRENT templated message when key 2 is present (struct VrcModerationMessage)
-    RequestPlayerMods = 20, // server asks for our block/mute lists; the client answers with the same sub-type (struct VrcPlayerModerationsReply) (retail capture)
-    ReplyPlayerMods   = 21, // block/mute state of other viewers towards us (struct VrcPlayerModerationState) (retail capture)
+    RequestPlayerMods = 20, // server asks for the client's block/mute lists; the client answers with the same sub-type (struct VrcPlayerModerationsReply) (retail capture)
+    ReplyPlayerMods   = 21, // block/mute state of other viewers towards the local player (struct VrcPlayerModerationState) (retail capture)
     BlockUser         = 22, // [uncertain] HIST-2021 name only
     MuteUser          = 23, // [uncertain] HIST-2021 name only
     Message           = 25, // CURRENT templated moderation message (struct VrcModerationMessage)
@@ -211,7 +205,6 @@ enum class VrcModerationType : u8 {
 ```
 
 ### enum VrcModerationKey
-Source: `crates/vrc-net/src/moderation.rs:42`.
 
 ```cpp
 // Keys of the event-33 Dictionary<byte,object> (OptoCloud ExecutiveAction names).
@@ -226,13 +219,12 @@ enum class VrcModerationKey : u8 {
     InstanceId    = 9,  // [uncertain] warp target instance
     BlockedUsers  = 10, // Bool (single form) or IntArray of actors (list form)
     MutedUsers    = 11, // Bool (single form) or IntArray of actors (list form)
-    Unknown12     = 12, // TODO IntArray [1] in the retail 33/20 reply (.analysis/retail_photon.jsonl:40); not in the crate
+    Unknown12     = 12, // TODO IntArray [1] in the retail 33/20 reply (retail capture)
     Substitutions = 14, // Hashtable placeholder name -> value for templated messages
 };
 ```
 
 ### enum VrcUserRecordFlags
-Source: `crates/vrc-net/src/events.rs:69`.
 
 ```cpp
 // Flags (bitmask). Event 40 payload (a Photon Short). HIST-2021 meaning; CURRENT listed
@@ -249,11 +241,9 @@ enum class VrcUserRecordFlags : u16 {
 ```
 
 ### enum VrcInterestForm
-Source: `crates/vrc-net/src/events.rs:89`.
 
 ```cpp
-// Event 8 param 245 form, selected by its Protocol18 value type (the crate dispatches on
-// it). Values are the Protocol18 type codes.
+// Event 8 param 245 form, selected by its Protocol18 value type. Values are the Protocol18 type codes.
 enum class VrcInterestForm : u8 {
     Flag   = 2,  // Bool (also BooleanFalse/BooleanTrue 27/28): CURRENT incoming, sender 0
     Table  = 67, // [uncertain] record widths TODO. ByteArray (0x43): CURRENT outgoing packed (networkId, state) table, optionally compressed
@@ -262,7 +252,6 @@ enum class VrcInterestForm : u8 {
 ```
 
 ### enum VrcWorldObjectKind
-Source: `crates/vrc-net/src/events.rs:153`.
 
 ```cpp
 // Event 74 key 0; an obfuscated enum when outgoing, serialized as its integer.
@@ -281,7 +270,6 @@ enum class VrcWorldObjectKind : u8 {
 ```
 
 ### enum VrcWorldObjectOp
-Source: `crates/vrc-net/src/events.rs:201`.
 
 ```cpp
 // Event 74 key 1.
@@ -293,10 +281,10 @@ enum class VrcWorldObjectOp : u8 {
 ```
 
 ### enum VrcPortalLegacySubCode
-Source: `crates/vrc-net/src/events.rs:370`; meanings `docs/protocol/vrchat-photon.md:785`.
+Source: `docs/protocol/vrchat-photon.md:785`.
 
 ```cpp
-// Event 70, element [0]. Read by VRCX; the crate only extracts the value.
+// Event 70, element [0]. Read by VRCX.
 enum class VrcPortalLegacySubCode : u8 {
     Spawn        = 20, // [uncertain] portal spawn: [1] portal id, [2] user id, [5] short name, [8].name world name
     SpawnNoWorld = 21, // [uncertain] portal spawn without world data
@@ -307,7 +295,6 @@ enum class VrcPortalLegacySubCode : u8 {
 ```
 
 ### enum VrcEmojiLegacyType
-Source: `crates/vrc-net/src/events.rs:377`.
 
 ```cpp
 // Event 71, element [0].
@@ -318,7 +305,7 @@ enum class VrcEmojiLegacyType : u8 {
 ```
 
 ### enum VrcInstantiateViewSlot
-Source: `crates/vrc-net/src/config.rs:299`; names `docs/protocol/vrchat-photon.md:698`.
+Source (names): `docs/protocol/vrchat-photon.md:698`.
 
 ```cpp
 // Offset added to actor * multiplier (100000) to form event-202 view ids.
@@ -331,7 +318,6 @@ enum class VrcInstantiateViewSlot : i32 {
 ```
 
 ### enum VrcCustomTypeCode
-Source: `crates/vrc-net/src/session.rs:37`.
 
 ```cpp
 // Photon custom-type codes VRChat registers (see photon-serialization.md).
@@ -408,13 +394,12 @@ enum class VrcBroadcastType : i16 {
 ```
 
 ### enum VrcJoinGameParam
-Source: `crates/vrc-net/src/config.rs:272`.
 
 ```cpp
 // Photon parameter codes of op 226 JoinGame #2 on the GameServer, with the values VRChat
 // sends. Generic meanings: photon-messages.md.
-// JoinGame #1 on the MasterServer carries only 255 (room name) and 215 (JoinMode 1)
-// (crates/vrc-net/src/session.rs:399). Leave is op 254 with no parameters.
+// JoinGame #1 on the MasterServer carries only 255 (room name) and 215 (JoinMode 1).
+// Leave is op 254 with no parameters.
 enum class VrcJoinGameParam : u8 {
     RoomOptionFlags     = 191, // Int 0x23 = CheckUserOnJoin | DeleteCacheOnLeave | BroadcastPropsChangeToAll; the response echoes 0x73
     JoinMode            = 215, // Byte 1 = CreateIfNotExists
@@ -428,7 +413,6 @@ enum class VrcJoinGameParam : u8 {
 ```
 
 ### enum VrcGamePropertyKey
-Source: `crates/vrc-net/src/config.rs:237`.
 
 ```cpp
 // Keys of op 226 param 248 as VRChat fills them; 250/253/254 are Photon GamePropertyKey.
@@ -446,7 +430,7 @@ enum class VrcGamePropertyKey : u8 {
 ```
 
 ### enum VrcAuthenticateOnceParam
-Source: `crates/vrc-net/src/config.rs:68`; values `docs/protocol/vrchat-photon.md:119`.
+Source: `docs/protocol/vrchat-photon.md:119`.
 
 ```cpp
 // Op 231 parameters with VRChat's values; generic meanings in photon-messages.md.
@@ -464,13 +448,12 @@ enum class VrcAuthenticateOnceParam : u8 {
 ## Structures
 
 ### struct VrcRaiseEventRequest
-Source: `crates/photon-realtime/src/ops.rs:517`.
 
 ```cpp
 // Op 253 OperationRequest parameter table. Retail captures show only 244 and 245 (or 244
 // alone) on most raises; parameter order on the wire follows the order below.
 struct VrcRaiseEventRequest {
-    VAR(u8, cache, "param 247, Byte, optional: present only when not DoNotCache"); // EventCaching (VRChat: 202 per crate config, see Open questions)
+    VAR(u8, cache, "param 247, Byte, optional: present only when not DoNotCache"); // EventCaching; the retail 202 raise carries none (see Open questions)
     VAR(i32[], actor_list, "param 252, IntArray, optional"); // target actors; used by 3 and 5 ([master]). Present instead of 246/240
     VAR(u8, group, "param 240, Byte, optional: present only when non-zero and no 252"); // interest group
     VAR(u8, receivers, "param 246, Byte, optional: present only when not Others (0)"); // ReceiverGroup. Retail sends 1 (All) with 23 and 25
@@ -480,19 +463,17 @@ struct VrcRaiseEventRequest {
 ```
 
 ### struct VrcEventDataEnvelope
-Source: `crates/photon-proto/src/message.rs:187`.
 
 ```cpp
 // Incoming EventData, F3 04 <code>.
 struct VrcEventDataEnvelope {
     VAR(VrcEventCode, code, "EventData.Code header byte, not a parameter");
     VAR(auto, data, "param 245, any type, optional: Null or absent for 20, 35"); // payload
-    VAR(VrcSenderActor, sender, "param 254, Int"); // sender actor. The crate drops 24 and 34 claiming a remote actor as sender (crates/vrc-net/src/session.rs:1165)
+    VAR(VrcSenderActor, sender, "param 254, Int"); // sender actor
 };
 ```
 
 ### struct VrcExecutiveMessage
-Source: `crates/vrc-net/src/events.rs:447`.
 
 ```cpp
 // Event 2 param 245.
@@ -502,19 +483,17 @@ struct VrcExecutiveMessage {
 ```
 
 ### struct VrcVoiceFrame
-Source: `crates/vrc-net/src/payload.rs:82`.
 
 ```cpp
 // One USpeak packet inside event 1. Little-endian.
 struct VrcVoiceFrame {
     le16 index; // 0x00 per-packet counter, wraps
-    le16 size;  // 0x02 Opus byte count; > 0x3FF (1023) is rejected (payload.rs:90)
+    le16 size;  // 0x02 Opus byte count
     VAR(u8, opus, size); // one Opus packet; first byte is the TOC
 };
 ```
 
 ### struct VrcVoicePacketCurrent
-Source: `crates/vrc-net/src/payload.rs:107`.
 
 ```cpp
 // Event 1 byte[], CURRENT. [uncertain] field widths and byte order inferred
@@ -526,7 +505,6 @@ struct VrcVoicePacketCurrent {
 ```
 
 ### struct VrcVoicePacketHist2021
-Source: `crates/vrc-net/src/payload.rs:117`.
 
 ```cpp
 // Event 1 byte[], HIST-2021. Little-endian (from the ImHex pattern's default).
@@ -538,7 +516,6 @@ struct VrcVoicePacketHist2021 {
 ```
 
 ### struct VrcRpcCurrent
-Source: `crates/vrc-net/src/payload.rs:153`.
 
 ```cpp
 // Event 6 byte[], CURRENT.
@@ -549,7 +526,6 @@ struct VrcRpcCurrent {
 ```
 
 ### struct VrcRpcHist2021
-Source: `crates/vrc-net/src/payload.rs:171`.
 
 ```cpp
 // Event 6, HIST-2021 (XanotyPhoton RPC.Deserialize). BIG-endian (Photon Protocol.Serialize).
@@ -574,7 +550,6 @@ struct VrcRpcHist2021 {
 ```
 
 ### struct VrcObjectSyncHeader
-Source: `crates/vrc-net/src/payload.rs:35`.
 
 ```cpp
 // Shared by events 7, 14, 16, 17 (byte[]). Little-endian.
@@ -586,7 +561,6 @@ struct VrcObjectSyncHeader {
 ```
 
 ### struct VrcUdonSceneSync
-Source: `crates/vrc-net/src/payload.rs:60`.
 
 ```cpp
 // Event 10 byte[], never chunked. Little-endian.
@@ -598,10 +572,9 @@ struct VrcUdonSceneSync {
 ```
 
 ### struct VrcUdonPlayerSync
-Source: `crates/vrc-net/src/events.rs:308`.
 
 ```cpp
-// Event 11 byte[], kept raw by the crate. [uncertain] layout from one retail frame.
+// Event 11 byte[]. [uncertain] layout from one retail frame.
 struct VrcUdonPlayerSync {
     lei32 network_id;   // 0x00 retail capture: 28 00 00 00 = 40 (docs/protocol/photon-deep-events.md:147)
     lei32 second_field; // 0x04 TODO retail capture: same value as the concurrent event-17 server time; older notes call it message id + chunk counter
@@ -610,7 +583,6 @@ struct VrcUdonPlayerSync {
 ```
 
 ### struct VrcInterestPayload
-Source: `crates/vrc-net/src/events.rs:464`.
 
 ```cpp
 // Event 8 param 245: exactly ONE of the forms below, selected by the value type
@@ -623,7 +595,6 @@ struct VrcInterestPayload {
 ```
 
 ### struct VrcUdonRpc
-Source: `crates/vrc-net/src/events.rs:102`.
 
 ```cpp
 // Event 18 Dictionary<byte,object>.
@@ -633,12 +604,11 @@ struct VrcUdonRpc {
     VAR(i32, network_id, "key 2, Int, required"); // view / network id of the target behaviour
     VAR(u8, arg_count, "key 3, Byte, present only with arguments"); // <= 8
     VAR(u8, args, "key 4, ByteArray, present only with arguments"); // FlatBuffers table, schema TODO; > 1024 B is split (wire form TODO)
-    VAR(i32, unknown_255, "key 255, Int, present only with arguments"); // meaning TODO. The crate does not send it
+    VAR(i32, unknown_255, "key 255, Int, present only with arguments"); // meaning TODO
 };
 ```
 
 ### struct VrcTakeOwnership
-Source: `crates/vrc-net/src/events.rs:481`.
 
 ```cpp
 // Event 22 IntArray of 2 elements.
@@ -649,7 +619,6 @@ struct VrcTakeOwnership {
 ```
 
 ### struct VrcSnapshotChunkIn
-Source: `crates/vrc-net/src/snapshot.rs:7`.
 
 ```cpp
 // Event 24 ObjectArray of 4 elements, server -> client, sender 0, once at join.
@@ -662,7 +631,6 @@ struct VrcSnapshotChunkIn {
 ```
 
 ### struct VrcSnapshotChunkOut
-Source: `crates/vrc-net/src/events.rs:488`.
 
 ```cpp
 // Event 25 ObjectArray of 3 elements, client -> server; retail sends it with 246 = 1 (All).
@@ -674,7 +642,6 @@ struct VrcSnapshotChunkOut {
 ```
 
 ### struct VrcModerationEvent
-Source: `crates/vrc-net/src/moderation.rs:133`.
 
 ```cpp
 // Event 33 Dictionary<byte,object>; keys are enum VrcModerationKey, sub-type in key 0.
@@ -694,7 +661,6 @@ struct VrcModerationEvent {
 ```
 
 ### struct VrcPlayerModerationState
-Source: `crates/vrc-net/src/moderation.rs:61`.
 
 ```cpp
 // Event 33 sub-type 21, server -> client, sender 0.
@@ -707,20 +673,18 @@ struct VrcPlayerModerationState {
 ```
 
 ### struct VrcPlayerModerationsReply
-Source: `crates/vrc-net/src/moderation.rs:280`.
 
 ```cpp
 // Event 33 sub-type 20, client -> server, to Others, reliable, DoNotCache.
-// The retail client wrote the keys in the order 3, 12, 0 (.analysis/retail_photon.jsonl:40).
+// The retail client wrote the keys in the order 3, 12, 0 (retail capture).
 struct VrcPlayerModerationsReply {
     VAR(VrcModerationType, type, "key 0, Byte, required"); // 20
     VAR(utf8[], lists, "key 3, Array of StringArray, required"); // string[2][]: [0] blocked user ids, [1] muted user ids ([uncertain] order); both empty in the retail capture
-    VAR(i32[], unknown_12, "key 12, IntArray, sent by retail"); // TODO retail sends [1]; the crate omits it
+    VAR(i32[], unknown_12, "key 12, IntArray, sent by retail"); // TODO retail sends [1]
 };
 ```
 
 ### struct VrcModerationMessage
-Source: `crates/vrc-net/src/moderation.rs:212`.
 
 ```cpp
 // Event 33 sub-type 13 (with key 2) or 25.
@@ -732,28 +696,25 @@ struct VrcModerationMessage {
 ```
 
 ### struct VrcRateLimitTableCurrent
-Source: `crates/vrc-net/src/ratelimit.rs:38`.
 
 ```cpp
 // Event 34 Dictionary<byte,object>, CURRENT; requested by raising 34 with no 245.
 struct VrcRateLimitTableCurrent {
-    VAR(auto, table, "key 0, Dictionary<byte,int>, required"); // event code -> value ("cooldown", unit TODO; the crate defaults to events/s)
+    VAR(auto, table, "key 0, Dictionary<byte,int>, required"); // event code -> value ("cooldown", unit TODO)
     VAR(bool, ratelimiter_active, "key 2, Bool, optional"); // [uncertain] fan-server form
 };
 ```
 
 ### struct VrcRateLimitTableHist2021
-Source: `crates/vrc-net/src/ratelimit.rs:49`.
 
 ```cpp
 // Event 34 Dictionary<byte,int>, HIST-2021.
 struct VrcRateLimitTableHist2021 {
-    VAR(i32, rate, "key = event code, Int, one per rate-limited event"); // allowed events per second, e.g. {1:60, 6:400, 33:2, 202:1} (test vector crates/vrc-net/src/ratelimit.rs:180)
+    VAR(i32, rate, "key = event code, Int, one per rate-limited event"); // allowed events per second, e.g. {1:60, 6:400, 33:2, 202:1}
 };
 ```
 
 ### struct VrcRateLimitUpdate
-Source: `crates/vrc-net/src/events.rs:513`.
 
 ```cpp
 // Event 35 param 245: one of the two forms.
@@ -764,7 +725,6 @@ struct VrcRateLimitUpdate {
 ```
 
 ### struct VrcUserRecordUpdate
-Source: `crates/vrc-net/src/events.rs:517`.
 
 ```cpp
 // Event 40 param 245, a Photon Short (2 bytes).
@@ -774,7 +734,6 @@ struct VrcUserRecordUpdate {
 ```
 
 ### struct VrcUserState
-Source: `crates/vrc-net/src/events.rs:523`.
 
 ```cpp
 // Event 42 Hashtable with String keys, to Others, not cached.
@@ -784,7 +743,6 @@ struct VrcUserState {
 ```
 
 ### struct VrcChatboxMessage
-Source: `crates/vrc-net/src/events.rs:528`.
 
 ```cpp
 // Event 43, to Others, DoNotCache, reliable.
@@ -794,29 +752,26 @@ struct VrcChatboxMessage {
 ```
 
 ### struct VrcTypingIndicator
-Source: `crates/vrc-net/src/events.rs:534`.
 
 ```cpp
 // Event 44 param 245 (1 byte).
 struct VrcTypingIndicator {
-    VAR(u8, typing, "param 245, Byte"); // 0 or 1 (the crate also accepts Bool)
+    VAR(u8, typing, "param 245, Byte"); // 0 or 1
 };
 ```
 
 ### struct VrcOnLoaded
-Source: `crates/vrc-net/src/events.rs:537`.
 
 ```cpp
 // Event 51 ObjectArray of 3 elements, sender 0.
 struct VrcOnLoaded {
     VAR(i32, view_id, "[0], Int"); // view id
     VAR(bool, flag, "[1], Bool"); // meaning TODO
-    VAR(auto, entries, "[2], DictionaryArray"); // content TODO; kept raw
+    VAR(auto, entries, "[2], DictionaryArray"); // content TODO
 };
 ```
 
 ### struct VrcStorePurchase
-Source: `crates/vrc-net/src/events.rs:546`.
 
 ```cpp
 // Event 53 ObjectArray of 3 elements.
@@ -828,7 +783,6 @@ struct VrcStorePurchase {
 ```
 
 ### struct VrcPhysBonesPermissions
-Source: `crates/vrc-net/src/events.rs:555`.
 
 ```cpp
 // Event 60 param 245: one of the forms below, by direction and era.
@@ -840,18 +794,16 @@ struct VrcPhysBonesPermissions {
 ```
 
 ### struct VrcPortalLegacy
-Source: `crates/vrc-net/src/events.rs:572`.
 
 ```cpp
-// Event 70 ObjectArray (the crate also accepts a byte-keyed dictionary indexed the same way).
+// Event 70 ObjectArray.
 struct VrcPortalLegacy {
     VAR(VrcPortalLegacySubCode, sub_code, "[0], Byte, required");
-    VAR(auto, fields, "[1..], per sub-code"); // kept raw
+    VAR(auto, fields, "[1..], per sub-code");
 };
 ```
 
 ### struct VrcEmojiLegacy
-Source: `crates/vrc-net/src/events.rs:579`.
 
 ```cpp
 // Event 71 ObjectArray of up to 3 elements (or byte-keyed dictionary).
@@ -863,7 +815,6 @@ struct VrcEmojiLegacy {
 ```
 
 ### struct VrcVec3Le
-Source: `crates/vrc-net/src/payload.rs:21`.
 
 ```cpp
 // Event 74 keys 4/5 ByteArray. Little-endian. Any other blob length is malformed.
@@ -875,11 +826,9 @@ struct VrcVec3Le { // size: 12
 ```
 
 ### struct VrcWorldObject
-Source: `crates/vrc-net/src/events.rs:198`.
 
 ```cpp
-// Event 74 Dictionary<byte,object>; incoming sender is always 0. The crate treats every
-// key as optional.
+// Event 74 Dictionary<byte,object>; incoming sender is always 0.
 struct VrcWorldObject {
     VAR(VrcWorldObjectKind, kind, "key 0, Byte");
     VAR(VrcWorldObjectOp, op, "key 1, Byte");
@@ -897,18 +846,16 @@ struct VrcWorldObject {
 ```
 
 ### struct VrcEmoji
-Source: `crates/vrc-net/src/events.rs:591`.
 
 ```cpp
 // Event 76 Dictionary<byte,object>.
 struct VrcEmoji {
     VAR(utf8, id, "key 0, String"); // default_cloud or inv_...
-    VAR(utf8, token, "key 1, String"); // single-use JWE from the API; not reusable. The crate drops it
+    VAR(utf8, token, "key 1, String"); // single-use JWE from the API; not reusable
 };
 ```
 
 ### struct VrcVector3Custom
-Source: `crates/vrc-net/src/payload.rs:240`.
 
 ```cpp
 // Photon custom type 86 'V'. BIG-endian.
@@ -920,7 +867,6 @@ struct VrcVector3Custom { // size: 12
 ```
 
 ### struct VrcQuaternionCustom
-Source: `crates/vrc-net/src/payload.rs:245`.
 
 ```cpp
 // Photon custom type 81 'Q'. BIG-endian.
@@ -933,14 +879,12 @@ struct VrcQuaternionCustom { // size: 16
 ```
 
 ### struct VrcInstantiate
-Source: `crates/vrc-net/src/events.rs:251`.
 
 ```cpp
 // Event 202 Hashtable with Byte keys (PUN SendInstantiate layout).
-// A peer counts as "ready" once its 202 arrives (crates/vrc-net/src/session.rs:1187).
 struct VrcInstantiate {
     VAR(utf8, prefab, "key 0, String, required"); // "VRCPlayer"
-    VAR(VrcVector3Custom, position, "key 1, custom type V, optional"); // not sent by the CURRENT retail client; the crate sends it by default
+    VAR(VrcVector3Custom, position, "key 1, custom type V, optional"); // not sent by the CURRENT retail client
     VAR(VrcQuaternionCustom, rotation, "key 2, custom type Q, optional"); // same caveat as key 1
     VAR(i32[], view_ids, "key 4, IntArray, required"); // actor * 100000 + slot, slots 1..4 (enum VrcInstantiateViewSlot)
     VAR(i32, time, "key 6, Int, required"); // server time at send
@@ -949,21 +893,19 @@ struct VrcInstantiate {
 ```
 
 ### struct VrcAuthQueryString
-Source: `crates/vrc-net/src/config.rs:68`.
 
 ```cpp
 // Op 231 param 216, a URL query string (k=v joined by &, in this order).
 struct VrcAuthQueryString {
     VAR(utf8, token, "query key token"); // VRChat API auth cookie value (authcookie_...), not a JWT
     VAR(utf8, user, "query key user"); // usr_... user id
-    VAR(utf8, hwid, "query key hwid"); // 40 hex chars; derivation unknown; caller-supplied, never generated
+    VAR(utf8, hwid, "query key hwid"); // 40 hex chars; derivation unknown
     VAR(utf8, platform, "query key platform"); // standalonewindows, android, ...
     VAR(utf8, unityVersion, "query key unityVersion"); // engine version; 6000.0.67f1-DWR on the 2026-12-07 build
 };
 ```
 
 ### struct VrcGameProperties
-Source: `crates/vrc-net/src/config.rs:237`.
 
 ```cpp
 // Op 226 param 248 Hashtable with Byte keys, in this order. Keys: enum VrcGamePropertyKey.
@@ -981,7 +923,6 @@ struct VrcGameProperties {
 ```
 
 ### struct VrcPlayerPropertiesSent
-Source: `crates/vrc-net/src/config.rs:124`.
 
 ```cpp
 // Op 226 param 249 Hashtable with String keys, in this order.
@@ -1000,7 +941,6 @@ struct VrcPlayerPropertiesSent {
 ```
 
 ### struct VrcJoinGameRequest
-Source: `crates/vrc-net/src/config.rs:272`.
 
 ```cpp
 // Op 226 #2 parameter table; codes and values in enum VrcJoinGameParam.
@@ -1017,14 +957,13 @@ struct VrcJoinGameRequest {
 ```
 
 ### struct VrcUserRecord
-Source: `crates/vrc-net/src/registry.rs:110`; key list `docs/protocol/vrchat-photon.md:247`.
+Source (key list): `docs/protocol/vrchat-photon.md:247`.
 
 ```cpp
 // The "user" actor property, Hashtable with String keys. Mirrors the VRChat API user
-// record. Keys after displayName are not read by the crate
-// ([uncertain] key list from VoxTrace/VRCX).
+// record ([uncertain] key list from VoxTrace/VRCX).
 struct VrcUserRecord {
-    VAR(utf8, id, "key \"id\", String"); // usr_...; the crate's actor <-> user index
+    VAR(utf8, id, "key \"id\", String"); // usr_...
     VAR(utf8, displayName, "key \"displayName\", String"); // display name
     VAR(auto, developerType, "key \"developerType\"");
     VAR(auto, currentAvatarImageUrl, "key \"currentAvatarImageUrl\"");
@@ -1051,7 +990,6 @@ struct VrcUserRecord {
 ```
 
 ### struct VrcActorPropertiesReceived
-Source: `crates/vrc-net/src/registry.rs:17`.
 
 ```cpp
 // Actor properties as peers see them (op 226 response param 249, event 255 param 249,
@@ -1069,8 +1007,7 @@ struct VrcActorPropertiesReceived {
 
 ## Worked example
 
-**1. Outgoing event 202 Instantiate** (retail client, `.analysis/retail_photon.jsonl:101`,
-decoded with `cargo run -q -p photon-proto --example decodehex -- <hex>`). Our actor is 1.
+**1. Outgoing event 202 Instantiate** (retail client capture). The sender's actor is 1.
 
 ```
 f3                       Photon message
@@ -1094,7 +1031,7 @@ f5 15 04                 param 245 Data: Hashtable, 4 entries     struct VrcInst
 
 No keys 1/2 (position/rotation) and no param 247: see Open questions.
 
-**2. Outgoing event 42 UserState** (retail client, `.analysis/retail_photon.jsonl:305`):
+**2. Outgoing event 42 UserState** (retail client capture):
 
 ```
 f3 02 fd 02              OperationRequest, op 253, 2 parameters
@@ -1108,7 +1045,7 @@ f5 15 02                 245 Data: Hashtable, 2 entries           struct VrcUser
    05 dc c1 05 3f          Float LE 0x3f05c1dc = 0.5224893
 ```
 
-**3. Incoming event 33 sub-type 21, list form** (retail client, `.analysis/retail_photon.jsonl:42`):
+**3. Incoming event 33 sub-type 21, list form** (retail client capture):
 
 ```
 f3 04 21 02              EventData, code 33, 2 parameters
@@ -1119,8 +1056,7 @@ f5 14 03 00 03           245: Dictionary<Byte,Object>, 3 entries  struct VrcPlay
 fe 1e                    254 sender: IntZero = 0                  enum VrcSenderActor Server
 ```
 
-**4. Event 10 header** (test vector `crates/vrc-net/src/payload.rs:258`, from
-`docs/protocol/vrchat-photon.md` §9.1). Param 245 `byte[]` content:
+**4. Event 10 header** (from `docs/protocol/vrchat-photon.md` §9.1). Param 245 `byte[]` content:
 
 ```
 1d 01 00 00              network_id i32 LE = 285                  struct VrcUdonSceneSync
@@ -1128,99 +1064,48 @@ fe 1e                    254 sender: IntZero = 0                  enum VrcSender
 …                        program-specific body
 ```
 
-## Implementation map
-
-| Item | Location |
-|------|----------|
-| enum VrcEventCode | `crates/vrc-net/src/events.rs:20` |
-| decode dispatch (`try_decode_event`, `decode_event`) | `crates/vrc-net/src/events.rs:438`, `crates/vrc-net/src/events.rs:619` |
-| enum VrcUserRecordFlags | `crates/vrc-net/src/events.rs:69` |
-| enum VrcInterestForm / struct VrcInterestPayload | `crates/vrc-net/src/events.rs:89` |
-| struct VrcUdonRpc | `crates/vrc-net/src/events.rs:102` |
-| enum VrcWorldObjectKind, struct VrcWorldObject | `crates/vrc-net/src/events.rs:153`, `crates/vrc-net/src/events.rs:198` |
-| struct VrcInstantiate (decode) | `crates/vrc-net/src/events.rs:251` |
-| struct VrcPhysBonesPermissions | `crates/vrc-net/src/events.rs:264` |
-| struct VrcObjectSyncHeader, VrcUdonSceneSync | `crates/vrc-net/src/payload.rs:35`, `crates/vrc-net/src/payload.rs:60` |
-| struct VrcVoicePacketCurrent, VrcVoicePacketHist2021, VrcVoiceFrame | `crates/vrc-net/src/payload.rs:94`, `crates/vrc-net/src/payload.rs:82` |
-| struct VrcRpcCurrent, VrcRpcHist2021 | `crates/vrc-net/src/payload.rs:153`, `crates/vrc-net/src/payload.rs:171` |
-| struct VrcVec3Le, VrcVector3Custom, VrcQuaternionCustom | `crates/vrc-net/src/payload.rs:21`, `crates/vrc-net/src/payload.rs:240`, `crates/vrc-net/src/payload.rs:245` |
-| enum VrcModerationType, VrcModerationKey | `crates/vrc-net/src/moderation.rs:14`, `crates/vrc-net/src/moderation.rs:42` |
-| struct VrcModerationEvent / VrcPlayerModerationState / VrcModerationMessage | `crates/vrc-net/src/moderation.rs:177` |
-| struct VrcPlayerModerationsReply (encode) | `crates/vrc-net/src/moderation.rs:280` |
-| struct VrcRateLimitTableCurrent, VrcRateLimitTableHist2021 | `crates/vrc-net/src/ratelimit.rs:38` |
-| struct VrcSnapshotChunkIn/Out, reassembly | `crates/vrc-net/src/snapshot.rs:7`, `crates/vrc-net/src/snapshot.rs:67` |
-| struct VrcAuthQueryString | `crates/vrc-net/src/config.rs:68` |
-| struct VrcPlayerPropertiesSent | `crates/vrc-net/src/config.rs:124` |
-| struct VrcGameProperties, enum VrcGamePropertyKey | `crates/vrc-net/src/config.rs:237` |
-| struct VrcJoinGameRequest, enum VrcJoinGameParam | `crates/vrc-net/src/config.rs:272` |
-| Instantiate encode, post-join raises (34, 202, 3, 5) | `crates/vrc-net/src/session.rs:826`, `crates/vrc-net/src/session.rs:779` |
-| Outgoing helpers (43, 44, 42, 33/20, 18) | `crates/vrc-net/src/session.rs:946`–`crates/vrc-net/src/session.rs:993` |
-| Incoming handling (sender checks, 42 merge, 202 ready, 24 reassembly) | `crates/vrc-net/src/session.rs:1152` |
-| struct VrcActorPropertiesReceived, VrcUserRecord | `crates/vrc-net/src/registry.rs:17`, `crates/vrc-net/src/registry.rs:110` |
-| struct VrcRaiseEventRequest | `crates/photon-realtime/src/ops.rs:517` |
-| struct VrcEventDataEnvelope (sender) | `crates/photon-proto/src/message.rs:187` |
-
 ## Open questions
 
-1. **Event 202 cache and pose keys (code vs capture).** The retail raise has only params
-   244/245 and payload keys 0/4/6/7 (`.analysis/retail_photon.jsonl:101`). The crate
-   defaults to `247 = 4` AddToRoomCache (`crates/vrc-net/src/config.rs:323`) and sends
-   keys 1/2 with a zero pose (`crates/vrc-net/src/config.rs:321`). The capture is newer;
-   the code defaults look wrong for CURRENT. The same capture shows the view-id multiplier
-   is 100000 (actor 1 → 100001), which settles `docs/protocol/vrchat-photon.md` §10 item 5.
+1. **Event 202 cache and pose keys.** The retail raise has only params 244/245 and payload
+   keys 0/4/6/7: no `247` cache parameter and no position/rotation keys 1/2 (retail
+   capture). The same capture shows the view-id multiplier is 100000 (actor 1 → 100001),
+   which settles `docs/protocol/vrchat-photon.md` §10 item 5.
 2. **Event 33/20 reply key 12.** Retail sends `{3: string[2][], 12: IntArray [1], 0: 20}`
-   (`.analysis/retail_photon.jsonl:40`); `player_moderations_reply`
-   (`crates/vrc-net/src/moderation.rs:280`) omits key 12. Meaning of key 12 `TODO`.
+   (retail capture). Meaning of key 12 `TODO`.
    Also: the reply reuses sub-type 20, not the HIST-2021 name "Reply_PlayerMods" (21);
    the capture confirms 20.
 3. **Event 60 direction forms.** Retail client → server is `IntArray` `[1]` (actor
-   numbers), not the `string[]` of user ids in `docs/protocol/vrchat-photon.md` §6.14 and
-   the `UserIds` doc comment (`crates/vrc-net/src/events.rs:265`). Server → client is
-   `i32[][]` `[[1, 1]]`; inner meaning `TODO`.
+   numbers), not the `string[]` of user ids in `docs/protocol/vrchat-photon.md` §6.14.
+   Server → client is `i32[][]` `[[1, 1]]`; inner meaning `TODO`.
 4. **Event 34 request payload (doc vs capture).** `docs/protocol/photon-deep-events.md:231`
    says the outgoing 34 carries a `byte[]`; the retail frame is `f3 02 fd 01 f4 03 22`, one
-   parameter, no 245 (`.analysis/retail_photon.jsonl:31`). The code (no payload) is right;
-   the doc misread trailing bytes.
-5. **Event 24 compression.** The retail chunk starts `1F 8B` (`.analysis/retail_photon.jsonl:126`):
-   gzip, like 25. `docs/protocol/vrchat-photon.md` §6.10 lists it as `TODO`; the crate
-   only checks the gzip magic (`crates/vrc-net/src/snapshot.rs:31`). FlatBuffers schema `TODO`.
+   parameter, no 245 (retail capture). The request has no payload; the doc misread
+   trailing bytes.
+5. **Event 24 compression.** The retail chunk starts `1F 8B` (retail capture): gzip, like
+   25. `docs/protocol/vrchat-photon.md` §6.10 lists it as `TODO`. FlatBuffers schema `TODO`.
 6. **Event 11 header.** Older notes: network id, message id, chunk counter. The retail
    frame shows `i32 networkId` then a value equal to the concurrent event-17 server time
    (`docs/protocol/photon-deep-events.md:147`). Second field and chunking fields `TODO`.
-7. **Event 23** is raised by retail with `246 = 1` and `object[] { int[] [] }`
-   (`.analysis/retail_photon.jsonl:121`); not in the crate's `VrcEventCode` (listed here as `Unknown23`). Purpose `TODO`.
+7. **Event 23** is raised by retail with `246 = 1` and `object[] { int[] [] }` (retail
+   capture); listed here as `Unknown23`. Purpose `TODO`.
    Codes 21, 26, 28, 67 also `TODO`.
-8. **`modTag` as a moderator signal.** `Player::has_mod_tag` (`crates/vrc-net/src/registry.rs:100`)
-   returns true whenever the key exists, but CURRENT clients, retail and OpenVRC alike
-   (`crates/vrc-net/src/config.rs:130`), send `modTag = false`; so it flags every player.
-   Suspected bug; the HIST-2021 VRCX heuristic does not carry over.
+8. **`modTag` as a moderator signal.** CURRENT clients send `modTag = false`, so the key
+   is present for every player and its presence alone flags everyone. The HIST-2021 VRCX
+   heuristic does not carry over.
 9. **Player properties doc drift.** `docs/protocol/vrchat-photon.md` §4.1 lists
    `useImpostorAsFallback = True` and no `faceTrackingVersion`/`modTag`; the 2026-12-06
-   capture used by the code sends `false` and both extra keys (`crates/vrc-net/src/config.rs:129`).
-   The capture is newer; the doc is stale. Inside the code, the field doc comment says
-   `groupOnNameplate` is omitted when `None` (`crates/vrc-net/src/config.rs:91`) but
-   `to_properties` sends `""` (`crates/vrc-net/src/config.rs:136`), matching retail.
+   capture sends `false` and both extra keys. The capture is newer; the doc is stale.
+   Retail sends `groupOnNameplate` as `""` when there is no group.
 10. **Game property 4.** Older notes: obfuscated enum shown as "Active". The reassembled
-    retail request has `Int 225` (`crates/vrc-net/src/config.rs:176`). Meaning of 3–7 `TODO`.
-    The doc comment at `crates/vrc-net/src/config.rs:155` is garbled text ("unknatp ig"),
-    as is `crates/vrc-net/src/lib.rs:17`.
-11. **`unityVersion`.** The 2026-12-07 capture shows `6000.0.67f1-DWR`
-    (`docs/protocol/vrchat-photon.md:110`); the field comment at
-    `crates/vrc-net/src/config.rs:28` still says `6000.0.67f1`. Caller-supplied, so no wire
-    impact.
-12. **Join token fallback.** When the travel-token request fails and no EAC ticket exists,
-    `VrcSession::join` builds a JWT-shaped token itself (`crates/vrc-net/src/session.rs:457`).
-    It is not a VRChat format and the server rejects it; documented here only so nobody
-    mistakes it for one.
-13. Event 1 CURRENT field widths and byte order are inferred (`crates/vrc-net/src/payload.rs:105`).
-14. Event 6 CURRENT 26-byte header layout `TODO`.
-15. Event 8 outgoing table: record widths, compressed/plain discriminator, compression `TODO`.
-16. Event 18: entry-point hash function, key 255, key-4 FlatBuffers schema, and the wire form
+    retail request has `Int 225`. Meaning of 3–7 `TODO`.
+11. Event 1 CURRENT field widths and byte order are inferred.
+12. Event 6 CURRENT 26-byte header layout `TODO`.
+13. Event 8 outgoing table: record widths, compressed/plain discriminator, compression `TODO`.
+14. Event 18: entry-point hash function, key 255, key-4 FlatBuffers schema, and the wire form
     of > 1024 B splitting `TODO`.
-17. Event 34 CURRENT value unit (cooldown ms vs events/s) `TODO` (`crates/vrc-net/src/ratelimit.rs:25`).
-18. Event 4 payload type, event 51 fields 1–2, event 53 element 0, event 74 keys 7/8/9/11,
+15. Event 34 CURRENT value unit (cooldown ms vs events/s) `TODO`.
+16. Event 4 payload type, event 51 fields 1–2, event 53 element 0, event 74 keys 7/8/9/11,
     event 40 CURRENT meaning: `TODO`.
-19. Event 70 vs 74 for portals: which the CURRENT client uses for what is unsettled.
-20. Op 231 `AppVersion` exact value and `ExpectedProtocol` meaning `TODO`.
-21. Send channels and delivery modes per event family are not public `TODO`.
-22. `docs/formats/README.md` index entry for this page not added (task limited to this file).
+17. Event 70 vs 74 for portals: which the CURRENT client uses for what is unsettled.
+18. Op 231 `AppVersion` exact value and `ExpectedProtocol` meaning `TODO`.
+19. Send channels and delivery modes per event family are not public `TODO`.

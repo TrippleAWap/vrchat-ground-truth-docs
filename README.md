@@ -36,15 +36,13 @@ Pages → "GitHub Actions" in the repo settings first.
 | **Protocol** | VRChat on Photon, the REST API, auth-token classes, movement/avatars, OSC, EAC transport, and the full join state machine. |
 | **Binary formats** | Canonical tabular reference — Photon transport/serialization/messages, VRChat events, movement, Unity AssetBundle. |
 | **Capture provenance** | The raw runtime captures, MITM, and wire references the notes are distilled from. |
-| **EasyAntiCheat** | In-progress engineering notes on the `op226` / `32752` EAC gate and the donor/emulator approaches explored against it. |
-| **Client internals** | Rendering path, live-test notes, the MelonLoader / IL2CPP port. |
 
-## The headline finding
+## Notable finding: the `op226` EAC gate
 
-Live joins are blocked at Photon `op226` return code **`32752`** — a
-server-side EasyAntiCheat gate. The auth-token class is *not* the blocker (a
-confirmed client-derived token reaches `op226` and is still rejected); the gap
-is a completed EAC attestation handshake.
+A Photon `op226` (JoinGame) from a session without a completed EasyAntiCheat
+attestation handshake is rejected with return code **`32752`** — a
+server-side EAC gate. The auth-token class does not change this (a confirmed
+client-derived token reaches `op226` and is still rejected).
 
 ## License
 

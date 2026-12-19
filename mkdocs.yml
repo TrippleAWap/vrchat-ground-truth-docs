@@ -52,6 +52,9 @@ markdown_extensions:
   - def_list
   - footnotes
   - md_in_html
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - tables
   - toc:
       permalink: true
@@ -75,25 +78,11 @@ plugins:
 
 nav:
   - Home: index.md
-  - Protocol:
-      - Overview & reading order: protocol/README.md
-      - Join sequence: protocol/vrchat-join-sequence.md
-      - Photon codes reference: protocol/photon-codes-reference.md
-      - Photon deep transport: protocol/photon-deep-transport.md
-      - Photon deep events: protocol/photon-deep-events.md
-      - Photon transport (bytes): protocol/photon-transport.md
-      - Photon serialization (bytes): protocol/photon-serialization.md
-      - VRChat on Photon: protocol/vrchat-photon.md
-      - VRChat REST API: protocol/vrchat-api.md
-      - Token capability probe: protocol/token-capability-probe-2026-12-18.md
-      - Movement & avatars: protocol/vrchat-movement-avatars.md
-      - Unity AssetBundle: protocol/unity-assetbundle.md
-      - Client behavior: protocol/client-behavior.md
-      - OSC interface: protocol/vrchat-osc.md
-      - EAC transport: protocol/vrchat-eac.md
   - REST API:
       - Overview: api/index.md
       - Interactive reference: api/interactive.md
+      - Login & join flow: protocol/vrchat-api.md
+      - Token classes: protocol/token-capability-probe-2026-12-18.md
       - Authentication: api/authentication.md
       - Users: api/users.md
       - Friends: api/friends.md
@@ -122,30 +111,31 @@ nav:
           - "P–R": api/schemas/p-r.md
           - "S–U": api/schemas/s-u.md
           - "V–Z": api/schemas/v-z.md
-  - Binary formats:
-      - Index: formats/README.md
-      - Photon transport: formats/photon-transport.md
-      - Photon serialization: formats/photon-serialization.md
+  - Realtime (Photon):
+      - Overview: protocol/README.md
+      - Join sequence: protocol/vrchat-join-sequence.md
+      - Codes reference: protocol/photon-codes-reference.md
+      - Transport & encryption: protocol/photon-deep-transport.md
+      - Events: protocol/photon-deep-events.md
+      - VRChat on Photon: protocol/vrchat-photon.md
+      - Movement & avatars: protocol/vrchat-movement-avatars.md
+      - Anti-cheat on the wire: protocol/vrchat-eac.md
+      - Official client behaviour: protocol/client-behavior.md
+  - Wire formats:
+      - Overview: formats/README.md
+      - Photon framing & commands: formats/photon-transport.md
+      - Photon value encoding: formats/photon-serialization.md
       - Photon messages: formats/photon-messages.md
       - VRChat events: formats/vrchat-events.md
       - VRChat movement: formats/vrchat-movement.md
-      - Unity AssetBundle: formats/unity-assetbundle.md
-  - Capture provenance:
-      - Runtime capture (2026-12-04): protocol/runtime-capture-2026-12-04.md
-      - MITM (2026-12-06): protocol/vrchat-mitm-2026-12-06.md
-      - Photon wire reference (2026-12-06): protocol/photon-wire-reference-2026-12-06.md
-      - op231 to op226 flow (2026-12-07): protocol/captures/op231-op226-flow-2026-12-07.md
-  - EasyAntiCheat:
-      - Quickstart: EAC_QUICKSTART.md
-      - Integration: EAC_INTEGRATION.md
-      - Proxy architecture: EAC_PROXY_ARCHITECTURE.md
-      - Implementation summary: EAC_IMPLEMENTATION_SUMMARY.md
-      - Next steps: EAC_NEXT_STEPS.md
-      - Donor on WSL: EAC_DONOR_WSL.md
-      - Linux host findings: EAC_HOST_LINUX_FINDINGS.md
-  - Client internals:
-      - Rendering: rendering.md
-      - Live test notes: live-test.md
-      - MelonLoader / IL2CPP port: melonloader-il2cpp-port.md
-  - Project:
-      - Coding rules: coding-rules.md
+      - Unity AssetBundle layout: formats/unity-assetbundle.md
+      - Research notes:
+          - Photon transport: protocol/photon-transport.md
+          - Photon serialization: protocol/photon-serialization.md
+          - Unity AssetBundle: protocol/unity-assetbundle.md
+  - OSC: protocol/vrchat-osc.md
+  - Captures:
+      - Runtime capture: protocol/runtime-capture-2026-12-04.md
+      - Retail client MITM: protocol/vrchat-mitm-2026-12-06.md
+      - Photon wire reference: protocol/photon-wire-reference-2026-12-06.md
+      - op231 → op226 flow: protocol/captures/op231-op226-flow-2026-12-07.md

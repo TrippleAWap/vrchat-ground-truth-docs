@@ -25,7 +25,7 @@ If you can't cite where a value came from, it is at best `[uncertain]` — say s
 - **Never commit secrets or personal data.** No auth tokens/cookies, hardware
   ids, account IDs (`usr_…`), account names, emails, private IPs, or session
   logs that contain any of those. Use the existing placeholders
-  (`authcookie_00000000`, `usr_00000000-…`, `REDACTED_HWID`, `donor-host`).
+  (`authcookie_00000000`, `usr_00000000-…`, `REDACTED_HWID`).
 - **Protocol constants** that are baked into every client (e.g. the Photon
   app id) are fine — they're ground truth, not secrets.
 - Keep the build green: `mkdocs build --strict` must pass.

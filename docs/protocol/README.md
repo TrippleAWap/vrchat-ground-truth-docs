@@ -6,7 +6,7 @@
 
 How these fit together. Start at the layer you need; each doc cross-links the rest.
 Values marked `SPEC-GAP:` or `[uncertain]` are unverified — don't treat them as ground
-truth (per the project `CLAUDE.md`).
+truth.
 
 ## Read in this order (newcomer → deep)
 
@@ -54,7 +54,6 @@ truth (per the project `CLAUDE.md`).
 - **`photon-wire-reference-2026-12-06.md`** — Photon wire structure from the readable
   `Photon.Client` lib + the empirical in-world op/event inventory + the **event-66 EAC
   message loop decoded both directions**.
-- `../EAC_NEXT_STEPS.md` and `../EAC_*.md` — the op226 (`32752`) investigation log.
 
 ## Capture provenance (dated, point-in-time)
 
@@ -68,10 +67,7 @@ truth (per the project `CLAUDE.md`).
 
 ## Sources these are built from
 
-- openvrc's own RE'd implementation: `crates/photon-proto` (codec, `codes.rs`, Protocol16/18),
-  `crates/photon-transport` (eNet), `crates/photon-realtime` (client/auth), `crates/vrc-net`
-  (`events.rs` event decoder), `crates/vrc-api` (REST).
 - The readable `Photon.Client` library and VRChat `Assembly-CSharp` from the de-obfuscated
-  mobile Cpp2IL decompile; the desktop il2cpp dump (see the `vrchat-il2cpp-dumps` note).
-- Live Frida/Photon captures in `.analysis/` decoded with
-  `cargo run -p photon-proto --example decode226 -- <hex>`.
+  mobile Cpp2IL decompile; the desktop il2cpp dump.
+- Live Frida/Photon captures of the official client (see the dated capture pages above and
+  `captures/`).

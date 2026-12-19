@@ -33,8 +33,8 @@ The full URLs are in [Sources](#sources).
 | Type trees present in bundles | Usually yes (`m_EnableTypeTree = 1`), because AssetBundles keep type trees by default. | [uncertain] Must be verified on a real `.vrca`. |
 | Encryption | Not expected in VRChat bundles. The `UsesAssetBundleEncryption` flag exists for UnityCN builds only. A reader should reject such files and not try to decrypt them. | [uncertain] |
 
-Implementation recommendation for OpenVRC: drive object decoding from the **embedded TypeTree** (section 4)
-rather than from the hard-coded field layouts in section 6. Keep the hard-coded layouts as
+Implementation note: a reader can drive object decoding from the **embedded TypeTree** (section 4)
+rather than from the hard-coded field layouts in section 6, keeping the hard-coded layouts as
 documentation, as a validation cross-check, and as a fallback for files that have no type tree.
 
 ---
@@ -294,7 +294,7 @@ cstring pathName                // e.g. "archive:/CAB-<hash>/CAB-<hash>" or "lib
 
 Resolve a path by its basename against the other nodes in the same bundle (UPy and AS both match on the
 basename). Dependencies on built-in Unity resources are treated as "missing, substitute a default"
-(section 7). [uncertain] The policy is OpenVRC's choice and the path example is the usual convention.
+(section 7). [uncertain] That handling is a reader's choice and the path example is the usual convention.
 
 ### 3.6 TypeTree blob (v10, v≥12)
 
@@ -815,14 +815,14 @@ Fields after NamedObject. [confirmed: AS-fork Material.cs]
    - `i32 n`, then `n × (string, ColorRGBA f32×4)` as `m_Colors`
 10. `m_BuildTextureStacks`: present for 2020+ and not read by AS. TODO.
 
-For mapping to OpenVRC's substitute shaders, the useful property names are the Unity-standard and
+For mapping to substitute shaders, the useful property names are the Unity-standard and
 Poiyomi/lilToon conventions: `_MainTex`, `_Color`, `_BumpMap`, `_EmissionMap`, `_EmissionColor`, `_Cutoff`,
 `_Mode`, and keywords such as `_ALPHATEST_ON` and `_ALPHABLEND_ON`. [uncertain] These are common shader
 conventions and are not from the cited sources.
 
 ### 6.11 Shader (48)
 
-OpenVRC substitutes shaders and does not execute them. The client only needs the shader's **name**, to
+A renderer that substitutes shaders rather than executing them needs only the shader's **name**, to
 choose a substitute (for example "Standard", "VRChat/Mobile/...", "Poiyomi ..." or "lilToon").
 - In 5.5+ the name is in `m_ParsedForm.m_Name` (SerializedShader). [uncertain] Read it through the type tree.
 - The compiled blobs (`compressedBlob`, per-platform) can be ignored.
@@ -854,7 +854,7 @@ scene file plus a `.sharedAssets` file. [uncertain] The exact node naming has no
 
 ---
 
-## 7. Loading pipeline (recommended for OpenVRC)
+## 7. Loading pipeline
 
 1. Parse the UnityFS header. Locate and decompress the blocks-info, then build the block → offset map.
 2. For each directory node, map its range lazily (decompress the covering blocks on demand).
@@ -869,7 +869,7 @@ scene file plus a `.sharedAssets` file. [uncertain] The exact node naming has no
 8. MonoBehaviours (114), which hold VRChat SDK components, are only decodable through their type tree.
    For rendering, they can be ignored apart from what a later milestone needs.
 
-Safety limits. These are OpenVRC policy, and AS-fork has similar checks such as `ThrowIfTooLarge`:
+Safety limits. A reader should apply these; AS-fork has similar checks such as `ThrowIfTooLarge`:
 - Validate every count against the remaining bytes before allocating.
 - Cap decompressed sizes.
 - Reject `byteStart + byteSize` outside the file.

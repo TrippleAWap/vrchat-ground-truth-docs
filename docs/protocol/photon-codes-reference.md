@@ -9,8 +9,7 @@ quick-reference; the prose docs hold the detail:
 - **`vrchat-photon.md`** — VRChat's application layer (§6 = every event's payload).
 - **`photon-wire-reference-2026-12-06.md`** — wire structure + empirical in-world inventory + event-66.
 
-Code values mirror `crates/photon-proto/src/codes.rs` and `crates/vrc-net/src/events.rs`
-(the RE'd source of truth, validated against live captures). "R4" = Realtime 4 only,
+Code values are RE'd and validated against live captures. "R4" = Realtime 4 only,
 "R5" = Realtime 5 only (VRChat uses R5). Byte codes are decimal.
 
 ---
@@ -223,10 +222,10 @@ Full payload layouts: `vrchat-photon.md` §6. "CURRENT" = current build; "HIST" 
 | 51 | OnLoaded | object[]: [viewId, bool, Dictionary[]] |
 | 53 | StorePurchase | object[]: [":20F/", prod_id, string[] buyers] |
 | 60 | PhysBonesPermissions | string[] userIds (client) / i32[][] (server) (§6.14) |
-| 66 | **AntiCheat** | byte[]: opaque EOS AntiCheat blob (openvrc ignores; §event-66 in wire-reference) |
+| 66 | **AntiCheat** | byte[]: opaque EOS AntiCheat blob (§event-66 in wire-reference) |
 | 70 | PortalLegacy | object[]: subcode in [0] (HIST/VRCX) |
 | 71 | EmojiLegacy | object[]: [type, fileId, index] |
-| 73 | PrivateAvatarToken | single-use token (openvrc ignores) |
+| 73 | PrivateAvatarToken | single-use token |
 | 74 | WorldObject | dict: {0 kind, 1 op, 2 uid, 3 owner, 4 pos, 5 rot, 6 lifetime} (§6.13) |
 | 76 | Emoji | dict: {0 id, 1 single-use token} |
 | 202 | Instantiate | Hashtable: {0 prefab, 4 viewIds, 6 time, 7 instId} (§6.11) |
@@ -280,7 +279,7 @@ binary token since it assumes text.
 ```
 A **failing** join returns this op226 as an OperationResponse with `returnCode = 32752`
 (`PluginReportedError`) and an empty `debugMessage` — the EAC `Fail("")` (see
-`docs/EAC_NEXT_STEPS.md`).
+`vrchat-eac.md`).
 
 ### Event 66 / op253 EAC loop
 Documented in `photon-wire-reference-2026-12-06.md` (both directions decoded).
@@ -290,5 +289,5 @@ Documented in `photon-wire-reference-2026-12-06.md` (both directions decoded).
 ## 12. Empirical in-world inventory
 
 Which ops/events actually appear on the game-server channel, with counts, is in
-`photon-wire-reference-2026-12-06.md` §"Empirical in-world inventory". openvrc's
-`events.rs`/`codes.rs` recognize every observed code.
+`photon-wire-reference-2026-12-06.md` §"Empirical in-world inventory". Every observed
+code is accounted for.
