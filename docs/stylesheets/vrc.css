@@ -1,111 +1,29 @@
-/* Monochrome dark theme echoing vrchat.community (Fumadocs) --------------- */
+/* Minimal additions on top of the default Material theme ------------------ */
 
-:root {
-  --md-text-font: "Inter";
-}
-
-/* Dark scheme: near-black, high-contrast, neutral accents */
-[data-md-color-scheme="slate"] {
-  --md-hue: 0;
-  --md-default-bg-color:        #121212;
-  --md-default-fg-color:        #ebebeb;
-  --md-default-fg-color--light: #b8b8b8;
-  --md-default-fg-color--lighter:#8c8c8c;
-  --md-default-fg-color--lightest:#ffffff14;
-  --md-typeset-color:           #ebebeb;
-
-  --md-primary-fg-color:        #121212;   /* flat header, blends with page */
-  --md-primary-bg-color:        #ebebeb;
-  --md-primary-bg-color--light: #b8b8b8;
-
-  --md-accent-fg-color:         #ffffff;
-  --md-typeset-a-color:         #e6e6e6;    /* near-white links, like theirs */
-
-  --md-code-bg-color:           #1b1b1b;
-  --md-code-fg-color:           #e6e6e6;
-
-  --md-footer-bg-color:         #0e0e0e;
-  --md-footer-bg-color--dark:   #0a0a0a;
-}
-
-/* Light scheme: soft off-white to match their light mode */
-[data-md-color-scheme="default"] {
-  --md-default-bg-color: #f5f5f5;
-  --md-primary-fg-color: #f5f5f5;
-  --md-primary-bg-color: #171717;
-  --md-accent-fg-color:  #171717;
-  --md-typeset-a-color:  #171717;
-}
-
-/* Flat header with a hairline border instead of a shadow/solid bar */
-.md-header {
-  box-shadow: none;
-  border-bottom: 1px solid var(--md-default-fg-color--lightest);
-}
-.md-tabs { border-bottom: 1px solid var(--md-default-fg-color--lightest); }
-
-/* Cards / admonitions: subtle raised panels like their callouts */
-[data-md-color-scheme="slate"] .md-typeset .admonition,
-[data-md-color-scheme="slate"] .md-typeset details {
-  background: #191919;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-left-width: 3px;
-  box-shadow: none;
-  border-radius: .5rem;
-}
-
-/* Tables: quiet header, hairline rules */
-.md-typeset table:not([class]) {
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: .5rem;
-  overflow: hidden;
-}
-[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
-  background: #191919;
-  font-weight: 600;
-}
-.md-typeset table:not([class]) td,
-.md-typeset table:not([class]) th {
-  border-top: 1px solid var(--md-default-fg-color--lightest);
-}
-
-/* HTTP method badges on endpoint headings -------------------------------- */
+/* HTTP method badges on endpoint headings */
 .http-method {
   display: inline-block;
   font-family: var(--md-code-font-family, monospace);
-  font-size: .58em;
+  font-size: .62em;
   font-weight: 700;
-  letter-spacing: .06em;
+  letter-spacing: .05em;
   line-height: 1.5;
-  padding: .15em .55em;
-  margin-right: .55em;
-  border-radius: .4em;
+  padding: .12em .5em;
+  margin-right: .5em;
+  border-radius: .35em;
   vertical-align: middle;
   color: #fff;
-  transform: translateY(-.12em);
+  transform: translateY(-.1em);
 }
-.http-get    { background: #1f6feb; }  /* blue   */
-.http-post   { background: #1a7f37; }  /* green  */
-.http-put    { background: #9a6700; }  /* amber  */
-.http-delete { background: #b62324; }  /* red    */
-.http-patch  { background: #8250df; }  /* purple */
+.http-get    { background: #1f6feb; }
+.http-post   { background: #1a7f37; }
+.http-put    { background: #9a6700; }
+.http-delete { background: #b62324; }
+.http-patch  { background: #8250df; }
 
-/* Endpoint headings: lighter weight, tighter, with a divider feel */
-.md-typeset h3:has(.http-method) {
-  font-weight: 600;
-  font-size: 1.05rem;
-  scroll-margin-top: 4rem;
-}
+/* Endpoint headings a touch lighter so the badge leads */
+.md-typeset h3:has(.http-method) { font-weight: 600; }
 .md-typeset h3:has(.http-method) code {
-  font-size: .92em;
   background: transparent;
-  padding: 0;
-  color: var(--md-default-fg-color);
+  padding: 0 .1em;
 }
-
-/* "capture-confirmed" and meta lines read as quiet captions */
-.md-typeset h3 + p code { font-size: .85em; }
-
-/* Softer, rounder code and tighter content column */
-.md-typeset :not(pre) > code { border-radius: .35em; }
-.md-grid { max-width: 72rem; }

@@ -6,6 +6,12 @@ uniform template (auth, parameters, request body, responses).
 
 Base URL: **`https://api.vrchat.cloud/api/1`**
 
+!!! tip "Prefer an interactive view?"
+    Browse the whole spec with request code samples (cURL / JavaScript / Python /
+    …), example responses and a built-in **Try** button in the
+    **[interactive reference](interactive.md)**. The per-resource pages below are
+    the static, searchable version with our capture-confirmed annotations.
+
 ## Sourcing & status
 
 This reference is generated from the community **[`vrchatapi/specification`](https://github.com/vrchatapi/specification)**
