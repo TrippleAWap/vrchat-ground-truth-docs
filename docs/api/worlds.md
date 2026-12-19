@@ -4,7 +4,7 @@ Worlds Docs Here
 
 All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source: community spec v1.24.0 unless marked ✅ capture-confirmed.
 
-### `DELETE /users/{userId}/persist` { #op-delete-users-userid-persist }
+### <span class="http-method http-delete">DELETE</span> `/users/{userId}/persist` { #op-delete-users-userid-persist }
 
 **Delete All User Persistence Data**  
 `operationId: deleteAllUserPersistenceData` · auth: auth cookie
@@ -12,18 +12,20 @@ All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source:
 Deletes all of the user's persistence data for every world.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | The user's persistence data for all worlds is deleted. | — |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /users/{userId}/{worldId}/persist` { #op-delete-users-userid-worldid-persist }
+### <span class="http-method http-delete">DELETE</span> `/users/{userId}/{worldId}/persist` { #op-delete-users-userid-worldid-persist }
 
 **Delete User Persistence**  
 `operationId: deleteUserPersistence` · auth: auth cookie
@@ -31,12 +33,14 @@ Deletes all of the user's persistence data for every world.
 Deletes the user's persistence data for a given world
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | The user's persistence data for the given world is deleted. | — |
@@ -45,7 +49,7 @@ Deletes the user's persistence data for a given world
 | `404` | The user does not have persistence data for the given world. | — |
 
 ---
-### `GET /users/{userId}/{worldId}/persist/exists` { #op-get-users-userid-worldid-persist-exists }
+### <span class="http-method http-get">GET</span> `/users/{userId}/{worldId}/persist/exists` { #op-get-users-userid-worldid-persist-exists }
 
 **Check User Persistence Exists**  
 `operationId: checkUserPersistenceExists` · auth: auth cookie
@@ -53,12 +57,14 @@ Deletes the user's persistence data for a given world
 Checks whether the user has persistence data for a given world
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | The user has persistence data for the given world. | — |
@@ -67,7 +73,7 @@ Checks whether the user has persistence data for a given world
 | `404` | The user does not have persistence data for the given world. | — |
 
 ---
-### `GET /worlds` { #op-get-worlds }
+### <span class="http-method http-get">GET</span> `/worlds` { #op-get-worlds }
 
 **Search All Worlds**  
 `operationId: searchWorlds` · auth: auth cookie
@@ -75,6 +81,7 @@ Checks whether the user has persistence data for a given world
 Search and list any worlds by query filters.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `featured` | boolean |  | Filters on featured results. |
@@ -96,6 +103,7 @@ Search and list any worlds by query filters.
 | `avatarSpecific` | boolean |  | Only search for avatar worlds. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`LimitedWorld`](schemas/j-l.md#schema-limitedworld)[] |
@@ -103,7 +111,7 @@ Search and list any worlds by query filters.
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /worlds` { #op-post-worlds }
+### <span class="http-method http-post">POST</span> `/worlds` { #op-post-worlds }
 
 **Create World**  
 `operationId: createWorld` · auth: auth cookie
@@ -111,6 +119,7 @@ Search and list any worlds by query filters.
 Create a new world. This endpoint requires `assetUrl` to be a valid File object with `.vrcw` file extension, and `imageUrl` to be a valid File object with an image file extension.
 
 *Request body* (`application/json`) — [`CreateWorldRequest`](schemas/a-c.md#schema-createworldrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `aiDisclosure` | string |  |  |
@@ -130,6 +139,7 @@ Create a new world. This endpoint requires `assetUrl` to be a valid File object 
 | `unityVersion` | string |  | default `5.3.4p1` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`World`](schemas/v-z.md#schema-world) |
@@ -137,7 +147,7 @@ Create a new world. This endpoint requires `assetUrl` to be a valid File object 
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/active` { #op-get-worlds-active }
+### <span class="http-method http-get">GET</span> `/worlds/active` { #op-get-worlds-active }
 
 **List Active Worlds**  
 `operationId: getActiveWorlds` · auth: auth cookie
@@ -145,6 +155,7 @@ Create a new world. This endpoint requires `assetUrl` to be a valid File object 
 Search and list currently Active worlds by query filters.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `featured` | boolean |  | Filters on featured results. |
@@ -162,6 +173,7 @@ Search and list currently Active worlds by query filters.
 | `noplatform` | string |  | The platform the asset does not support. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`LimitedWorld`](schemas/j-l.md#schema-limitedworld)[] |
@@ -169,7 +181,7 @@ Search and list currently Active worlds by query filters.
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/favorites` { #op-get-worlds-favorites }
+### <span class="http-method http-get">GET</span> `/worlds/favorites` { #op-get-worlds-favorites }
 
 **List Favorited Worlds**  
 `operationId: getFavoritedWorlds` · auth: auth cookie
@@ -177,6 +189,7 @@ Search and list currently Active worlds by query filters.
 Search and list favorited worlds by query filters.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `featured` | boolean |  | Filters on featured results. |
@@ -194,6 +207,7 @@ Search and list favorited worlds by query filters.
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) |  | Target user to see information on, admin-only. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`FavoritedWorld`](schemas/d-f.md#schema-favoritedworld)[] |
@@ -201,7 +215,7 @@ Search and list favorited worlds by query filters.
 | `403` | Error response when trying to see favorited worlds of another user without sufficient admin permissions. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/recent` { #op-get-worlds-recent }
+### <span class="http-method http-get">GET</span> `/worlds/recent` { #op-get-worlds-recent }
 
 **List Recent Worlds**  
 `operationId: getRecentWorlds` · auth: auth cookie
@@ -209,6 +223,7 @@ Search and list favorited worlds by query filters.
 Search and list recently visited worlds by query filters.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `featured` | boolean |  | Filters on featured results. |
@@ -226,6 +241,7 @@ Search and list recently visited worlds by query filters.
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) |  | Target user to see information on, admin-only. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`LimitedWorld`](schemas/j-l.md#schema-limitedworld)[] |
@@ -233,7 +249,7 @@ Search and list recently visited worlds by query filters.
 | `403` | Error response when trying to see recently visited worlds of another user without sufficient admin permissions. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /worlds/{worldId}` { #op-delete-worlds-worldid }
+### <span class="http-method http-delete">DELETE</span> `/worlds/{worldId}` { #op-delete-worlds-worldid }
 
 **Delete World**  
 `operationId: deleteWorld` · auth: auth cookie
@@ -241,11 +257,13 @@ Search and list recently visited worlds by query filters.
 Delete a world. Notice a world is never fully "deleted", only its ReleaseStatus is set to "hidden" and the linked Files are deleted. The WorldID is permanently reserved.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Unknown`](schemas/s-u.md#schema-unknown) \| null |
@@ -254,7 +272,7 @@ Delete a world. Notice a world is never fully "deleted", only its ReleaseStatus 
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/{worldId}` { #op-get-worlds-worldid }
+### <span class="http-method http-get">GET</span> `/worlds/{worldId}` { #op-get-worlds-worldid }
 
 **Get World by ID**  
 `operationId: getWorld` · auth: None (public) · ✅ **capture-confirmed**
@@ -262,18 +280,20 @@ Delete a world. Notice a world is never fully "deleted", only its ReleaseStatus 
 Get information about a specific World. Works unauthenticated but when so will always return `0` for certain fields.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`World`](schemas/v-z.md#schema-world) |
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /worlds/{worldId}` { #op-put-worlds-worldid }
+### <span class="http-method http-put">PUT</span> `/worlds/{worldId}` { #op-put-worlds-worldid }
 
 **Update World**  
 `operationId: updateWorld` · auth: auth cookie
@@ -281,11 +301,13 @@ Get information about a specific World. Works unauthenticated but when so will a
 Update information about a specific World.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Request body* (`application/json`) — [`UpdateWorldRequest`](schemas/s-u.md#schema-updateworldrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `aiDisclosure` | string |  |  |
@@ -309,6 +331,7 @@ Update information about a specific World.
 | `urlList` | string[] |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`World`](schemas/v-z.md#schema-world) |
@@ -318,7 +341,7 @@ Update information about a specific World.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /worlds/{worldId}/addTags` { #op-post-worlds-worldid-addtags }
+### <span class="http-method http-post">POST</span> `/worlds/{worldId}/addTags` { #op-post-worlds-worldid-addtags }
 
 **Add World Tags**  
 `operationId: addWorldTags` · auth: auth cookie
@@ -326,16 +349,19 @@ Update information about a specific World.
 Adds tags to the world's profile
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Request body* (`application/json`) (required) — [`ChangeWorldTagsRequest`](schemas/a-c.md#schema-changeworldtagsrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `tags` | [`Tag`](schemas/s-u.md#schema-tag)[] | ✓ | The tags being added or removed. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`World`](schemas/v-z.md#schema-world) |
@@ -343,7 +369,7 @@ Adds tags to the world's profile
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /worlds/{worldId}/deleteTags` { #op-post-worlds-worldid-deletetags }
+### <span class="http-method http-post">POST</span> `/worlds/{worldId}/deleteTags` { #op-post-worlds-worldid-deletetags }
 
 **Remove World Tags**  
 `operationId: removeWorldTags` · auth: auth cookie
@@ -351,16 +377,19 @@ Adds tags to the world's profile
 Remove tags from the world's profile. The path is `deleteTags`, not `removeTags` as the user equivalent uses.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Request body* (`application/json`) (required) — [`ChangeWorldTagsRequest`](schemas/a-c.md#schema-changeworldtagsrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `tags` | [`Tag`](schemas/s-u.md#schema-tag)[] | ✓ | The tags being added or removed. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`World`](schemas/v-z.md#schema-world) |
@@ -369,7 +398,7 @@ Remove tags from the world's profile. The path is `deleteTags`, not `removeTags`
 | `403` | Error response due to missing Administrator credentials. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/{worldId}/metadata` { #op-get-worlds-worldid-metadata }
+### <span class="http-method http-get">GET</span> `/worlds/{worldId}/metadata` { #op-get-worlds-worldid-metadata }
 
 **Get World Metadata**  
 `operationId: getWorldMetadata` · auth: None (public)
@@ -377,18 +406,20 @@ Remove tags from the world's profile. The path is `deleteTags`, not `removeTags`
 Return a worlds custom metadata. This is currently believed to be unused. Metadata can be set with `updateWorld` and can be any arbitrary object.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`WorldMetadata`](schemas/v-z.md#schema-worldmetadata) |
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /worlds/{worldId}/platform/{publishedPlatform}` { #op-delete-worlds-worldid-platform-publishedplatform }
+### <span class="http-method http-delete">DELETE</span> `/worlds/{worldId}/platform/{publishedPlatform}` { #op-delete-worlds-worldid-platform-publishedplatform }
 
 **Delete World Platform**  
 `operationId: deleteWorldPlatform` · auth: auth cookie
@@ -396,12 +427,14 @@ Return a worlds custom metadata. This is currently believed to be unused. Metada
 Deletes a world platform.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 | `publishedPlatform` | [`Platform`](schemas/p-r.md#schema-platform) | ✓ | A platform the world supports. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | — |
@@ -409,7 +442,7 @@ Deletes a world platform.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /worlds/{worldId}/publish` { #op-delete-worlds-worldid-publish }
+### <span class="http-method http-delete">DELETE</span> `/worlds/{worldId}/publish` { #op-delete-worlds-worldid-publish }
 
 **Unpublish World**  
 `operationId: unpublishWorld` · auth: auth cookie
@@ -417,11 +450,13 @@ Deletes a world platform.
 Unpublish a world.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | — |
@@ -429,7 +464,7 @@ Unpublish a world.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/{worldId}/publish` { #op-get-worlds-worldid-publish }
+### <span class="http-method http-get">GET</span> `/worlds/{worldId}/publish` { #op-get-worlds-worldid-publish }
 
 **Get World Publish Status**  
 `operationId: getWorldPublishStatus` · auth: auth cookie
@@ -437,11 +472,13 @@ Unpublish a world.
 Returns a worlds publish status.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`WorldPublishStatus`](schemas/v-z.md#schema-worldpublishstatus) |
@@ -449,7 +486,7 @@ Returns a worlds publish status.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /worlds/{worldId}/publish` { #op-put-worlds-worldid-publish }
+### <span class="http-method http-put">PUT</span> `/worlds/{worldId}/publish` { #op-put-worlds-worldid-publish }
 
 **Publish World**  
 `operationId: publishWorld` · auth: auth cookie
@@ -457,11 +494,13 @@ Returns a worlds publish status.
 Publish a world. You can only publish one world per week.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | TODO | — |
@@ -469,7 +508,7 @@ Publish a world. You can only publish one world per week.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /worlds/{worldId}/rating` { #op-delete-worlds-worldid-rating }
+### <span class="http-method http-delete">DELETE</span> `/worlds/{worldId}/rating` { #op-delete-worlds-worldid-rating }
 
 **Delete World Rating**  
 `operationId: deleteWorldRating` · auth: auth cookie
@@ -477,11 +516,13 @@ Publish a world. You can only publish one world per week.
 Removes the rating the current user has given a world.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`WorldRating`](schemas/v-z.md#schema-worldrating) |
@@ -489,7 +530,7 @@ Removes the rating the current user has given a world.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/{worldId}/rating` { #op-get-worlds-worldid-rating }
+### <span class="http-method http-get">GET</span> `/worlds/{worldId}/rating` { #op-get-worlds-worldid-rating }
 
 **Get World Rating**  
 `operationId: getWorldRating` · auth: auth cookie
@@ -497,11 +538,13 @@ Removes the rating the current user has given a world.
 Returns the rating the current user has given a world. `value` is `null` for a world they have not rated, and for a world ID no world carries.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`WorldRating`](schemas/v-z.md#schema-worldrating) |
@@ -509,7 +552,7 @@ Returns the rating the current user has given a world. `value` is `null` for a w
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /worlds/{worldId}/rating` { #op-put-worlds-worldid-rating }
+### <span class="http-method http-put">PUT</span> `/worlds/{worldId}/rating` { #op-put-worlds-worldid-rating }
 
 **Set World Rating**  
 `operationId: setWorldRating` · auth: auth cookie
@@ -517,16 +560,19 @@ Returns the rating the current user has given a world. `value` is `null` for a w
 Rates a world as the current user, replacing any rating they gave it before.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 
 *Request body* (`application/json`) (required) — [`SetWorldRatingRequest`](schemas/s-u.md#schema-setworldratingrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `value` | [`WorldRatingValue`](schemas/v-z.md#schema-worldratingvalue) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`WorldRating`](schemas/v-z.md#schema-worldrating) |
@@ -535,7 +581,7 @@ Rates a world as the current user, replacing any rating they gave it before.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /worlds/{worldId}/{instanceId}` { #op-get-worlds-worldid-instanceid }
+### <span class="http-method http-get">GET</span> `/worlds/{worldId}/{instanceId}` { #op-get-worlds-worldid-instanceid }
 
 **Get World Instance**  
 `operationId: getWorldInstance` · auth: auth cookie · ✅ **capture-confirmed**
@@ -543,12 +589,14 @@ Rates a world as the current user, replacing any rating they gave it before.
 Returns a worlds instance.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) | ✓ | Must be a valid world ID. |
 | `instanceId` | [`InstanceID`](schemas/g-i.md#schema-instanceid) | ✓ | Must be a valid instance ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Instance`](schemas/g-i.md#schema-instance) |

@@ -4,7 +4,7 @@ There are two kinds of moderation here: player moderations, and moderations crea
 
 All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source: community spec v1.24.0 unless marked ✅ capture-confirmed.
 
-### `DELETE /auth/user/playermoderations` { #op-delete-auth-user-playermoderations }
+### <span class="http-method http-delete">DELETE</span> `/auth/user/playermoderations` { #op-delete-auth-user-playermoderations }
 
 **Clear All Player Moderations**  
 `operationId: clearAllPlayerModerations` · auth: auth cookie
@@ -12,13 +12,14 @@ All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source:
 ⚠️ **This will delete every single player moderation you've ever made.**
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Success response after e.g. clearing all player moderations. | [`Success`](schemas/s-u.md#schema-success) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /auth/user/playermoderations` { #op-get-auth-user-playermoderations }
+### <span class="http-method http-get">GET</span> `/auth/user/playermoderations` { #op-get-auth-user-playermoderations }
 
 **Search Player Moderations**  
 `operationId: getPlayerModerations` · auth: auth cookie
@@ -26,12 +27,14 @@ All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source:
 Returns a list of all player moderations made by **you**. This endpoint does not have pagination, and will return *all* results. Use query parameters to limit your query if needed.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `type` | [`PlayerModerationType`](schemas/p-r.md#schema-playermoderationtype) |  | Must be one of PlayerModerationType. |
 | `targetUserId` | [`UserID`](schemas/s-u.md#schema-userid) |  | Must be valid UserID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PlayerModeration`](schemas/p-r.md#schema-playermoderation)[] |
@@ -39,7 +42,7 @@ Returns a list of all player moderations made by **you**. This endpoint does not
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /auth/user/playermoderations` { #op-post-auth-user-playermoderations }
+### <span class="http-method http-post">POST</span> `/auth/user/playermoderations` { #op-post-auth-user-playermoderations }
 
 **Moderate User**  
 `operationId: moderateUser` · auth: auth cookie
@@ -47,12 +50,14 @@ Returns a list of all player moderations made by **you**. This endpoint does not
 Moderate a user, e.g. unmute them or show their avatar. Please see the [Player Moderation docs](https://vrchatapi.github.io/docs/api/#tag--playermoderation) on what playerModerations are, and how they differ from staff moderations.
 
 *Request body* (`application/json`) (required) — [`ModerateUserRequest`](schemas/m-o.md#schema-moderateuserrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `moderated` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ |  |
 | `type` | [`PlayerModerationType`](schemas/p-r.md#schema-playermoderationtype) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PlayerModeration`](schemas/p-r.md#schema-playermoderation) |
@@ -60,7 +65,7 @@ Moderate a user, e.g. unmute them or show their avatar. Please see the [Player M
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /auth/user/unplayermoderate` { #op-put-auth-user-unplayermoderate }
+### <span class="http-method http-put">PUT</span> `/auth/user/unplayermoderate` { #op-put-auth-user-unplayermoderate }
 
 **Unmoderate User**  
 `operationId: unmoderateUser` · auth: auth cookie
@@ -68,12 +73,14 @@ Moderate a user, e.g. unmute them or show their avatar. Please see the [Player M
 Removes a player moderation previously added through `moderateUser`. E.g if you previously have shown their avatar, but now want to reset it to default.
 
 *Request body* (`application/json`) (required) — [`ModerateUserRequest`](schemas/m-o.md#schema-moderateuserrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `moderated` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ |  |
 | `type` | [`PlayerModerationType`](schemas/p-r.md#schema-playermoderationtype) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Success response after unmoderating a player moderation. | [`Success`](schemas/s-u.md#schema-success) |
@@ -81,7 +88,7 @@ Removes a player moderation previously added through `moderateUser`. E.g if you 
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /user/{userId}/moderations` { #op-post-user-userid-moderations }
+### <span class="http-method http-post">POST</span> `/user/{userId}/moderations` { #op-post-user-userid-moderations }
 
 **Create User Moderation**  
 `operationId: createUserModeration` · auth: auth cookie
@@ -89,11 +96,13 @@ Removes a player moderation previously added through `moderateUser`. E.g if you 
 With `type` `kick`, bans the user in the path from the instance given by `worldId` and `instanceId`. The user is not removed from the instance, but cannot join it again, even by invite.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Request body* (`application/json`) (required) — [`CreateUserModerationRequest`](schemas/a-c.md#schema-createusermoderationrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `expires` | string (date-time) |  |  |
@@ -104,6 +113,7 @@ With `type` `kick`, bans the user in the path from the instance given by `worldI
 | `worldId` | [`WorldID`](schemas/v-z.md#schema-worldid) |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Returns the ID of the created moderation. | [`CreateUserModerationResponse`](schemas/a-c.md#schema-createusermoderationresponse) |

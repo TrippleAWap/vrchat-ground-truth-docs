@@ -4,7 +4,7 @@ Group Docs Here
 
 All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source: community spec v1.24.0 unless marked ✅ capture-confirmed.
 
-### `GET /groups` { #op-get-groups }
+### <span class="http-method http-get">GET</span> `/groups` { #op-get-groups }
 
 **Search Group**  
 `operationId: searchGroups` · auth: auth cookie
@@ -12,6 +12,7 @@ All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source:
 Searches Groups by name or shortCode
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `query` | string |  | Query to search for, can be either Group Name or Group shortCode |
@@ -19,13 +20,14 @@ Searches Groups by name or shortCode
 | `n` | integer |  | The number of objects to return. — default `60` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`LimitedGroup`](schemas/j-l.md#schema-limitedgroup)[] |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups` { #op-post-groups }
+### <span class="http-method http-post">POST</span> `/groups` { #op-post-groups }
 
 **Create Group**  
 `operationId: createGroup` · auth: auth cookie
@@ -33,6 +35,7 @@ Searches Groups by name or shortCode
 Creates a Group and returns a Group object. **Requires VRC+ Subscription.**
 
 *Request body* (`application/json`) (required) — [`CreateGroupRequest`](schemas/a-c.md#schema-creategrouprequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `bannerId` | string |  | default `` |
@@ -45,6 +48,7 @@ Creates a Group and returns a Group object. **Requires VRC+ Subscription.**
 | `shortCode` | string | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Group`](schemas/g-i.md#schema-group) |
@@ -52,7 +56,7 @@ Creates a Group and returns a Group object. **Requires VRC+ Subscription.**
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/roleTemplates` { #op-get-groups-roletemplates }
+### <span class="http-method http-get">GET</span> `/groups/roleTemplates` { #op-get-groups-roletemplates }
 
 **Get Group Role Templates**  
 `operationId: getGroupRoleTemplates` · auth: auth cookie
@@ -60,13 +64,14 @@ Creates a Group and returns a Group object. **Requires VRC+ Subscription.**
 Obtain predefined templates for group roles
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupRoleTemplatesResponse`](schemas/g-i.md#schema-grouproletemplatesresponse) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/strictsearch` { #op-get-groups-strictsearch }
+### <span class="http-method http-get">GET</span> `/groups/strictsearch` { #op-get-groups-strictsearch }
 
 **Search Groups Strictly**  
 `operationId: searchGroupsStrict` · auth: auth cookie
@@ -74,6 +79,7 @@ Obtain predefined templates for group roles
 Returns the groups whose short code matches the query. A query of the form `shortCode.discriminator` matches the one group carrying both.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `query` | string | ✓ | A group short code, optionally followed by a full stop and a discriminator. |
@@ -81,6 +87,7 @@ Returns the groups whose short code matches the query. A query of the form `shor
 | `offset` | integer |  | A zero-based offset from the default object sorting from where search results start. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`LimitedGroup`](schemas/j-l.md#schema-limitedgroup)[] |
@@ -88,7 +95,7 @@ Returns the groups whose short code matches the query. A query of the form `shor
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}` { #op-delete-groups-groupid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}` { #op-delete-groups-groupid }
 
 **Delete Group**  
 `operationId: deleteGroup` · auth: auth cookie
@@ -96,16 +103,19 @@ Returns the groups whose short code matches the query. A query of the form `shor
 Deletes a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `hardDelete` | boolean |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -113,7 +123,7 @@ Deletes a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}` { #op-get-groups-groupid }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}` { #op-get-groups-groupid }
 
 **Get Group by ID**  
 `operationId: getGroup` · auth: auth cookie
@@ -121,17 +131,20 @@ Deletes a Group.
 Returns a single Group by ID.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `includeRoles` | boolean |  | Include roles for the Group object. Defaults to false. |
 | `purpose` | string |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Group`](schemas/g-i.md#schema-group) |
@@ -139,7 +152,7 @@ Returns a single Group by ID.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /groups/{groupId}` { #op-put-groups-groupid }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}` { #op-put-groups-groupid }
 
 **Update Group**  
 `operationId: updateGroup` · auth: auth cookie
@@ -147,11 +160,13 @@ Returns a single Group by ID.
 Updates a Group and returns it.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) — [`UpdateGroupRequest`](schemas/s-u.md#schema-updategrouprequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `bannerId` | string |  | default `` |
@@ -167,6 +182,7 @@ Updates a Group and returns it.
 | `tags` | [`Tag`](schemas/s-u.md#schema-tag)[] |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Group`](schemas/g-i.md#schema-group) |
@@ -176,7 +192,7 @@ Updates a Group and returns it.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/announcement` { #op-delete-groups-groupid-announcement }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/announcement` { #op-delete-groups-groupid-announcement }
 
 **Delete Group Announcement**  
 `operationId: deleteGroupAnnouncement` · auth: auth cookie
@@ -184,11 +200,13 @@ Updates a Group and returns it.
 Deletes the announcement for a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -197,7 +215,7 @@ Deletes the announcement for a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/announcement` { #op-get-groups-groupid-announcement }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/announcement` { #op-get-groups-groupid-announcement }
 
 **Get Group Announcement**  
 `operationId: getGroupAnnouncements` · auth: auth cookie
@@ -205,11 +223,13 @@ Deletes the announcement for a Group.
 Returns the announcement for a Group. If no announcement has been made, then it returns **empty object**. If an announcement exists, then it will always return all fields except `imageId` and `imageUrl` which may be null.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupAnnouncement`](schemas/g-i.md#schema-groupannouncement) |
@@ -218,7 +238,7 @@ Returns the announcement for a Group. If no announcement has been made, then it 
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/announcement` { #op-post-groups-groupid-announcement }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/announcement` { #op-post-groups-groupid-announcement }
 
 **Create Group Announcement**  
 `operationId: createGroupAnnouncement` · auth: auth cookie
@@ -226,11 +246,13 @@ Returns the announcement for a Group. If no announcement has been made, then it 
 Creates an Announcement for a Group. Warning: This will also remove all announcements. To make proper announcements, use the posts endpoint instead
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`CreateGroupAnnouncementRequest`](schemas/a-c.md#schema-creategroupannouncementrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `imageId` | [`FileID`](schemas/d-f.md#schema-fileid) |  |  |
@@ -239,6 +261,7 @@ Creates an Announcement for a Group. Warning: This will also remove all announce
 | `title` | string | ✓ | Announcement title |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupAnnouncement`](schemas/g-i.md#schema-groupannouncement) |
@@ -247,7 +270,7 @@ Creates an Announcement for a Group. Warning: This will also remove all announce
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/auditLogTypes` { #op-get-groups-groupid-auditlogtypes }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/auditLogTypes` { #op-get-groups-groupid-auditlogtypes }
 
 **Get Group Audit Log Entry Types**  
 `operationId: getGroupAuditLogEntryTypes` · auth: auth cookie
@@ -255,11 +278,13 @@ Creates an Announcement for a Group. Warning: This will also remove all announce
 Returns a list of audit log entry types for which the group has entries.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupAuditLogType`](schemas/g-i.md#schema-groupauditlogtype)[] |
@@ -268,7 +293,7 @@ Returns a list of audit log entry types for which the group has entries.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/auditLogs` { #op-get-groups-groupid-auditlogs }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/auditLogs` { #op-get-groups-groupid-auditlogs }
 
 **Get Group Audit Logs**  
 `operationId: getGroupAuditLogs` · auth: auth cookie
@@ -276,11 +301,13 @@ Returns a list of audit log entry types for which the group has entries.
 Returns a list of audit logs for a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
@@ -292,6 +319,7 @@ Returns a list of audit logs for a Group.
 | `targetIds` | string[] |  | Filter by the IDs the actions were taken on. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PaginatedGroupAuditLogList`](schemas/p-r.md#schema-paginatedgroupauditloglist) |
@@ -301,7 +329,7 @@ Returns a list of audit logs for a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/bans` { #op-get-groups-groupid-bans }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/bans` { #op-get-groups-groupid-bans }
 
 **Get Group Bans**  
 `operationId: getGroupBans` · auth: auth cookie
@@ -309,17 +337,20 @@ Returns a list of audit logs for a Group.
 Returns a list of banned users for a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
 | `offset` | integer |  | A zero-based offset from the default object sorting from where search results start. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember)[] |
@@ -328,7 +359,7 @@ Returns a list of banned users for a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/bans` { #op-post-groups-groupid-bans }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/bans` { #op-post-groups-groupid-bans }
 
 **Ban Group Member**  
 `operationId: banGroupMember` · auth: auth cookie
@@ -336,16 +367,19 @@ Returns a list of banned users for a Group.
 Bans a user from a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`BanGroupMemberRequest`](schemas/a-c.md#schema-bangroupmemberrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember) |
@@ -355,7 +389,7 @@ Bans a user from a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/bans/{userId}` { #op-delete-groups-groupid-bans-userid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/bans/{userId}` { #op-delete-groups-groupid-bans-userid }
 
 **Unban Group Member**  
 `operationId: unbanGroupMember` · auth: auth cookie
@@ -363,12 +397,14 @@ Bans a user from a Group.
 Unbans a user from a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember) |
@@ -377,7 +413,7 @@ Unbans a user from a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/block` { #op-post-groups-groupid-block }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/block` { #op-post-groups-groupid-block }
 
 **Block Group**  
 `operationId: blockGroup` · auth: auth cookie
@@ -385,11 +421,13 @@ Unbans a user from a Group.
 Blocks a Group for the current user. To unblock a group, call kickGroupMember (DELETE /groups/{groupId}/members/{userId}).
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -399,7 +437,7 @@ Blocks a Group for the current user. To unblock a group, call kickGroupMember (D
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/galleries` { #op-post-groups-groupid-galleries }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/galleries` { #op-post-groups-groupid-galleries }
 
 **Create Group Gallery**  
 `operationId: createGroupGallery` · auth: auth cookie
@@ -407,11 +445,13 @@ Blocks a Group for the current user. To unblock a group, call kickGroupMember (D
 Creates a gallery for a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`CreateGroupGalleryRequest`](schemas/a-c.md#schema-creategroupgalleryrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `description` | string |  | Description of the gallery. |
@@ -423,6 +463,7 @@ Creates a gallery for a Group.
 | `roleIdsToView` | [`GroupRoleID`](schemas/g-i.md#schema-grouproleid)[] |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupGallery`](schemas/g-i.md#schema-groupgallery) |
@@ -432,7 +473,7 @@ Creates a gallery for a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/galleries/{groupGalleryId}` { #op-delete-groups-groupid-galleries-groupgalleryid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/galleries/{groupGalleryId}` { #op-delete-groups-groupid-galleries-groupgalleryid }
 
 **Delete Group Gallery**  
 `operationId: deleteGroupGallery` · auth: auth cookie
@@ -440,12 +481,14 @@ Creates a gallery for a Group.
 Deletes a gallery for a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `groupGalleryId` | [`GroupGalleryID`](schemas/g-i.md#schema-groupgalleryid) | ✓ | Must be a valid group gallery ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -454,7 +497,7 @@ Deletes a gallery for a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/galleries/{groupGalleryId}` { #op-get-groups-groupid-galleries-groupgalleryid }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/galleries/{groupGalleryId}` { #op-get-groups-groupid-galleries-groupgalleryid }
 
 **Get Group Gallery Images**  
 `operationId: getGroupGalleryImages` · auth: auth cookie
@@ -462,12 +505,14 @@ Deletes a gallery for a Group.
 Returns a list of images for a Group gallery.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `groupGalleryId` | [`GroupGalleryID`](schemas/g-i.md#schema-groupgalleryid) | ✓ | Must be a valid group gallery ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
@@ -476,6 +521,7 @@ Returns a list of images for a Group gallery.
 | `approved` | boolean |  | If specified, only returns images that have been approved or not approved. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Returns a list of GroupGalleryImage objects, wrapped in a paginated object when `v` is `2`. | [`GroupGalleryImage`](schemas/g-i.md#schema-groupgalleryimage)[] \| [`GroupGalleryImageList`](schemas/g-i.md#schema-groupgalleryimagelist) |
@@ -483,7 +529,7 @@ Returns a list of images for a Group gallery.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /groups/{groupId}/galleries/{groupGalleryId}` { #op-put-groups-groupid-galleries-groupgalleryid }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/galleries/{groupGalleryId}` { #op-put-groups-groupid-galleries-groupgalleryid }
 
 **Update Group Gallery**  
 `operationId: updateGroupGallery` · auth: auth cookie
@@ -491,12 +537,14 @@ Returns a list of images for a Group gallery.
 Updates a gallery for a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `groupGalleryId` | [`GroupGalleryID`](schemas/g-i.md#schema-groupgalleryid) | ✓ | Must be a valid group gallery ID. |
 
 *Request body* (`application/json`) — [`UpdateGroupGalleryRequest`](schemas/s-u.md#schema-updategroupgalleryrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `description` | string |  | Description of the gallery. |
@@ -508,6 +556,7 @@ Updates a gallery for a Group.
 | `roleIdsToView` | [`GroupRoleID`](schemas/g-i.md#schema-grouproleid)[] |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupGallery`](schemas/g-i.md#schema-groupgallery) |
@@ -516,7 +565,7 @@ Updates a gallery for a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/galleries/{groupGalleryId}/images` { #op-post-groups-groupid-galleries-groupgalleryid-images }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/galleries/{groupGalleryId}/images` { #op-post-groups-groupid-galleries-groupgalleryid-images }
 
 **Add Group Gallery Image**  
 `operationId: addGroupGalleryImage` · auth: auth cookie
@@ -524,17 +573,20 @@ Updates a gallery for a Group.
 Adds an image to a Group gallery.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `groupGalleryId` | [`GroupGalleryID`](schemas/g-i.md#schema-groupgalleryid) | ✓ | Must be a valid group gallery ID. |
 
 *Request body* (`application/json`) (required) — [`AddGroupGalleryImageRequest`](schemas/a-c.md#schema-addgroupgalleryimagerequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `fileId` | [`FileID`](schemas/d-f.md#schema-fileid) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupGalleryImage`](schemas/g-i.md#schema-groupgalleryimage) |
@@ -544,7 +596,7 @@ Adds an image to a Group gallery.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/galleries/{groupGalleryId}/images/{groupGalleryImageId}` { #op-delete-groups-groupid-galleries-groupgalleryid-images-groupgalleryimageid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/galleries/{groupGalleryId}/images/{groupGalleryImageId}` { #op-delete-groups-groupid-galleries-groupgalleryid-images-groupgalleryimageid }
 
 **Delete Group Gallery Image**  
 `operationId: deleteGroupGalleryImage` · auth: auth cookie
@@ -552,6 +604,7 @@ Adds an image to a Group gallery.
 Deletes an image from a Group gallery.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
@@ -559,6 +612,7 @@ Deletes an image from a Group gallery.
 | `groupGalleryImageId` | [`GroupGalleryImageID`](schemas/g-i.md#schema-groupgalleryimageid) | ✓ | Must be a valid group gallery image ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -567,7 +621,7 @@ Deletes an image from a Group gallery.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/instances` { #op-get-groups-groupid-instances }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/instances` { #op-get-groups-groupid-instances }
 
 **Get Group Instances**  
 `operationId: getGroupInstances` · auth: auth cookie
@@ -575,11 +629,13 @@ Deletes an image from a Group gallery.
 Returns a list of group instances
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupInstance`](schemas/g-i.md#schema-groupinstance)[] |
@@ -588,7 +644,7 @@ Returns a list of group instances
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/invites` { #op-get-groups-groupid-invites }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/invites` { #op-get-groups-groupid-invites }
 
 **Get Group Invites Sent**  
 `operationId: getGroupInvites` · auth: auth cookie
@@ -596,17 +652,20 @@ Returns a list of group instances
 Returns a list of members that have been invited to the Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
 | `offset` | integer |  | A zero-based offset from the default object sorting from where search results start. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember)[] |
@@ -615,7 +674,7 @@ Returns a list of members that have been invited to the Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/invites` { #op-post-groups-groupid-invites }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/invites` { #op-post-groups-groupid-invites }
 
 **Invite User to Group**  
 `operationId: createGroupInvite` · auth: auth cookie
@@ -623,17 +682,20 @@ Returns a list of members that have been invited to the Group.
 Sends an invite to a user to join the group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`CreateGroupInviteRequest`](schemas/a-c.md#schema-creategroupinviterequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `confirmOverrideBlock` | boolean |  | default `True` |
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -643,7 +705,7 @@ Sends an invite to a user to join the group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /groups/{groupId}/invites` { #op-put-groups-groupid-invites }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/invites` { #op-put-groups-groupid-invites }
 
 **Decline Invite from Group**  
 `operationId: declineGroupInvite` · auth: auth cookie
@@ -651,16 +713,19 @@ Sends an invite to a user to join the group.
 Declines an invite to the user from a group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) — [`DeclineGroupInviteRequest`](schemas/d-f.md#schema-declinegroupinviterequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `block` | boolean |  | default `False` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -669,7 +734,7 @@ Declines an invite to the user from a group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/invites/{userId}` { #op-delete-groups-groupid-invites-userid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/invites/{userId}` { #op-delete-groups-groupid-invites-userid }
 
 **Delete User Invite**  
 `operationId: deleteGroupInvite` · auth: auth cookie
@@ -677,12 +742,14 @@ Declines an invite to the user from a group.
 Deletes an Group invite sent to a User
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -690,7 +757,7 @@ Deletes an Group invite sent to a User
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/join` { #op-post-groups-groupid-join }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/join` { #op-post-groups-groupid-join }
 
 **Join Group**  
 `operationId: joinGroup` · auth: auth cookie
@@ -698,21 +765,25 @@ Deletes an Group invite sent to a User
 Join a Group by ID and returns the member object.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `confirmOverrideBlock` | boolean |  | Manually override the failure that would occur if the user has blocked the group. |
 
 *Request body* (`application/json`) — [`JoinGroupRequest`](schemas/j-l.md#schema-joingrouprequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `inviteId` | string |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember) |
@@ -721,7 +792,7 @@ Join a Group by ID and returns the member object.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/leave` { #op-post-groups-groupid-leave }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/leave` { #op-post-groups-groupid-leave }
 
 **Leave Group**  
 `operationId: leaveGroup` · auth: auth cookie
@@ -729,11 +800,13 @@ Join a Group by ID and returns the member object.
 Leave a group by ID.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | — |
@@ -741,7 +814,7 @@ Leave a group by ID.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/members` { #op-get-groups-groupid-members }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/members` { #op-get-groups-groupid-members }
 
 **List Group Members**  
 `operationId: getGroupMembers` · auth: auth cookie
@@ -749,11 +822,13 @@ Leave a group by ID.
 Returns a List of all **other** Group Members. This endpoint will never return the user calling the endpoint. Information about the user calling the endpoint must be found in the `myMember` field of the Group object.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
@@ -762,6 +837,7 @@ Returns a List of all **other** Group Members. This endpoint will never return t
 | `roleId` | [`GroupRoleID`](schemas/g-i.md#schema-grouproleid) |  | Only returns members with a specific groupRoleId |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember)[] |
@@ -770,7 +846,7 @@ Returns a List of all **other** Group Members. This endpoint will never return t
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/members/search` { #op-get-groups-groupid-members-search }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/members/search` { #op-get-groups-groupid-members-search }
 
 **Search Group Members**  
 `operationId: searchGroupMembers` · auth: auth cookie
@@ -778,11 +854,13 @@ Returns a List of all **other** Group Members. This endpoint will never return t
 Search for members in the group by displayName.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
@@ -790,6 +868,7 @@ Search for members in the group by displayName.
 | `query` | string | ✓ | Filter for member displayName. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | object |
@@ -798,7 +877,7 @@ Search for members in the group by displayName.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/members/{userId}` { #op-delete-groups-groupid-members-userid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/members/{userId}` { #op-delete-groups-groupid-members-userid }
 
 **Kick Group Member**  
 `operationId: kickGroupMember` · auth: auth cookie
@@ -806,12 +885,14 @@ Search for members in the group by displayName.
 Kicks a Group Member from the Group. The current user must have the "Remove Group Members" permission. Also used for unblocking groups.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -820,7 +901,7 @@ Kicks a Group Member from the Group. The current user must have the "Remove Grou
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/members/{userId}` { #op-get-groups-groupid-members-userid }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/members/{userId}` { #op-get-groups-groupid-members-userid }
 
 **Get Group Member**  
 `operationId: getGroupMember` · auth: auth cookie
@@ -828,12 +909,14 @@ Kicks a Group Member from the Group. The current user must have the "Remove Grou
 Returns a GroupMember.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Returns a single GroupMember object, or `null` when the user is not a member of the group. | [`GroupMember`](schemas/g-i.md#schema-groupmember) \| null |
@@ -842,7 +925,7 @@ Returns a GroupMember.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /groups/{groupId}/members/{userId}` { #op-put-groups-groupid-members-userid }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/members/{userId}` { #op-put-groups-groupid-members-userid }
 
 **Update Group Member**  
 `operationId: updateGroupMember` · auth: auth cookie
@@ -850,12 +933,14 @@ Returns a GroupMember.
 Updates a Group Member
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Request body* (`application/json`) — [`UpdateGroupMemberRequest`](schemas/s-u.md#schema-updategroupmemberrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `isSubscribedToAnnouncements` | boolean |  |  |
@@ -864,6 +949,7 @@ Updates a Group Member
 | `visibility` | [`GroupUserVisibility`](schemas/g-i.md#schema-groupuservisibility) |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember) |
@@ -873,7 +959,7 @@ Updates a Group Member
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/members/{userId}/roles/{groupRoleId}` { #op-delete-groups-groupid-members-userid-roles-grouproleid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/members/{userId}/roles/{groupRoleId}` { #op-delete-groups-groupid-members-userid-roles-grouproleid }
 
 **Remove Role from GroupMember**  
 `operationId: removeGroupMemberRole` · auth: auth cookie
@@ -881,6 +967,7 @@ Updates a Group Member
 Removes a Role from a Group Member
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
@@ -888,6 +975,7 @@ Removes a Role from a Group Member
 | `groupRoleId` | [`GroupRoleID`](schemas/g-i.md#schema-grouproleid) | ✓ | Must be a valid group role ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupRoleIDList`](schemas/g-i.md#schema-grouproleidlist) |
@@ -896,7 +984,7 @@ Removes a Role from a Group Member
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /groups/{groupId}/members/{userId}/roles/{groupRoleId}` { #op-put-groups-groupid-members-userid-roles-grouproleid }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/members/{userId}/roles/{groupRoleId}` { #op-put-groups-groupid-members-userid-roles-grouproleid }
 
 **Add Role to GroupMember**  
 `operationId: addGroupMemberRole` · auth: auth cookie
@@ -904,6 +992,7 @@ Removes a Role from a Group Member
 Adds a Role to a Group Member
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
@@ -911,6 +1000,7 @@ Adds a Role to a Group Member
 | `groupRoleId` | [`GroupRoleID`](schemas/g-i.md#schema-grouproleid) | ✓ | Must be a valid group role ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupRoleIDList`](schemas/g-i.md#schema-grouproleidlist) |
@@ -919,7 +1009,7 @@ Adds a Role to a Group Member
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/nameplate/image` { #op-delete-groups-groupid-nameplate-image }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/nameplate/image` { #op-delete-groups-groupid-nameplate-image }
 
 **Delete Group Nameplate Image**  
 `operationId: deleteGroupNameplateImage` · auth: auth cookie
@@ -927,11 +1017,13 @@ Adds a Role to a Group Member
 Removes the group's nameplate image and resets its anchor to `centered`. A group without one answers the same.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupNameplate`](schemas/g-i.md#schema-groupnameplate) |
@@ -939,7 +1031,7 @@ Removes the group's nameplate image and resets its anchor to `centered`. A group
 | `403` | Error response when trying to perform operations on a group you are not member of. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/nameplate/image` { #op-get-groups-groupid-nameplate-image }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/nameplate/image` { #op-get-groups-groupid-nameplate-image }
 
 **Get Group Nameplate Image**  
 `operationId: getGroupNameplateImage` · auth: auth cookie
@@ -947,11 +1039,13 @@ Removes the group's nameplate image and resets its anchor to `centered`. A group
 Returns the group's nameplate image and its anchor.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupNameplate`](schemas/g-i.md#schema-groupnameplate) |
@@ -959,7 +1053,7 @@ Returns the group's nameplate image and its anchor.
 | `403` | Error response when trying to perform operations on a group you are not member of. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/nameplate/image` { #op-post-groups-groupid-nameplate-image }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/nameplate/image` { #op-post-groups-groupid-nameplate-image }
 
 **Upload Group Nameplate Image**  
 `operationId: uploadGroupNameplateImage` · auth: auth cookie
@@ -967,17 +1061,20 @@ Returns the group's nameplate image and its anchor.
 Sets the group's nameplate image and its anchor.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`multipart/form-data`) (required) — [`UploadGroupNameplateImageRequest`](schemas/s-u.md#schema-uploadgroupnameplateimagerequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `file` | string (binary) | ✓ | The binary blob of the png file. |
 | `nameplateAnchor` | [`GroupNameplateAnchor`](schemas/g-i.md#schema-groupnameplateanchor) |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupNameplate`](schemas/g-i.md#schema-groupnameplate) |
@@ -986,7 +1083,7 @@ Sets the group's nameplate image and its anchor.
 | `403` | Error response when trying to perform operations on a group you are not member of. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/permissions` { #op-get-groups-groupid-permissions }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/permissions` { #op-get-groups-groupid-permissions }
 
 **List Group Permissions**  
 `operationId: getGroupPermissions` · auth: auth cookie
@@ -994,11 +1091,13 @@ Sets the group's nameplate image and its anchor.
 Returns a List of all possible/available permissions for a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupPermission`](schemas/g-i.md#schema-grouppermission)[] |
@@ -1008,7 +1107,7 @@ Returns a List of all possible/available permissions for a Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/posts` { #op-get-groups-groupid-posts }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/posts` { #op-get-groups-groupid-posts }
 
 **Get posts from a Group**  
 `operationId: getGroupPosts` · auth: auth cookie
@@ -1016,11 +1115,13 @@ Returns a List of all possible/available permissions for a Group.
 Get posts from a Group
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
@@ -1028,13 +1129,14 @@ Get posts from a Group
 | `publicOnly` | boolean |  | See public posts only. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | object |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/posts` { #op-post-groups-groupid-posts }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/posts` { #op-post-groups-groupid-posts }
 
 **Create a post in a Group**  
 `operationId: addGroupPost` · auth: auth cookie
@@ -1042,11 +1144,13 @@ Get posts from a Group
 Create a post in a Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`CreateGroupPostRequest`](schemas/a-c.md#schema-creategrouppostrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `imageId` | [`FileID`](schemas/d-f.md#schema-fileid) |  |  |
@@ -1057,6 +1161,7 @@ Create a post in a Group.
 | `visibility` | [`GroupPostVisibility`](schemas/g-i.md#schema-grouppostvisibility) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupPost`](schemas/g-i.md#schema-grouppost) |
@@ -1064,7 +1169,7 @@ Create a post in a Group.
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/posts/{notificationId}` { #op-delete-groups-groupid-posts-notificationid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/posts/{notificationId}` { #op-delete-groups-groupid-posts-notificationid }
 
 **Delete a Group post**  
 `operationId: deleteGroupPost` · auth: auth cookie
@@ -1072,12 +1177,14 @@ Create a post in a Group.
 Delete a Group post
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `notificationId` | [`NotificationID`](schemas/m-o.md#schema-notificationid) | ✓ | Must be a valid notification ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -1086,7 +1193,7 @@ Delete a Group post
 | `404` |  | [`Success`](schemas/s-u.md#schema-success) |
 
 ---
-### `PUT /groups/{groupId}/posts/{notificationId}` { #op-put-groups-groupid-posts-notificationid }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/posts/{notificationId}` { #op-put-groups-groupid-posts-notificationid }
 
 **Edits a Group post**  
 `operationId: updateGroupPost` · auth: auth cookie
@@ -1094,12 +1201,14 @@ Delete a Group post
 Edits a Group post
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `notificationId` | [`NotificationID`](schemas/m-o.md#schema-notificationid) | ✓ | Must be a valid notification ID. |
 
 *Request body* (`application/json`) (required) — [`CreateGroupPostRequest`](schemas/a-c.md#schema-creategrouppostrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `imageId` | [`FileID`](schemas/d-f.md#schema-fileid) |  |  |
@@ -1110,6 +1219,7 @@ Edits a Group post
 | `visibility` | [`GroupPostVisibility`](schemas/g-i.md#schema-grouppostvisibility) | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupPost`](schemas/g-i.md#schema-grouppost) |
@@ -1119,7 +1229,7 @@ Edits a Group post
 | `404` |  | [`Success`](schemas/s-u.md#schema-success) |
 
 ---
-### `PUT /groups/{groupId}/representation` { #op-put-groups-groupid-representation }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/representation` { #op-put-groups-groupid-representation }
 
 **Update Group Representation**  
 `operationId: updateGroupRepresentation` · auth: auth cookie
@@ -1127,16 +1237,19 @@ Edits a Group post
 Updates whether the user is representing the group. When `isRepresenting` is set to `true`, this flag will be set to `false` for all other groups
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`UpdateGroupRepresentationRequest`](schemas/s-u.md#schema-updategrouprepresentationrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `isRepresenting` | boolean | ✓ | Whether the user is representing the group. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -1144,7 +1257,7 @@ Updates whether the user is representing the group. When `isRepresenting` is set
 | `403` | Error response when trying to perform operations on a group you are not member of. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/requests` { #op-delete-groups-groupid-requests }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/requests` { #op-delete-groups-groupid-requests }
 
 **Cancel Group Join Request**  
 `operationId: cancelGroupRequest` · auth: auth cookie
@@ -1152,11 +1265,13 @@ Updates whether the user is representing the group. When `isRepresenting` is set
 Cancels a request sent to join the group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | — |
@@ -1165,7 +1280,7 @@ Cancels a request sent to join the group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/requests` { #op-get-groups-groupid-requests }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/requests` { #op-get-groups-groupid-requests }
 
 **Get Group Join Requests**  
 `operationId: getGroupRequests` · auth: auth cookie
@@ -1173,11 +1288,13 @@ Cancels a request sent to join the group.
 Returns a list of members that have requested to join the Group.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
@@ -1185,6 +1302,7 @@ Returns a list of members that have requested to join the Group.
 | `blocked` | boolean |  | See blocked join requests |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupMember`](schemas/g-i.md#schema-groupmember)[] |
@@ -1193,7 +1311,7 @@ Returns a list of members that have requested to join the Group.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /groups/{groupId}/requests/{userId}` { #op-put-groups-groupid-requests-userid }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/requests/{userId}` { #op-put-groups-groupid-requests-userid }
 
 **Respond Group Join request**  
 `operationId: respondGroupJoinRequest` · auth: auth cookie
@@ -1201,18 +1319,21 @@ Returns a list of members that have requested to join the Group.
 Responds to a Group Join Request with Accept/Deny
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Request body* (`application/json`) (required) — [`RespondGroupJoinRequest`](schemas/p-r.md#schema-respondgroupjoinrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `action` | [`GroupJoinRequestAction`](schemas/g-i.md#schema-groupjoinrequestaction) | ✓ |  |
 | `block` | boolean |  | Whether to block the user from requesting again |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | — |
@@ -1222,7 +1343,7 @@ Responds to a Group Join Request with Accept/Deny
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/roles` { #op-get-groups-groupid-roles }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/roles` { #op-get-groups-groupid-roles }
 
 **Get Group Roles**  
 `operationId: getGroupRoles` · auth: auth cookie
@@ -1230,11 +1351,13 @@ Responds to a Group Join Request with Accept/Deny
 Returns a Group Role by ID.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupRole`](schemas/g-i.md#schema-grouprole)[] |
@@ -1243,7 +1366,7 @@ Returns a Group Role by ID.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/roles` { #op-post-groups-groupid-roles }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/roles` { #op-post-groups-groupid-roles }
 
 **Create GroupRole**  
 `operationId: createGroupRole` · auth: auth cookie
@@ -1251,11 +1374,13 @@ Returns a Group Role by ID.
 Create a Group role.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`CreateGroupRoleRequest`](schemas/a-c.md#schema-creategrouprolerequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `description` | string |  |  |
@@ -1267,6 +1392,7 @@ Create a Group role.
 | `requiresTwoFactor` | boolean |  | default `False` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupRole`](schemas/g-i.md#schema-grouprole) |
@@ -1276,7 +1402,7 @@ Create a Group role.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/roles/{groupRoleId}` { #op-delete-groups-groupid-roles-grouproleid }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/roles/{groupRoleId}` { #op-delete-groups-groupid-roles-grouproleid }
 
 **Delete Group Role**  
 `operationId: deleteGroupRole` · auth: auth cookie
@@ -1284,12 +1410,14 @@ Create a Group role.
 Deletes a Group Role by ID and returns the remaining roles.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `groupRoleId` | [`GroupRoleID`](schemas/g-i.md#schema-grouproleid) | ✓ | Must be a valid group role ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupRole`](schemas/g-i.md#schema-grouprole)[] |
@@ -1298,7 +1426,7 @@ Deletes a Group Role by ID and returns the remaining roles.
 | `404` | Error response when trying to perform operations on a group you are not member of. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /groups/{groupId}/roles/{groupRoleId}` { #op-put-groups-groupid-roles-grouproleid }
+### <span class="http-method http-put">PUT</span> `/groups/{groupId}/roles/{groupRoleId}` { #op-put-groups-groupid-roles-grouproleid }
 
 **Update Group Role**  
 `operationId: updateGroupRole` · auth: auth cookie
@@ -1306,12 +1434,14 @@ Deletes a Group Role by ID and returns the remaining roles.
 Updates a group role by ID.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `groupRoleId` | [`GroupRoleID`](schemas/g-i.md#schema-grouproleid) | ✓ | Must be a valid group role ID. |
 
 *Request body* (`application/json`) — [`UpdateGroupRoleRequest`](schemas/s-u.md#schema-updategrouprolerequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `description` | string |  |  |
@@ -1323,6 +1453,7 @@ Updates a group role by ID.
 | `requiresTwoFactor` | boolean |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupRole`](schemas/g-i.md#schema-grouprole)[] |
@@ -1330,7 +1461,7 @@ Updates a group role by ID.
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /groups/{groupId}/transfer` { #op-delete-groups-groupid-transfer }
+### <span class="http-method http-delete">DELETE</span> `/groups/{groupId}/transfer` { #op-delete-groups-groupid-transfer }
 
 **Cancel Group Transfer**  
 `operationId: cancelGroupTransfer` · auth: auth cookie
@@ -1338,11 +1469,13 @@ Updates a group role by ID.
 Cancel a Group Transfer.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -1352,7 +1485,7 @@ Cancel a Group Transfer.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /groups/{groupId}/transfer` { #op-get-groups-groupid-transfer }
+### <span class="http-method http-get">GET</span> `/groups/{groupId}/transfer` { #op-get-groups-groupid-transfer }
 
 **Get Group Transferability**  
 `operationId: getGroupTransferability` · auth: auth cookie
@@ -1360,16 +1493,19 @@ Cancel a Group Transfer.
 Returns the transferability of the group to a given user.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `transferTargetId` | [`UserID`](schemas/s-u.md#schema-userid) |  | The UserID of the prospective transferee. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`GroupTransferable`](schemas/g-i.md#schema-grouptransferable) |
@@ -1378,7 +1514,7 @@ Returns the transferability of the group to a given user.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /groups/{groupId}/transfer` { #op-post-groups-groupid-transfer }
+### <span class="http-method http-post">POST</span> `/groups/{groupId}/transfer` { #op-post-groups-groupid-transfer }
 
 **Initiate or Accept Group Transfer**  
 `operationId: initiateOrAcceptGroupTransfer` · auth: auth cookie
@@ -1386,16 +1522,19 @@ Returns the transferability of the group to a given user.
 To initiate, must be logged in as the current owner and specify the transferTargetId in the body. To accept, must be logged in as the user targeted by a pending transfer, no body is required.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) — [`TransferGroupRequest`](schemas/s-u.md#schema-transfergrouprequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `transferTargetId` | [`UserID`](schemas/s-u.md#schema-userid) |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |

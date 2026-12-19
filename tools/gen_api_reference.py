@@ -152,7 +152,7 @@ def op_anchor(method, path):
 def render_op(method, path, o, prefix):
     L=[]
     anchor = op_anchor(method, path)
-    L.append(f"### `{method.upper()} {path}` {{ #{anchor} }}")
+    L.append(f'### <span class="http-method http-{method}">{method.upper()}</span> `{path}` {{ #{anchor} }}')
     L.append('')
     summary = o.get('summary') or o.get('operationId','')
     if summary: L.append(f"**{esc(summary)}**  ")
@@ -181,6 +181,7 @@ def render_op(method, path, o, prefix):
     def ptable(ps, title):
         if not ps: return
         L.append(f"*{title}*")
+        L.append('')
         L.append('| Name | Type | Req | Description |'); L.append('|---|---|:--:|---|')
         for p in ps:
             req='✓' if p.get('required') else ''
@@ -199,11 +200,13 @@ def render_op(method, path, o, prefix):
         _, nm = deref(sch)
         ref_s = f" — {schema_link(nm,prefix)}" if nm else ''
         L.append(f"*Request body* (`{ct}`){req}{ref_s}")
+        L.append('')
         t=props_table(sch, prefix)
         if t: L.extend(t)
         L.append('')
     # responses
     L.append('*Responses*')
+    L.append('')
     L.append('| Status | Description | Body |'); L.append('|---|---|---|')
     for code, r in (o.get('responses') or {}).items():
         if '$ref' in r:

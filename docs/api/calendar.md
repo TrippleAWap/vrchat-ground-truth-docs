@@ -4,7 +4,7 @@ Calendar docs here
 
 All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source: community spec v1.24.0 unless marked ✅ capture-confirmed.
 
-### `GET /calendar` { #op-get-calendar }
+### <span class="http-method http-get">GET</span> `/calendar` { #op-get-calendar }
 
 **List calendar events**  
 `operationId: getCalendarEvents` · auth: auth cookie
@@ -12,6 +12,7 @@ All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source:
 Get a list of a user's calendar events for the month in ?date
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `date` | string (date-time) |  | The month to search in. |
@@ -19,13 +20,14 @@ Get a list of a user's calendar events for the month in ?date
 | `offset` | integer |  | A zero-based offset from the default object sorting from where search results start. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PaginatedCalendarEventList`](schemas/p-r.md#schema-paginatedcalendareventlist) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/discover` { #op-get-calendar-discover }
+### <span class="http-method http-get">GET</span> `/calendar/discover` { #op-get-calendar-discover }
 
 **Discover calendar events**  
 `operationId: discoverCalendarEvents` · auth: None *or* auth cookie
@@ -33,6 +35,7 @@ Get a list of a user's calendar events for the month in ?date
 Get a list of calendar events Initially, call without a `nextCursor` parameter For every successive call, use the `nextCursor` property returned in the previous call & the `number` of entries desired for this call The `nextCursor` internally keeps track of the `offset` of the results, the initial request parameters, and accounts for discrepancies that might arise from time elapsed between calls
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `scope` | [`CalendarEventDiscoveryScope`](schemas/a-c.md#schema-calendareventdiscoveryscope) |  | Scope for calendar event discovery. |
@@ -50,6 +53,7 @@ Get a list of calendar events Initially, call without a `nextCursor` parameter F
 | `upcomingSort` | [`CalendarEventDiscoverySort`](schemas/a-c.md#schema-calendareventdiscoverysort) |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CalendarEventDiscovery`](schemas/a-c.md#schema-calendareventdiscovery) |
@@ -57,7 +61,7 @@ Get a list of calendar events Initially, call without a `nextCursor` parameter F
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/featured` { #op-get-calendar-featured }
+### <span class="http-method http-get">GET</span> `/calendar/featured` { #op-get-calendar-featured }
 
 **List featured calendar events**  
 `operationId: getFeaturedCalendarEvents` · auth: None *or* auth cookie
@@ -65,6 +69,7 @@ Get a list of calendar events Initially, call without a `nextCursor` parameter F
 Get a list of a featured calendar events for the month in ?date
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `date` | string (date-time) |  | The month to search in. |
@@ -72,13 +77,14 @@ Get a list of a featured calendar events for the month in ?date
 | `offset` | integer |  | A zero-based offset from the default object sorting from where search results start. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PaginatedCalendarEventList`](schemas/p-r.md#schema-paginatedcalendareventlist) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/following` { #op-get-calendar-following }
+### <span class="http-method http-get">GET</span> `/calendar/following` { #op-get-calendar-following }
 
 **List followed calendar events**  
 `operationId: getFollowedCalendarEvents` · auth: auth cookie
@@ -86,6 +92,7 @@ Get a list of a featured calendar events for the month in ?date
 Get a list of a followed calendar events for the month in ?date
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `date` | string (date-time) |  | The month to search in. |
@@ -93,13 +100,14 @@ Get a list of a followed calendar events for the month in ?date
 | `offset` | integer |  | A zero-based offset from the default object sorting from where search results start. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PaginatedCalendarEventList`](schemas/p-r.md#schema-paginatedcalendareventlist) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/search` { #op-get-calendar-search }
+### <span class="http-method http-get">GET</span> `/calendar/search` { #op-get-calendar-search }
 
 **Search for calendar events**  
 `operationId: searchCalendarEvents` · auth: auth cookie
@@ -107,6 +115,7 @@ Get a list of a followed calendar events for the month in ?date
 Get a list of calendar events by search terms
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `searchTerm` | string | ✓ | Search term for calendar events. |
@@ -116,13 +125,14 @@ Get a list of calendar events by search terms
 | `isInternalVariant` | boolean |  | Not quite sure what this actually does (exists on the website but doesn't seem to be used) |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PaginatedCalendarEventList`](schemas/p-r.md#schema-paginatedcalendareventlist) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/{groupId}` { #op-get-calendar-groupid }
+### <span class="http-method http-get">GET</span> `/calendar/{groupId}` { #op-get-calendar-groupid }
 
 **List a group's calendar events**  
 `operationId: getGroupCalendarEvents` · auth: auth cookie
@@ -130,11 +140,13 @@ Get a list of calendar events by search terms
 Get a list of a group's calendar events
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `date` | string (date-time) |  | The month to search in. |
@@ -145,13 +157,14 @@ Get a list of a group's calendar events
 | `sort` | string |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`PaginatedCalendarEventList`](schemas/p-r.md#schema-paginatedcalendareventlist) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /calendar/{groupId}/event` { #op-post-calendar-groupid-event }
+### <span class="http-method http-post">POST</span> `/calendar/{groupId}/event` { #op-post-calendar-groupid-event }
 
 **Create a calendar event**  
 `operationId: createGroupCalendarEvent` · auth: auth cookie
@@ -159,11 +172,13 @@ Get a list of a group's calendar events
 Creates an event for a group on the calendar
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Request body* (`application/json`) (required) — [`CreateCalendarEventRequest`](schemas/a-c.md#schema-createcalendareventrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `accessType` | [`CalendarEventAccess`](schemas/a-c.md#schema-calendareventaccess) | ✓ |  |
@@ -189,6 +204,7 @@ Creates an event for a group on the calendar
 | `usesInstanceOverflow` | boolean |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CalendarEvent`](schemas/a-c.md#schema-calendarevent) |
@@ -197,7 +213,7 @@ Creates an event for a group on the calendar
 | `403` | Error response due to an invalid or illegal calendar request. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/{groupId}/next` { #op-get-calendar-groupid-next }
+### <span class="http-method http-get">GET</span> `/calendar/{groupId}/next` { #op-get-calendar-groupid-next }
 
 **Get next calendar event**  
 `operationId: getGroupNextCalendarEvent` · auth: auth cookie
@@ -205,11 +221,13 @@ Creates an event for a group on the calendar
 Return the closest future calendar event scheduled for a group. A group with no future scheduled events answers 404.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CalendarEvent`](schemas/a-c.md#schema-calendarevent) |
@@ -217,7 +235,7 @@ Return the closest future calendar event scheduled for a group. A group with no 
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /calendar/{groupId}/{calendarId}` { #op-delete-calendar-groupid-calendarid }
+### <span class="http-method http-delete">DELETE</span> `/calendar/{groupId}/{calendarId}` { #op-delete-calendar-groupid-calendarid }
 
 **Delete a calendar event**  
 `operationId: deleteGroupCalendarEvent` · auth: auth cookie
@@ -225,12 +243,14 @@ Return the closest future calendar event scheduled for a group. A group with no 
 Delete a group calendar event
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `calendarId` | [`CalendarID`](schemas/a-c.md#schema-calendarid) | ✓ | Must be a valid calendar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Success`](schemas/s-u.md#schema-success) |
@@ -238,7 +258,7 @@ Delete a group calendar event
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/{groupId}/{calendarId}` { #op-get-calendar-groupid-calendarid }
+### <span class="http-method http-get">GET</span> `/calendar/{groupId}/{calendarId}` { #op-get-calendar-groupid-calendarid }
 
 **Get a calendar event**  
 `operationId: getGroupCalendarEvent` · auth: auth cookie
@@ -246,12 +266,14 @@ Delete a group calendar event
 Get a group calendar event
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `calendarId` | [`CalendarID`](schemas/a-c.md#schema-calendarid) | ✓ | Must be a valid calendar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CalendarEvent`](schemas/a-c.md#schema-calendarevent) |
@@ -259,7 +281,7 @@ Get a group calendar event
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /calendar/{groupId}/{calendarId}.ics` { #op-get-calendar-groupid-calendarid-ics }
+### <span class="http-method http-get">GET</span> `/calendar/{groupId}/{calendarId}.ics` { #op-get-calendar-groupid-calendarid-ics }
 
 **Download calendar event as ICS**  
 `operationId: getGroupCalendarEventICS` · auth: auth cookie
@@ -267,12 +289,14 @@ Get a group calendar event
 Returns the specified calendar in iCalendar (ICS) format.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `calendarId` | [`CalendarID`](schemas/a-c.md#schema-calendarid) | ✓ | Must be a valid calendar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | iCalendar file download | string (binary) |
@@ -280,7 +304,7 @@ Returns the specified calendar in iCalendar (ICS) format.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /calendar/{groupId}/{calendarId}/event` { #op-put-calendar-groupid-calendarid-event }
+### <span class="http-method http-put">PUT</span> `/calendar/{groupId}/{calendarId}/event` { #op-put-calendar-groupid-calendarid-event }
 
 **Update a calendar event**  
 `operationId: updateGroupCalendarEvent` · auth: auth cookie
@@ -288,12 +312,14 @@ Returns the specified calendar in iCalendar (ICS) format.
 Updates an event for a group on the calendar
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `calendarId` | [`CalendarID`](schemas/a-c.md#schema-calendarid) | ✓ | Must be a valid calendar ID. |
 
 *Request body* (`application/json`) (required) — [`UpdateCalendarEventRequest`](schemas/s-u.md#schema-updatecalendareventrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `category` | string |  |  |
@@ -317,13 +343,14 @@ Updates an event for a group on the calendar
 | `usesInstanceOverflow` | boolean |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CalendarEvent`](schemas/a-c.md#schema-calendarevent) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /calendar/{groupId}/{calendarId}/follow` { #op-post-calendar-groupid-calendarid-follow }
+### <span class="http-method http-post">POST</span> `/calendar/{groupId}/{calendarId}/follow` { #op-post-calendar-groupid-calendarid-follow }
 
 **Follow a calendar event**  
 `operationId: followGroupCalendarEvent` · auth: auth cookie
@@ -331,17 +358,20 @@ Updates an event for a group on the calendar
 Follow or unfollow an event on a group's calendar
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `groupId` | [`GroupID`](schemas/g-i.md#schema-groupid) | ✓ | Must be a valid group ID. |
 | `calendarId` | [`CalendarID`](schemas/a-c.md#schema-calendarid) | ✓ | Must be a valid calendar ID. |
 
 *Request body* (`application/json`) (required) — [`FollowCalendarEventRequest`](schemas/d-f.md#schema-followcalendareventrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `isFollowing` | boolean | ✓ |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CalendarEvent`](schemas/a-c.md#schema-calendarevent) |

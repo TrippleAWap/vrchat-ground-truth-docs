@@ -4,7 +4,7 @@ Miscellaneous endpoints that do not fit into any other category.
 
 All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source: community spec v1.24.0 unless marked ✅ capture-confirmed.
 
-### `GET /auth/permissions` { #op-get-auth-permissions }
+### <span class="http-method http-get">GET</span> `/auth/permissions` { #op-get-auth-permissions }
 
 **Get Assigned Permissions**  
 `operationId: getAssignedPermissions` · auth: auth cookie
@@ -12,13 +12,14 @@ All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source:
 Returns a list of all permissions currently granted by the user. Permissions are assigned e.g. by subscribing to VRC+.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Permission`](schemas/p-r.md#schema-permission)[] |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /beta/{betaName}` { #op-get-beta-betaname }
+### <span class="http-method http-get">GET</span> `/beta/{betaName}` { #op-get-beta-betaname }
 
 **Get Beta Program**  
 `operationId: getBeta` · auth: None (public)
@@ -26,18 +27,20 @@ Returns a list of all permissions currently granted by the user. Permissions are
 Get a beta program and the fields a registration must supply.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `betaName` | string | ✓ | The name of a beta program. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Beta`](schemas/a-c.md#schema-beta) |
 | `404` | No beta program goes by that name. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /beta/{betaName}/register` { #op-get-beta-betaname-register }
+### <span class="http-method http-get">GET</span> `/beta/{betaName}/register` { #op-get-beta-betaname-register }
 
 **Get Beta Registration**  
 `operationId: getBetaRegistration` · auth: auth cookie
@@ -45,18 +48,20 @@ Get a beta program and the fields a registration must supply.
 Get the currently authenticated user's registration for a beta program.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `betaName` | string | ✓ | The name of a beta program. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 | `404` | The caller has no registration for this beta program. | object |
 
 ---
-### `GET /config` { #op-get-config }
+### <span class="http-method http-get">GET</span> `/config` { #op-get-config }
 
 **Fetch API Config**  
 `operationId: getConfig` · auth: None (public) · ✅ **capture-confirmed**
@@ -64,12 +69,13 @@ Get the currently authenticated user's registration for a beta program.
 API config contains configuration that the clients needs to work properly. Currently the most important value here is `clientApiKey` which is used for all other API endpoints.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`APIConfig`](schemas/a-c.md#schema-apiconfig) |
 
 ---
-### `GET /css/app.css` { #op-get-css-app-css }
+### <span class="http-method http-get">GET</span> `/css/app.css` { #op-get-css-app-css }
 
 **Download CSS**  
 `operationId: getCSS` · auth: None (public)
@@ -77,12 +83,14 @@ API config contains configuration that the clients needs to work properly. Curre
 Fetches the CSS code to the frontend React website.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `variant` | [`FrontendVariant`](schemas/d-f.md#schema-frontendvariant) |  | Specifies which `variant` of the site. Public is the end-user site, while `internal` is the staff-only site with special pages for moderation and management. |
 | `branch` | string |  | Specifies which git branch the site should load frontend source code from. — default `main` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | **Note:** VRChat uses 302 Redirect to Cloudfront. The implementing library **must** support and follow redirects natively. | string |
@@ -91,7 +99,7 @@ Fetches the CSS code to the frontend React website.
 | `403` | Only an admin may fetch a variant other than the public one. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /frontend/branches` { #op-get-frontend-branches }
+### <span class="http-method http-get">GET</span> `/frontend/branches` { #op-get-frontend-branches }
 
 **List Frontend Branches**  
 `operationId: getFrontendBranches` · auth: auth cookie
@@ -99,13 +107,14 @@ Fetches the CSS code to the frontend React website.
 List the frontend branches the currently authenticated user may switch to.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Returns the frontend branches available to the caller. | [`Unknown`](schemas/s-u.md#schema-unknown)[] |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /health` { #op-get-health }
+### <span class="http-method http-get">GET</span> `/health` { #op-get-health }
 
 **Check API Health**  
 `operationId: getHealth` · auth: None (public) · **DEPRECATED**
@@ -113,13 +122,14 @@ List the frontend branches the currently authenticated user may switch to.
 Gets the overall health status, the server name, and the current build version tag of the API. VRChat has restricted this endpoint, which now always returns 401 Unauthorized.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`APIHealth`](schemas/a-c.md#schema-apihealth) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /infoPush` { #op-get-infopush }
+### <span class="http-method http-get">GET</span> `/infoPush` { #op-get-infopush }
 
 **Show Information Notices**  
 `operationId: getInfoPush` · auth: auth cookie
@@ -127,6 +137,7 @@ Gets the overall health status, the server name, and the current build version t
 IPS (Info Push System) is a system for VRChat to push out dynamic information to the client. This is primarily used by the Quick-Menu info banners, but can also be used to e.g. alert you to update your game to the latest version.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `require` | [`Tag`](schemas/s-u.md#schema-tag)[] | ✓ | Filter by tags. An entry needs all of them. |
@@ -134,13 +145,14 @@ IPS (Info Push System) is a system for VRChat to push out dynamic information to
 | `discover` | boolean |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`InfoPush`](schemas/g-i.md#schema-infopush)[] |
 | `400` | The request failed validation. VRChat validates the request before it looks up the resource, so this response is returned even when the ID in the path does not exist. The message names the offending field or parameter. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /infoPush/{entryId}/content` { #op-get-infopush-entryid-content }
+### <span class="http-method http-get">GET</span> `/infoPush/{entryId}/content` { #op-get-infopush-entryid-content }
 
 **Get Content Shelf Results**  
 `operationId: getInfoPushContent` · auth: auth cookie
@@ -148,17 +160,20 @@ IPS (Info Push System) is a system for VRChat to push out dynamic information to
 Runs the `contentSource` of a `ContentShelf` entry and returns its results. It runs the source's own `params`, including filters the account may not pass to the source's endpoint directly.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `entryId` | string | ✓ | The ID of a `ContentShelf` entry. |
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of results to return. Only a content source with `pagination` pages. |
 | `nextCursor` | string |  | The `nextCursor` of the previous page. Only a content source with `pagination` pages. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | The results of a content shelf. | [`InfoPushContent`](schemas/g-i.md#schema-infopushcontent) |
@@ -167,7 +182,7 @@ Runs the `contentSource` of a `ContentShelf` entry and returns its results. It r
 | `404` | No content shelf has that ID. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /js/app.js` { #op-get-js-app-js }
+### <span class="http-method http-get">GET</span> `/js/app.js` { #op-get-js-app-js }
 
 **Download JavaScript**  
 `operationId: getJavaScript` · auth: None (public)
@@ -175,12 +190,14 @@ Runs the `contentSource` of a `ContentShelf` entry and returns its results. It r
 Fetches the JavaScript code to the frontend React website.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `variant` | [`FrontendVariant`](schemas/d-f.md#schema-frontendvariant) |  | Specifies which `variant` of the site. Public is the end-user site, while `internal` is the staff-only site with special pages for moderation and management. |
 | `branch` | string |  | Specifies which git branch the site should load frontend source code from. — default `main` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | **Note:** VRChat uses 302 Redirect to Cloudfront. The implementing library **must** support and follow redirects natively. | string |
@@ -189,7 +206,7 @@ Fetches the JavaScript code to the frontend React website.
 | `403` | Only an admin may fetch a variant other than the public one. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /permissions/{permissionId}` { #op-get-permissions-permissionid }
+### <span class="http-method http-get">GET</span> `/permissions/{permissionId}` { #op-get-permissions-permissionid }
 
 **Get Permission**  
 `operationId: getPermission` · auth: auth cookie
@@ -197,18 +214,20 @@ Fetches the JavaScript code to the frontend React website.
 Returns a single permission. This endpoint is pretty useless, as it returns the exact same information as `/auth/permissions`.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `permissionId` | [`PermissionID`](schemas/p-r.md#schema-permissionid) | ✓ | Must be a valid permission ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Permission`](schemas/p-r.md#schema-permission) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /time` { #op-get-time }
+### <span class="http-method http-get">GET</span> `/time` { #op-get-time }
 
 **Current System Time**  
 `operationId: getSystemTime` · auth: None (public) · ✅ **capture-confirmed**
@@ -216,12 +235,13 @@ Returns a single permission. This endpoint is pretty useless, as it returns the 
 Returns the current time of the API server. **NOTE:** The response type is not a JSON object, but a simple JSON string.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | string (date-time) |
 
 ---
-### `GET /visits` { #op-get-visits }
+### <span class="http-method http-get">GET</span> `/visits` { #op-get-visits }
 
 **Current Online Users**  
 `operationId: getCurrentOnlineUsers` · auth: None (public)
@@ -229,6 +249,7 @@ Returns the current time of the API server. **NOTE:** The response type is not a
 Returns the current number of online users. **NOTE:** The response type is not a JSON object, but a simple JSON integer.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | integer |

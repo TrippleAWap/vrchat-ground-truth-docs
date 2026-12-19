@@ -4,7 +4,7 @@ Avatars Docs Here
 
 All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source: community spec v1.24.0 unless marked ✅ capture-confirmed.
 
-### `GET /avatarStyles` { #op-get-avatarstyles }
+### <span class="http-method http-get">GET</span> `/avatarStyles` { #op-get-avatarstyles }
 
 **Get Avatar Styles**  
 `operationId: getAvatarStyles` · auth: None *or* auth cookie
@@ -12,12 +12,13 @@ All paths are relative to the base URL `https://api.vrchat.cloud/api/1`. Source:
 List avatar styles.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`AvatarStyle`](schemas/a-c.md#schema-avatarstyle)[] |
 
 ---
-### `GET /avatars` { #op-get-avatars }
+### <span class="http-method http-get">GET</span> `/avatars` { #op-get-avatars }
 
 **Search Avatars**  
 `operationId: searchAvatars` · auth: auth cookie
@@ -25,6 +26,7 @@ List avatar styles.
 Search and list avatars by query filters. Without `marketplace`, you can only search your own or featured avatars.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `featured` | boolean |  | Filters on featured results. |
@@ -51,6 +53,7 @@ Search and list avatars by query filters. Without `marketplace`, you can only se
 | `maxAssetVersion` | integer |  |  |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Returns a list of Avatar objects, wrapped in a paginated object when `metadata` is `true`. | [`SearchAvatarsResult`](schemas/s-u.md#schema-searchavatarsresult) |
@@ -58,7 +61,7 @@ Search and list avatars by query filters. Without `marketplace`, you can only se
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /avatars` { #op-post-avatars }
+### <span class="http-method http-post">POST</span> `/avatars` { #op-post-avatars }
 
 **Create Avatar**  
 `operationId: createAvatar` · auth: auth cookie
@@ -66,6 +69,7 @@ Search and list avatars by query filters. Without `marketplace`, you can only se
 Create an avatar. It's possible to optionally specify a ID if you want a custom one. Attempting to create an Avatar with an already claimed ID will result in a DB error.
 
 *Request body* (`application/json`) — [`CreateAvatarRequest`](schemas/a-c.md#schema-createavatarrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `assetUrl` | string |  |  |
@@ -85,6 +89,7 @@ Create an avatar. It's possible to optionally specify a ID if you want a custom 
 | `version` | integer |  | default `1` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Avatar`](schemas/a-c.md#schema-avatar) |
@@ -92,7 +97,7 @@ Create an avatar. It's possible to optionally specify a ID if you want a custom 
 | `401` | Error response when set featured to true without being an admin. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /avatars/favorites` { #op-get-avatars-favorites }
+### <span class="http-method http-get">GET</span> `/avatars/favorites` { #op-get-avatars-favorites }
 
 **List Favorited Avatars**  
 `operationId: getFavoritedAvatars` · auth: auth cookie
@@ -100,6 +105,7 @@ Create an avatar. It's possible to optionally specify a ID if you want a custom 
 Search and list favorited avatars by query filters.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `featured` | boolean |  | Filters on featured results. |
@@ -117,6 +123,7 @@ Search and list favorited avatars by query filters.
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) |  | Target user to see information on, admin-only. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Avatar`](schemas/a-c.md#schema-avatar)[] |
@@ -124,7 +131,7 @@ Search and list favorited avatars by query filters.
 | `403` | Error response when trying to see favorited avatars of another user without sufficient admin permissions. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /avatars/impostor/queue/stats` { #op-get-avatars-impostor-queue-stats }
+### <span class="http-method http-get">GET</span> `/avatars/impostor/queue/stats` { #op-get-avatars-impostor-queue-stats }
 
 **Get Impostor Queue Stats**  
 `operationId: getImpostorQueueStats` · auth: auth cookie
@@ -132,13 +139,14 @@ Search and list favorited avatars by query filters.
 Gets service stats for queued impostor.
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | Returns a Service Queue Stats. | [`ServiceQueueStats`](schemas/s-u.md#schema-servicequeuestats) |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /avatars/licensed` { #op-get-avatars-licensed }
+### <span class="http-method http-get">GET</span> `/avatars/licensed` { #op-get-avatars-licensed }
 
 **List Licensed Avatars**  
 `operationId: getLicensedAvatars` · auth: auth cookie
@@ -146,19 +154,21 @@ Gets service stats for queued impostor.
 List licensed avatars.
 
 *Query parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `n` | integer |  | The number of objects to return. — default `60` |
 | `offset` | integer |  | A zero-based offset from the default object sorting from where search results start. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Avatar`](schemas/a-c.md#schema-avatar)[] |
 | `401` | Error response due to missing auth cookie. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /avatars/{avatarId}` { #op-delete-avatars-avatarid }
+### <span class="http-method http-delete">DELETE</span> `/avatars/{avatarId}` { #op-delete-avatars-avatarid }
 
 **Delete Avatar**  
 `operationId: deleteAvatar` · auth: auth cookie
@@ -166,11 +176,13 @@ List licensed avatars.
 Delete an avatar. Notice an avatar is never fully "deleted", only its ReleaseStatus is set to "hidden" and the linked Files are deleted. The AvatarID is permanently reserved.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `avatarId` | [`AvatarID`](schemas/a-c.md#schema-avatarid) | ✓ | Must be a valid avatar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Avatar`](schemas/a-c.md#schema-avatar) |
@@ -178,7 +190,7 @@ Delete an avatar. Notice an avatar is never fully "deleted", only its ReleaseSta
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /avatars/{avatarId}` { #op-get-avatars-avatarid }
+### <span class="http-method http-get">GET</span> `/avatars/{avatarId}` { #op-get-avatars-avatarid }
 
 **Get Avatar**  
 `operationId: getAvatar` · auth: auth cookie · ✅ **capture-confirmed**
@@ -186,11 +198,13 @@ Delete an avatar. Notice an avatar is never fully "deleted", only its ReleaseSta
 Get information about a specific Avatar.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `avatarId` | [`AvatarID`](schemas/a-c.md#schema-avatarid) | ✓ | Must be a valid avatar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Avatar`](schemas/a-c.md#schema-avatar) |
@@ -198,7 +212,7 @@ Get information about a specific Avatar.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /avatars/{avatarId}` { #op-put-avatars-avatarid }
+### <span class="http-method http-put">PUT</span> `/avatars/{avatarId}` { #op-put-avatars-avatarid }
 
 **Update Avatar**  
 `operationId: updateAvatar` · auth: auth cookie
@@ -206,11 +220,13 @@ Get information about a specific Avatar.
 Update information about a specific avatar.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `avatarId` | [`AvatarID`](schemas/a-c.md#schema-avatarid) | ✓ | Must be a valid avatar ID. |
 
 *Request body* (`application/json`) — [`UpdateAvatarRequest`](schemas/s-u.md#schema-updateavatarrequest)
+
 | Field | Type | Req | Description |
 |---|---|:--:|---|
 | `assetUrl` | string |  |  |
@@ -225,6 +241,7 @@ Update information about a specific avatar.
 | `version` | integer |  | default `1` |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Avatar`](schemas/a-c.md#schema-avatar) |
@@ -233,7 +250,7 @@ Update information about a specific avatar.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `DELETE /avatars/{avatarId}/impostor` { #op-delete-avatars-avatarid-impostor }
+### <span class="http-method http-delete">DELETE</span> `/avatars/{avatarId}/impostor` { #op-delete-avatars-avatarid-impostor }
 
 **Delete generated Impostor**  
 `operationId: deleteImpostor` · auth: auth cookie
@@ -241,11 +258,13 @@ Update information about a specific avatar.
 Delete generated Impostor for that avatar.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `avatarId` | [`AvatarID`](schemas/a-c.md#schema-avatarid) | ✓ | Must be a valid avatar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` | The Impostors generated for that avatar are deleted. | — |
@@ -253,7 +272,7 @@ Delete generated Impostor for that avatar.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `POST /avatars/{avatarId}/impostor/enqueue` { #op-post-avatars-avatarid-impostor-enqueue }
+### <span class="http-method http-post">POST</span> `/avatars/{avatarId}/impostor/enqueue` { #op-post-avatars-avatarid-impostor-enqueue }
 
 **Enqueue Impostor generation**  
 `operationId: enqueueImpostor` · auth: auth cookie
@@ -261,11 +280,13 @@ Delete generated Impostor for that avatar.
 Enqueue Impostor generation for that avatar.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `avatarId` | [`AvatarID`](schemas/a-c.md#schema-avatarid) | ✓ | Must be a valid avatar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`ServiceStatus`](schemas/s-u.md#schema-servicestatus) |
@@ -274,7 +295,7 @@ Enqueue Impostor generation for that avatar.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /avatars/{avatarId}/select` { #op-put-avatars-avatarid-select }
+### <span class="http-method http-put">PUT</span> `/avatars/{avatarId}/select` { #op-put-avatars-avatarid-select }
 
 **Select Avatar**  
 `operationId: selectAvatar` · auth: auth cookie
@@ -282,11 +303,13 @@ Enqueue Impostor generation for that avatar.
 Switches into that avatar.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `avatarId` | [`AvatarID`](schemas/a-c.md#schema-avatarid) | ✓ | Must be a valid avatar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CurrentUser`](schemas/a-c.md#schema-currentuser) |
@@ -294,7 +317,7 @@ Switches into that avatar.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `PUT /avatars/{avatarId}/selectFallback` { #op-put-avatars-avatarid-selectfallback }
+### <span class="http-method http-put">PUT</span> `/avatars/{avatarId}/selectFallback` { #op-put-avatars-avatarid-selectfallback }
 
 **Select Fallback Avatar**  
 `operationId: selectFallbackAvatar` · auth: auth cookie
@@ -302,11 +325,13 @@ Switches into that avatar.
 Switches into that avatar as your fallback avatar.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `avatarId` | [`AvatarID`](schemas/a-c.md#schema-avatarid) | ✓ | Must be a valid avatar ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`CurrentUser`](schemas/a-c.md#schema-currentuser) |
@@ -315,7 +340,7 @@ Switches into that avatar as your fallback avatar.
 | `404` | The requested resource does not exist. The message varies by resource and by route, and only some name the id. Worlds sometimes answer `model <worldId> not found` instead of `World <worldId> not found`. | [`Error`](schemas/d-f.md#schema-error) |
 
 ---
-### `GET /users/{userId}/avatar` { #op-get-users-userid-avatar }
+### <span class="http-method http-get">GET</span> `/users/{userId}/avatar` { #op-get-users-userid-avatar }
 
 **Get Own Avatar**  
 `operationId: getOwnAvatar` · auth: auth cookie
@@ -323,11 +348,13 @@ Switches into that avatar as your fallback avatar.
 Get the current avatar for the user. This will return an error for any other user than the one logged in.
 
 *Path parameters*
+
 | Name | Type | Req | Description |
 |---|---|:--:|---|
 | `userId` | [`UserID`](schemas/s-u.md#schema-userid) | ✓ | Must be a valid user ID. |
 
 *Responses*
+
 | Status | Description | Body |
 |---|---|---|
 | `200` |  | [`Avatar`](schemas/a-c.md#schema-avatar) |
