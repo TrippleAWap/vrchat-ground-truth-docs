@@ -1,0 +1,53 @@
+/* Interactive join-flow diagram (phase tabs + payloads) ------------------ */
+.joinflow{
+  --c-client: var(--vrc-lane-client, #ededed);
+  --c-api:    var(--vrc-lane-api, #a8a8a8);
+  --c-photon: var(--vrc-lane-photon, #7a7a7a);
+  --c-eos:    var(--vrc-lane-eos, #c0c0c0);
+  border:1px solid var(--vrc-line);border-radius:.6rem;
+  background:var(--vrc-surface);padding:.9rem 1rem 1.1rem;margin:1rem 0;
+  font-size:.8rem;
+}
+.joinflow *{box-sizing:border-box}
+.jf-tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.9rem}
+.jf-tab{display:flex;align-items:center;gap:.35rem;cursor:pointer;
+  padding:.4rem .6rem;border-radius:.45rem;border:1px solid var(--vrc-line);
+  background:var(--vrc-surface2);color:var(--vrc-muted);font-size:.78rem;white-space:nowrap}
+.jf-tab b{color:var(--vrc-text);font-family:var(--md-code-font-family,monospace);font-size:.72rem}
+.jf-tab .jf-gatedot{width:.45rem;height:.45rem;border-radius:50%;background:var(--vrc-bad)}
+.jf-tab[aria-selected="true"]{background:var(--vrc-accent-soft);border-color:var(--vrc-accent);color:var(--vrc-text)}
+.jf-tab:focus-visible{outline:2px solid var(--vrc-accent);outline-offset:2px}
+
+.jf-panel{display:grid;grid-template-columns:1.1fr 1fr;gap:.9rem}
+@media (max-width:52em){.jf-panel{grid-template-columns:1fr}}
+.jf-card{border:1px solid var(--vrc-line);border-radius:.5rem;background:var(--vrc-surface);padding:.7rem .8rem}
+.jf-card h4{margin:.1rem 0 .15rem;font-size:.9rem;font-weight:600;color:var(--vrc-text)}
+.jf-desc{color:var(--vrc-muted);font-size:.78rem;margin:0 0 .6rem}
+
+.jf-seq{width:100%;display:block}
+.jf-seq text{font-family:var(--md-code-font-family,monospace);font-size:11px;fill:var(--vrc-text)}
+.jf-seq .jf-head{font-family:var(--md-text-font-family,inherit);font-size:11.5px;font-weight:600}
+
+.jf-right{display:flex;flex-direction:column;gap:.7rem}
+.jf-lbl{display:flex;align-items:center;gap:.5rem;font-weight:600;font-size:.8rem;margin-bottom:.35rem;color:var(--vrc-text)}
+.jf-op{font-family:var(--md-code-font-family,monospace);font-size:.68rem;font-weight:700;
+  padding:.1rem .4rem;border-radius:.3rem;background:var(--vrc-accent-soft);color:var(--vrc-text);border:1px solid var(--vrc-line)}
+.jf-pre{font-family:var(--md-code-font-family,monospace);font-size:.72rem;line-height:1.5;
+  background:var(--vrc-code-bg);border-radius:.4rem;padding:.55rem .7rem;margin:0;overflow-x:auto;white-space:pre;color:var(--vrc-text)}
+.jf-stabs{display:flex;gap:.9rem;font-size:.74rem;color:var(--vrc-muted);border-bottom:1px solid var(--vrc-line);margin-bottom:.45rem}
+.jf-stab{cursor:pointer;padding:.2rem 0;background:none;border:0;color:inherit;font:inherit}
+.jf-stab[aria-selected="true"]{color:var(--vrc-text)}
+.jf-stab.jf-ok[aria-selected="true"]{box-shadow:inset 0 -2px 0 var(--vrc-ok)}
+.jf-stab.jf-bad[aria-selected="true"]{box-shadow:inset 0 -2px 0 var(--vrc-bad)}
+.jf-note{border:1px solid var(--vrc-line);border-radius:.4rem;padding:.4rem .6rem;margin-top:.5rem;
+  font-size:.74rem;color:var(--vrc-text);background:var(--vrc-accent-soft)}
+.jf-gate{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.5rem}
+.jf-gate div{border:1px solid var(--vrc-line);border-radius:.4rem;padding:.45rem .55rem;font-size:.74rem}
+.jf-gate b{display:block;font-family:var(--md-code-font-family,monospace);font-size:.85rem}
+.jf-gate .jf-g-ok{background:color-mix(in srgb,var(--vrc-ok) 14%,transparent);border-color:color-mix(in srgb,var(--vrc-ok) 45%,transparent)}
+.jf-gate .jf-g-bad{background:color-mix(in srgb,var(--vrc-bad) 14%,transparent);border-color:color-mix(in srgb,var(--vrc-bad) 45%,transparent)}
+.jf-more{margin-top:.5rem;font-size:.76rem}
+
+/* Fallback for no-JS: show the <pre> source, hide the mount */
+.joinflow[data-ready="1"] .jf-fallback{display:none}
+.jf-fallback pre{margin:0}

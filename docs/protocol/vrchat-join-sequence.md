@@ -20,36 +20,113 @@ project; `SPEC-GAP:` = unverified.
 
 ## 0. The whole thing at a glance
 
-```
-            CLIENT                         VRCHAT API (HTTPS)        PHOTON (ns/master=WSS, gameserver=UDP)         EOS / EAC
-            ──────                         ─────────────────         ──────────────────────────────────            ─────────
- P0  launch ─ login ──────────────────────▶ POST /auth (web)  or  POST /auth/steam (Steam ticket)
-            ◀───────────── authcookie  (+ maybe requiresTwoFactorAuth → POST /auth/twofactorauth/{m}/verify)
-            ─ GET /auth/user/eos/token ───▶
-            ◀───────────── VrcEosProvider JWT ────────────────────────────────────────────────────────────────▶ EOS_Connect_Login
-                                                                                                                  + AntiCheat BeginSession
- P1  pick instance                          GET /instances/{loc}         (region, world, capacity)
-            ─ POST /travel/{loc}/request ─▶
-            ─ GET  /travel/{loc}/token ──▶
-            ◀───────────── instance JWE (→ Photon room property key 2)
- P2  connect NameServer (WSS) ───────────────────────────────────────▶ op231 AuthenticateOnce {193,195,210,216,217,220,224}
-                                             (Photon → VRChat custom-auth WEBHOOK; webhook stamps the session AuthCookie
-                                              with the EAC/validity bit, SERVER-SIDE, from EOS/EAC state)
-            ◀──────────────────────────────────────────────────────── op231 resp {230 master addr,221 secret,225 uid,192 enc,202,196}
- P3  connect Master (token 221) ──────────────────────────────────────▶ op226 JoinGame #1 {255 loc,215:1}   (matchmake / redirect)
-            ◀──────────────────────────────────────────────────────── matchmaking resp {230 gameserver addr, ...}
-            (if instance region ≠ connected region: drop, re-auth on target region → EAC EndSession→BeginSession)
- P4  connect GameServer (UDP) ─────────────────────────────────────────▶ op231 AuthenticateOnce (per-server, token-shortcut)
-            ─────────────────────────────────────────────────────────▶ op226 JoinGame #2 {191,215,232,241,248(+JWE key2),249,250,255}
-                                             (server plugin "Network" BeforeJoin reads AuthCookie EAC bit)
-            ◀──────────── retCode 0 {254 ActorNr,248 props,201"Network",200"1"}  ── OR ──  retCode 32752 (PluginReportedError, dbg "")
- P5  in-world: PhotonEncryptorPlugin loads; event loop; EAC event-66 ⇄ op253 loop (~3.9s after join); event 223 refreshes token
-```
+<div class="joinflow" markdown="0">
+<script type="application/json" class="jf-data">
+{
+  "start": "P4",
+  "phases": [
+    {
+      "id": "P0", "name": "REST login",
+      "desc": "HTTPS to api.vrchat.cloud. Password or Steam ticket, optional 2FA, then the EOS identity the webhook later reads.",
+      "seq": [
+        ["client","api","POST /auth/user"],
+        ["api","client","auth cookie (+ 2FA)",1],
+        ["client","api","GET /auth/user/eos/token"],
+        ["api","client","VrcEosProvider JWT",1],
+        ["client","eos","EOS_Connect_Login + BeginSession"]
+      ],
+      "req": { "op": "HTTP", "title": "Login", "code": "GET /api/1/auth/user\nAuthorization: Basic <user:pass>\nX-Platform: standalonewindows\nX-MacAddress: <hwid>" },
+      "res": { "title": "Response", "tabs": [
+        { "label": "200 · user", "kind": "ok", "code": "{\n  \"id\": \"usr_...\",\n  \"displayName\": \"...\",\n  \"...\"\n}" },
+        { "label": "200 · 2FA", "kind": "plain", "code": "{\n  \"requiresTwoFactorAuth\": [\"totp\", \"otp\"]\n}\n// POST /auth/twofactorauth/{method}/verify" }
+      ] }
+    },
+    {
+      "id": "P1", "name": "Instance + token",
+      "desc": "Resolve the destination, read its ~region(..), then fetch the travel token (a JWE) that becomes Photon room property key 2.",
+      "seq": [
+        ["client","api","GET /instances/{loc}"],
+        ["client","api","POST /travel/{loc}/request"],
+        ["client","api","GET /travel/{loc}/token"],
+        ["api","client","{ token (JWE), ... }",1]
+      ],
+      "req": { "op": "HTTP", "title": "Instance", "code": "GET /api/1/instances/wrld_...:12345~region(eu)" },
+      "res": { "title": "Travel token", "tabs": [
+        { "label": "200", "kind": "ok", "code": "{\n  \"token\": \"<instance JWE>\",\n  \"canModerateInstance\": false\n}" }
+      ] }
+    },
+    {
+      "id": "P2", "name": "NameServer auth",
+      "desc": "op231 AuthenticateOnce over WSS. Photon forwards the auth query to VRChat's custom-auth webhook, which stamps the session AuthCookie server-side.",
+      "seq": [
+        ["client","photon","op231 AuthenticateOnce"],
+        ["photon","api","custom-auth webhook",1],
+        ["photon","client","resp {230 master, 221 secret}",1]
+      ],
+      "note": "The webhook writes the AuthCookie EAC/validity bit from the account's EOS/EAC state. Nothing about it is returned to the client.",
+      "req": { "op": "OP 231", "title": "Auth query (param 216)", "code": "token=authcookie_<uuid>\n&user=usr_<id>\n&hwid=<40 hex>\n&platform=standalonewindows\n&unityVersion=6000.0.67f1-DWR" },
+      "res": { "title": "Response", "tabs": [
+        { "label": "retCode 0", "kind": "ok", "code": "{\n  230: <master address>,\n  221: <session secret>,\n  225: <userId>,\n  192: { encryption data }\n}" }
+      ] }
+    },
+    {
+      "id": "P3", "name": "Matchmaking",
+      "desc": "Connect to the Master with the token shortcut, then JoinGame #1 to get redirected to a GameServer. Region switch recycles the EAC session.",
+      "seq": [
+        ["client","photon","op226 JoinGame #1 {255 loc, 215:1}"],
+        ["photon","client","resp {230 gameserver addr}",1]
+      ],
+      "req": { "op": "OP 226", "title": "JoinGame #1 (matchmake)", "code": "{\n  255: \"wrld_...:12345~region(eu)\",\n  215: 1   // JoinMode\n}" },
+      "res": { "title": "Response", "tabs": [
+        { "label": "retCode 0", "kind": "ok", "code": "{\n  230: <gameserver address>\n}" }
+      ] }
+    },
+    {
+      "id": "P4", "name": "GameServer join", "gate": { "ok": { "code": "0", "text": " joined — 254 ActorNr, plugin \"Network\"" }, "bad": { "code": "32752", "text": " rejected — AuthCookie EAC bit not set (Phase 2)" } },
+      "desc": "GameServer over UDP. Re-auth with the token, then the real join. The \"Network\" plugin's BeforeJoin reads the AuthCookie EAC bit here.",
+      "seq": [
+        ["client","gameserver","op231 AuthenticateOnce (token)"],
+        ["client","gameserver","op226 JoinGame #2"],
+        ["gameserver","client","retCode 0 | 32752",1]
+      ],
+      "req": { "op": "OP 226", "title": "JoinGame #2 — request", "code": "{\n  255: \"wrld_...:12345~region(eu)\",\n  215: 1,          // JoinMode\n  248: { 2: \"<instance JWE>\", ... },\n  249: { ...player props... },\n  232: true, 241: true, 250: true,\n  191: 0x23        // RoomOptionFlags\n}" },
+      "res": { "title": "Response — the gate", "tabs": [
+        { "label": "0 · joined", "kind": "ok", "code": "{\n  254: 1,            // ActorNr\n  248: { ...room props... },\n  201: \"Network\",     // plugin\n  200: \"1\"\n}" },
+        { "label": "32752 · rejected", "kind": "bad", "code": "// OperationResponse 226\n// returnCode 32752 (PluginReportedError)\n// debugMessage \"\"" }
+      ] }
+    },
+    {
+      "id": "P5", "name": "In-world",
+      "desc": "PhotonEncryptorPlugin loads and the event loop runs. The EAC event-66 loop starts ~3.9 s after join; event 223 refreshes the session token.",
+      "seq": [
+        ["gameserver","client","event 66 {245: EOS blob}",1],
+        ["client","gameserver","op253 RaiseEvent {244:66, 245: blob}"],
+        ["gameserver","client","event 223 token refresh {221}",1]
+      ],
+      "req": { "op": "EVENT 66", "title": "EAC transport loop", "code": "server -> client: Event 66 { 245: byte[] }\nclient -> server: op253    { 244: 66, 245: byte[] }\n// continuous; stopping replies disconnects you" },
+      "res": { "title": "Token refresh", "tabs": [
+        { "label": "Event 223", "kind": "plain", "code": "// PhotonAuthEvent\n{ 221: <new session token> }\n// client replaces its stored token" }
+      ] }
+    }
+  ]
+}
+</script>
+<div class="jf-fallback">
+<pre>
+P0  REST login     client <-> api : /auth/user (+2FA), /auth/user/eos/token -> EOS BeginSession
+P1  Instance+token client  -> api : GET /instances/{loc}, /travel/{loc}/request, /travel/{loc}/token (JWE)
+P2  NameServer     client  -> photon : op231 AuthenticateOnce (WSS); webhook stamps AuthCookie EAC bit
+P3  Matchmaking    client  -> photon : op226 JoinGame #1 -> gameserver address
+P4  GameServer     client  -> photon : op226 JoinGame #2 (UDP) -> retCode 0  OR  32752
+P5  In-world       EAC event-66 loop; event 223 token refresh
+</pre>
+</div>
+</div>
 
-The **single blocker** for a reimplemented client is the P4 return code: a valid session
-gets `0`, an invalid one gets `32752`. The gate is the server-side AuthCookie EAC bit set
-back at P2.
-
+A valid session gets return code `0` at Phase 4; an invalid one gets `32752`
+(`PluginReportedError`, empty `debugMessage`). The gate is the server-side
+`AuthCookie` EAC bit, stamped during Phase 2 — nothing the client sends in
+Phase 4 changes it.
 ---
 
 ## Phase 0 — REST authentication (get the `auth` cookie)

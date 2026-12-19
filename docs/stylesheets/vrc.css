@@ -27,3 +27,72 @@
   background: transparent;
   padding: 0 .1em;
 }
+
+/* ===================================================================== */
+/*  Monochrome palette (scheme 5.4): black / white, colour only on        */
+/*  success / failure. Overrides Material's slate + default schemes so     */
+/*  the whole site is monochrome and the join-flow gate is the one pop.    */
+/* ===================================================================== */
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color:        #0a0a0a;
+  --md-default-fg-color:        #ededed;
+  --md-default-fg-color--light: #c8c8c8;
+  --md-default-fg-color--lighter:#8f8f8f;
+  --md-default-fg-color--lightest:#262626;
+  --md-primary-fg-color:        #ededed;
+  --md-primary-bg-color:        #0a0a0a;
+  --md-accent-fg-color:         #ffffff;
+  --md-typeset-a-color:         #ededed;
+  --md-code-bg-color:           #000000;
+  --md-code-fg-color:           #e3e3e3;
+
+  /* diagram tokens */
+  --vrc-surface:  #111111;
+  --vrc-surface2: #171717;
+  --vrc-line:     #262626;
+  --vrc-text:     #ededed;
+  --vrc-muted:    #8f8f8f;
+  --vrc-accent:   #ededed;
+  --vrc-accent-soft: rgba(237,237,237,.08);
+  --vrc-code-bg:  #000000;
+  --vrc-ok:       #45a557;
+  --vrc-bad:      #e5484d;
+  --vrc-lane-client: #ededed;
+  --vrc-lane-api:    #a8a8a8;
+  --vrc-lane-photon: #7a7a7a;
+  --vrc-lane-eos:    #c0c0c0;
+}
+/* keep the header/nav monochrome (a white primary would invert the text) */
+[data-md-color-scheme="slate"] .md-header,
+[data-md-color-scheme="slate"] .md-tabs {
+  background-color: #111111;
+  color: #ededed;
+}
+
+/* Light mode: paper monochrome */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #1f2328;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color:  #000000;
+  --md-typeset-a-color:  #1f2328;
+
+  --vrc-surface:  #ffffff;
+  --vrc-surface2: #f6f8fa;
+  --vrc-line:     #d8dee4;
+  --vrc-text:     #1f2328;
+  --vrc-muted:    #59636e;
+  --vrc-accent:   #1f2328;
+  --vrc-accent-soft: rgba(31,35,40,.06);
+  --vrc-code-bg:  #f6f8fa;
+  --vrc-ok:       #1a7f37;
+  --vrc-bad:      #cf222e;
+  --vrc-lane-client: #1f2328;
+  --vrc-lane-api:    #57606a;
+  --vrc-lane-photon: #8c959f;
+  --vrc-lane-eos:    #424a53;
+}
+[data-md-color-scheme="default"] .md-header,
+[data-md-color-scheme="default"] .md-tabs {
+  background-color: #f6f8fa;
+  color: #1f2328;
+}
