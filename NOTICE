@@ -1,0 +1,19 @@
+VRChat Ground-Truth Docs
+Copyright (c) 2026 the VRChat Ground-Truth Docs contributors.
+
+Licensed under the Creative Commons Attribution 4.0 International License
+(CC-BY-4.0). See the LICENSE file for the full text.
+
+SPDX-License-Identifier: CC-BY-4.0
+
+---
+
+Independent interoperability research and documentation. Not affiliated with,
+authorized by, or endorsed by VRChat Inc., Epic Games (EasyAntiCheat),
+Exit Games (Photon), or Unity Technologies. "VRChat", "EasyAntiCheat",
+"Photon", and "Unity" are trademarks of their respective owners, used here
+only for identification and descriptive purposes.
+
+Provided "as is", without warranty of any kind. Protocol details were observed
+against specific client builds and may be inaccurate or out of date for other
+versions.

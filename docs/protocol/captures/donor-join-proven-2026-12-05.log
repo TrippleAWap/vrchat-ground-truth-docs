@@ -1,0 +1,70 @@
+=== sizes ===
+-rw-r--r-- 1 eac eac 3202 Dec  6 04:06 /srv/eac/slots/s1/game/eac-emulator-linux.log
+-rw-r--r-- 1 eac eac 2105 Dec  6 04:06 /srv/eac/slots/s1/game/libhv.20261206.log
+-rw-r--r-- 1 eac eac  356 Dec  6 04:06 /srv/eac/slots/s1/guard.log
+===== eac-emulator-linux.log (full) =====
+﻿2026-12-06 04:06:03.923 DEBUG [388] [bootstrapper::main@81] EOSSDK-Win64-Shipping.dll Loaded
+2026-12-06 04:06:03.923 DEBUG [388] [bootstrapper::hook_winmain@62] UnityPlayer.dll WinMain=6ffffc0f8690
+2026-12-06 04:06:03.929 INFO  [388] [bootstrapper::hook_winmain@69] Created WinMain function hook
+2026-12-06 04:06:03.929 INFO  [388] [bootstrapper::hook_winmain@70] Waiting for the main process...
+2026-12-06 04:06:03.932 DEBUG [388] [handler_registry::init@28] Collected 7 handlers
+2026-12-06 04:06:03.932 DEBUG [388] [api_handler_registry::init@24] Collected 3 handlers
+2026-12-06 04:06:03.932 INFO  [388] [websocket_server::launch@79] Starting server on 7801
+2026-12-06 04:06:03.932 INFO  [388] [websocket_server::launch@84] Waiting for a connection...
+2026-12-06 04:06:04.114 DEBUG [428] [websocket_server::run_server::<lambda_1>::operator ()@30] A connection established
+2026-12-06 04:06:04.148 INFO  [388] [handshake_packet_handler::handle@7] Handshake packet: timestamp=1796529964
+2026-12-06 04:06:04.290 INFO  [388] [eos::initialize@22] EOS has been initialized successfully: productName=VRChat
+2026-12-06 04:06:04.290 INFO  [388] [eos::set_logging_callback@40] Logging callback has been set successfully
+2026-12-06 04:06:04.290 INFO  [388] [eos::set_log_level@57] Log level has been set successfully: category=2147483647, level=300
+2026-12-06 04:06:04.341 INFO  [388] [eos_platform::create_platform@34] Platform Created: product_id=a4a57ff548934dbeba0cc7c62cdf9f34, client_id=xyza78910ITit2HAPSDOzpe9gf8y9lAY
+2026-12-06 04:06:04.350 INFO  [388] [anticheat_notification::ensure_message_to_server_bound@38] AntiCheatClient_AddNotifyMessageToServer bound
+2026-12-06 04:06:04.659 INFO  [436] [login_handler::handle@64] Processing Login:
+ - Credentials
+    ApiVersion: 1
+    Type: 9
+    Token: <JWT>
+
+2026-12-06 04:06:05.374 INFO  [388] [request_login_callback@18] Login successful: 34099232
+2026-12-06 04:06:05.783 DEBUG [432] [id2string_handler::handle@22] parsed userId to str: <puid-redacted>
+2026-12-06 04:06:05.949 INFO  [444] [login_handler::handle@64] Processing Login:
+ - Credentials
+    ApiVersion: 1
+    Type: 9
+    Token: <JWT>
+
+2026-12-06 04:06:06.273 INFO  [388] [request_login_callback@18] Login successful: 34099232
+2026-12-06 04:06:06.683 DEBUG [440] [id2string_handler::handle@22] parsed userId to str: <puid-redacted>
+2026-12-06 04:06:07.371 INFO  [388] [begin_session_handler::handle@25] AntiCheat session successfully began
+===== guard.log =====
+launcher started (pid 426952)
+game pid: 427055
+EAC base: 0x7fc1d3e00000
+mprotect wrapper: EAC+0x7a948
+code cave: EAC+0x162739
+erase guard installed
+EAC mapped-image SHA-256: ce3209d6259a62cc51ec6252407548bbaa53275ea4a27a262547b207ff2d314d
+report helper: EAC+0x35446
+violation entry: EAC+0x355e0 (VM bridge to 0x7fc1d4038610)
+patches installed and verified
+===== libhv server (7801 ws + 7802 http) =====
+2026-12-06 04:06:03.936 INFO  http server listening on 0.0.0.0:7801 [HttpServer.cpp:244:http_server_run]
+2026-12-06 04:06:03.951 INFO  EventLoop started, pid=384 tid=424 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:03.951 INFO  EventLoop started, pid=384 tid=428 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:03.951 INFO  EventLoop started, pid=384 tid=416 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:03.951 INFO  EventLoop started, pid=384 tid=420 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:04.113 INFO  [100.114.163.94:55536] Upgrade: websocket [HttpHandler.cpp:1039:HttpHandler::handleUpgrade]
+2026-12-06 04:06:04.114 INFO  [384-428][100.114.163.94:55536][GET /]=>[101 Switching Protocols] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:06:04.128 INFO  http server listening on 0.0.0.0:7802 [HttpServer.cpp:244:http_server_run]
+2026-12-06 04:06:04.159 INFO  EventLoop started, pid=384 tid=444 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:04.159 INFO  EventLoop started, pid=384 tid=436 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:04.159 INFO  EventLoop started, pid=384 tid=432 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:04.159 INFO  EventLoop started, pid=384 tid=440 [HttpServer.cpp:199:loop_thread]
+2026-12-06 04:06:05.375 INFO  [384-436][100.114.163.94:33366][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:06:05.784 INFO  [384-432][100.114.163.94:33370][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:06:06.275 INFO  [384-444][100.114.163.94:33382][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:06:06.684 INFO  [384-440][100.114.163.94:33396][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:06:06.690 INFO  [384-444][100.114.163.94:33408][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:06:07.349 INFO  [384-436][100.114.163.94:33418][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:10:54.591 INFO  [384-436][100.114.163.94:32828][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:10:55.934 INFO  [384-432][100.114.163.94:32830][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]
+2026-12-06 04:10:55.956 INFO  [384-436][100.114.163.94:32842][POST /task]=>[200 OK] [HttpHandler.cpp:400:HttpHandler::onMessageComplete]

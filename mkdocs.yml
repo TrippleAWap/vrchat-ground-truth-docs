@@ -1,0 +1,117 @@
+site_name: VRChat Ground-Truth Docs
+site_description: >-
+  Capture-verified reverse-engineering notes on VRChat's network protocol,
+  wire formats, and anti-cheat transport.
+site_url: ""
+use_directory_urls: true
+docs_dir: docs
+
+theme:
+  name: material
+  icon:
+    logo: material/network
+    repo: fontawesome/brands/github
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - toc.follow
+    - content.code.copy
+    - content.code.annotate
+    - search.suggest
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.caret
+  - pymdownx.mark
+  - pymdownx.tilde
+  - pymdownx.keys
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Protocol:
+      - Overview & reading order: protocol/README.md
+      - Join sequence: protocol/vrchat-join-sequence.md
+      - Photon codes reference: protocol/photon-codes-reference.md
+      - Photon deep transport: protocol/photon-deep-transport.md
+      - Photon deep events: protocol/photon-deep-events.md
+      - Photon transport (bytes): protocol/photon-transport.md
+      - Photon serialization (bytes): protocol/photon-serialization.md
+      - VRChat on Photon: protocol/vrchat-photon.md
+      - VRChat REST API: protocol/vrchat-api.md
+      - Token capability probe: protocol/token-capability-probe-2026-12-18.md
+      - Movement & avatars: protocol/vrchat-movement-avatars.md
+      - Unity AssetBundle: protocol/unity-assetbundle.md
+      - Client behavior: protocol/client-behavior.md
+      - OSC interface: protocol/vrchat-osc.md
+      - EAC transport: protocol/vrchat-eac.md
+  - Binary formats:
+      - Index: formats/README.md
+      - Photon transport: formats/photon-transport.md
+      - Photon serialization: formats/photon-serialization.md
+      - Photon messages: formats/photon-messages.md
+      - VRChat events: formats/vrchat-events.md
+      - VRChat movement: formats/vrchat-movement.md
+      - Unity AssetBundle: formats/unity-assetbundle.md
+  - Capture provenance:
+      - Runtime capture (2026-12-04): protocol/runtime-capture-2026-12-04.md
+      - MITM (2026-12-06): protocol/vrchat-mitm-2026-12-06.md
+      - Photon wire reference (2026-12-06): protocol/photon-wire-reference-2026-12-06.md
+      - op231 to op226 flow (2026-12-07): protocol/captures/op231-op226-flow-2026-12-07.md
+  - EasyAntiCheat:
+      - Quickstart: EAC_QUICKSTART.md
+      - Integration: EAC_INTEGRATION.md
+      - Proxy architecture: EAC_PROXY_ARCHITECTURE.md
+      - Implementation summary: EAC_IMPLEMENTATION_SUMMARY.md
+      - Next steps: EAC_NEXT_STEPS.md
+      - Donor on WSL: EAC_DONOR_WSL.md
+      - Linux host findings: EAC_HOST_LINUX_FINDINGS.md
+  - Client internals:
+      - Rendering: rendering.md
+      - Live test notes: live-test.md
+      - MelonLoader / IL2CPP port: melonloader-il2cpp-port.md
+  - Project:
+      - Coding rules: coding-rules.md
