@@ -96,3 +96,44 @@
   background-color: #f6f8fa;
   color: #1f2328;
 }
+
+/* ===================================================================== */
+/*  Tables: wrap long URLs/code instead of letting one column hog the    */
+/*  width, and drag handles to resize columns (javascripts/table-resize) */
+/* ===================================================================== */
+.md-typeset table:not([class]) td,
+.md-typeset table:not([class]) th {
+  overflow-wrap: anywhere;
+}
+.md-typeset table:not([class]) td code {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.md-typeset table:not([class]) th { position: relative; }
+.md-typeset .col-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 1;
+}
+.md-typeset .col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  left: 4px;
+  width: 1px;
+  background: var(--md-default-fg-color--lightest);
+  transition: background .15s;
+}
+.md-typeset .col-resizer:hover::after,
+.md-typeset table.col-resizing .col-resizer::after {
+  background: var(--md-default-fg-color--light);
+  width: 2px;
+}
+.md-typeset table.col-resizing { user-select: none; cursor: col-resize; }

@@ -48,6 +48,7 @@ extra_css:
 
 extra_javascript:
   - javascripts/joinflow.js
+  - javascripts/table-resize.js
 
 markdown_extensions:
   - abbr
