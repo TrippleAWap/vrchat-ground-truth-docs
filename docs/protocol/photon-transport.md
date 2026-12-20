@@ -387,13 +387,16 @@ type 6 exactly like the legacy init — code path is the same `WriteInitRequest`
 
 ### 6.3 Connection sequence (UDP)
 
-```
-C→S  [hdr peerId=FFFF] CONNECT(ch FF, seq 1, 32B params)
-S→C  [hdr peerId=0?]  ACK(seq 1) + VERIFYCONNECT(ch FF, peerId=N, params)
-C→S  [hdr peerId=N]   ACK(VerifyConnect seq) + SENDRELIABLE(ch 0, seq 1, Init)
-S→C                   ACK + SENDRELIABLE(InitResponse F3 01 ...)
-C→S                   ACK + SERVERTIME(ch FF)
-... application: optional ExchangeKeys (InternalOperationRequest op 0), then Authenticate (op 230) etc.
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Server
+    C->>S: [hdr peerId=FFFF] CONNECT<br/>ch FF · seq 1 · 32 B params
+    S->>C: [hdr peerId=0?] ACK(seq 1) + VERIFYCONNECT<br/>ch FF · peerId=N · params
+    C->>S: [hdr peerId=N] ACK(VerifyConnect seq)<br/>+ SENDRELIABLE (ch 0 · seq 1 · Init)
+    S->>C: ACK + SENDRELIABLE (InitResponse F3 01 …)
+    C->>S: ACK + SERVERTIME (ch FF)
+    Note over C,S: application: optional ExchangeKeys<br/>(InternalOperationRequest op 0),<br/>then Authenticate (op 230) etc.
 ```
 [confirmed: M/EnetPeer.cs, M/PeerBase.cs; vector V1 shows server ACK+VerifyConnect in one datagram]
 

@@ -71,25 +71,32 @@ whether the 2026 client still calls them.
 
 ### 2.1 Overview (one join, current client)
 
-```
-API   GET /instances/{worldId}:{instanceId}            (instance info, photonRegion, capacity)   [uncertain order]
-API   GET /worlds/{worldId} → download bundle            (vrchat-api.md §3.3)
-NS    UDP connect ns.photonengine.io:27000               (only once per session or region)
-NS      ExchangeKeys (DH) → payload-encrypted op 231 AuthenticateOnce
-NS      ← response: 230 master address, 221 token, 192 EncryptionData{0:13,1:secret1,2:secret2}
-NS    disconnect
-MS    UDP connect <master>:27001, init carries the token
-MS      ← server enables GCM, sends the first encrypted datagram; client follows
-MS      ← Authenticate response (no client auth op is sent)
-MS      op 226 JoinGame #1  {255: location, 215: 1}
-MS      ← response: 230 game server address
-MS    disconnect
-API   fetch instance join token (JWE)                     §2.4
-GS    UDP connect <game>:27002, init carries the token, GCM as above
-GS      ← Authenticate response
-GS      op 226 JoinGame #2  {191,215,232,241,248(+JWE),249,250,255}
-GS      ← response: 254 own actorNr, 249 actor props, 252 actor list, 248 room props
-GS      raise {244:34}, 202 instantiate, sync requests, …   §2.6
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as VRChat API
+    participant NS as NameServer
+    participant MS as Master
+    participant GS as GameServer
+    C->>API: GET /instances/{worldId}:{instanceId}<br/>instance info, photonRegion, capacity
+    Note right of API: [uncertain order]
+    C->>API: GET /worlds/{worldId}<br/>→ download bundle (vrchat-api.md §3.3)
+    C->>NS: UDP connect ns.photonengine.io:27000<br/>only once per session or region
+    C->>NS: ExchangeKeys (DH)<br/>→ payload-encrypted op 231 AuthenticateOnce
+    NS-->>C: 230 master address, 221 token,<br/>192 EncryptionData {0:13, 1:secret1, 2:secret2}
+    C-xNS: disconnect
+    C->>MS: UDP connect {master}:27001<br/>Init carries the token
+    MS-->>C: server enables GCM, sends the first<br/>encrypted datagram (client follows)
+    MS-->>C: Authenticate response<br/>(no client auth op is sent)
+    C->>MS: op 226 JoinGame #35;1 {255: location, 215: 1}
+    MS-->>C: 230 game server address
+    C-xMS: disconnect
+    C->>API: fetch instance join token (JWE), §2.4
+    C->>GS: UDP connect {game}:27002<br/>Init carries the token, GCM as above
+    GS-->>C: Authenticate response
+    C->>GS: op 226 JoinGame #35;2<br/>{191, 215, 232, 241, 248 (+JWE), 249, 250, 255}
+    GS-->>C: 254 own actorNr, 249 actor props,<br/>252 actor list, 248 room props
+    C->>GS: raise {244:34}, 202 instantiate,<br/>sync requests, … (§2.6)
 ```
 
 Each step and its sources follow below.

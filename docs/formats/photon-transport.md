@@ -54,15 +54,18 @@ Send* payload (types 6, 7, 11, 14, or a reassembled 8/15 message)
 
 ### Handshake sequence
 
-```
-C→S  peerId=-1  CONNECT        ch FF, flags 1, seq 1, ConnectParams (32 B)
-S→C             ACK(seq 1) + VERIFYCONNECT(ch FF, peerId N, echoed params)
-C→S  peerId=N   ACK(VerifyConnect) + SENDRELIABLE(ch 0, seq 1, Init "F3 00 …")
-                (randomized sequence numbers, if enabled, are applied after the Init is queued)
-S→C             ACK + SENDRELIABLE(ch 0, "F3 01 …" InitResponse)  → session established
-C→S             ACK + SERVERTIME(ch FF)
-… optional ExchangeKeys (F3 06, op 0), then Authenticate etc.
-… datagram encryption: client switches only after the server's first 0x01 datagram
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Server
+    C->>S: CONNECT<br/>peerId −1 · ch FF · flags 1 · seq 1 · ConnectParams (32 B)
+    S->>C: ACK(seq 1) + VERIFYCONNECT<br/>ch FF · peerId N · echoed params
+    C->>S: ACK(VerifyConnect) + SENDRELIABLE<br/>ch 0 · seq 1 · Init "F3 00 …"
+    Note over C: randomized sequence numbers, if enabled,<br/>are applied after the Init is queued
+    S->>C: ACK + SENDRELIABLE<br/>ch 0 · "F3 01 …" InitResponse
+    Note over C,S: session established
+    C->>S: ACK + SERVERTIME (ch FF)
+    Note over C,S: then optional ExchangeKeys (F3 06, op 0), Authenticate, …<br/>datagram encryption: the client switches only<br/>after the server's first 0x01 datagram
 ```
 
 ### Channels and sequencing

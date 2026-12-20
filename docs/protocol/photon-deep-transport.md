@@ -26,12 +26,15 @@ Related: [`photon-transport.md`](photon-transport.md) (byte-level),
 VRChat talks to **three** Photon endpoints in sequence, and they do **not** all use the
 same transport:
 
-```
-                 WSS :443                      WSS :443                    UDP :27001/:27002
-  VRChat client ───────────▶ NameServer ──────────────▶ Master ─────────────────▶ GameServer
-  (ns.photonengine.io)      op231 AuthOnce            op225/226 matchmake        op226 JoinGame #2
-                            → region address          → game-server address      → in-world
-   ConnectionProtocol=        WebSocketSecure(5)        WebSocketSecure(5)          Udp(0)
+```mermaid
+flowchart TB
+    C["<b>VRChat client</b>"]
+    NS["<b>NameServer</b><br/>ns.photonengine.io<br/>op231 AuthenticateOnce<br/>→ region Master address"]
+    MS["<b>Master</b><br/>op225/226 matchmaking<br/>→ GameServer address"]
+    GS["<b>GameServer</b><br/>op226 JoinGame #2<br/>→ in-world"]
+    C -- "WSS :443<br/>WebSocketSecure(5)" --> NS
+    NS -- "WSS :443<br/>WebSocketSecure(5)" --> MS
+    MS -- "UDP :27001 / :27002<br/>Udp(0)" --> GS
 ```
 
 - **NameServer** — `wss://ns.photonengine.io` (and regional `ns-usw.photonengine.io`),

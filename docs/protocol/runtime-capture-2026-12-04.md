@@ -64,18 +64,23 @@ GET /api/1/instances/wrld_<id>:<n>~region(<r>)
 
 ## Confirmed — join state machine order (from the client log, one real join)
 
-```
-Destination requested / fetching / set  {worldId:instanceId~tags}
-  → GET /api/1/instances/{worldId:instanceId~tags}          (REST instance fetch)
-  → Beginning room transition → Transitioning to room → OnLeftRoom
-  → OnConnectedToMaster  (current region, e.g. usw)
-  → Requesting join token                                    ([Behaviour]; see gaps — source unconfirmed)
-  → Switching to network region <r>  (if instance region ≠ connected region)
-        ↳ EAC session cycles: AntiCheat EndSession → BeginSession
-  → OnCustomAuthenticationResponse                           (custom auth OK on target region)
-  → OnConnectedToMaster (target region) → Entering Room: {worldName}
-  → Joining or Creating Room  (OpJoinOrCreateRoom, op 226)
-  → Successfully joined room
+```mermaid
+flowchart TD
+    A["Destination requested / fetching / set<br/>{worldId:instanceId~tags}"]
+    B["GET /api/1/instances/{worldId:instanceId~tags}<br/><i>REST instance fetch</i>"]
+    C["Beginning room transition → Transitioning to room → OnLeftRoom"]
+    D["OnConnectedToMaster<br/><i>current region, e.g. usw</i>"]
+    E["Requesting join token<br/><i>[Behaviour], source unconfirmed (see gaps)</i>"]
+    R{"instance region ≠<br/>connected region?"}
+    S["Switching to network region<br/><i>EAC session cycles: AntiCheat EndSession → BeginSession</i>"]
+    F["OnCustomAuthenticationResponse<br/><i>custom auth OK on target region</i>"]
+    G["OnConnectedToMaster (target region)<br/>→ Entering Room: {worldName}"]
+    H["Joining or Creating Room<br/><i>OpJoinOrCreateRoom, op 226</i>"]
+    I["Successfully joined room"]
+    A --> B --> C --> D --> E --> R
+    R -- yes --> S --> F
+    R -- no --> F
+    F --> G --> H --> I
 ```
 A region switch happens whenever the instance's `~region(..)` differs from the region the client's Master is
 on, and it recycles the EAC anti-cheat session. `OnCustomAuthenticationResponse` (success) is confirmed here

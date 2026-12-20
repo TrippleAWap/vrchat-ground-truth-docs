@@ -54,11 +54,13 @@ ParameterTable = u8 count | count × struct PhotonParameter (u8 key = enum Photo
 
 VRChat session flow:
 
-```
-NameServer : [Internal op 0 ExchangeKeys] → op 231 AuthenticateOnce (full form)
-Master     : token via Init (or op 231 {221}) → op 226 JoinGame #1 {255, 215}
-GameServer : token via Init (or op 231 {221}) → op 226 JoinGame #2 (8 params)
-in room    : op 253 RaiseEvent (VRChat events) / ev 255, 254, 253 / op 254 Leave
+```mermaid
+flowchart TB
+    NS["<b>NameServer</b><br/>[Internal op 0 ExchangeKeys]<br/>→ op 231 AuthenticateOnce (full form)"]
+    MS["<b>Master</b><br/>token via Init (or op 231 {221})<br/>→ op 226 JoinGame #1 {255, 215}"]
+    GS["<b>GameServer</b><br/>token via Init (or op 231 {221})<br/>→ op 226 JoinGame #2 (8 params)"]
+    R["<b>In room</b><br/>op 253 RaiseEvent (VRChat events)<br/>ev 255 / 254 / 253 · op 254 Leave"]
+    NS --> MS --> GS --> R
 ```
 
 ## Enums
