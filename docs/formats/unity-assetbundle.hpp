@@ -12,8 +12,10 @@
 //          (major, minor, patch) parsed from strings such as "2022.3.22f1" ("5.x.x" and
 //          "0.0.0" do not parse). VRChat ships Unity 2022.3.22f1, so archive v8 and v22
 //          are the paths that matter; other branches are documented where known.
-//          Out of scope: VRChat SDK MonoBehaviour payloads (scene descriptor, spawn points;
-//          TODO), export / re-serialization, the legacy archive layout below archive v6
+//          Also: the Avatar asset (class 90) model, HumanBodyBones and the 95 muscles, and the
+//          VRChat SDK MonoBehaviours VRCAvatarDescriptor, VRC_SceneDescriptor (spawn points) and
+//          PipelineManager (docs/protocol/vrchat-movement-avatars.md §3, §4).
+//          Out of scope: export / re-serialization, the legacy archive layout below archive v6
 //          (UnityWeb/UnityRaw, see docs/protocol/unity-assetbundle.md §2.6), SerializedFile
 //          v23+ TypeTree nodes (TODO), class layouts read without a TypeTree (TODO).
 // Order:   UnityFS (BundleHeader, BlocksInfo, StorageBlock, DirectoryNode) and
@@ -31,7 +33,12 @@
 // Sources: docs/protocol/unity-assetbundle.md (research notes on the third-party readers
 //          AssetStudio, UnityPy, AssetRipper, with per-claim confidence tags). No real
 //          bundle has been checked against this header (TODO, see the page's open questions).
-// History: 2026-12-21 converted from unity-assetbundle.md to a plain C++ header; no layout changes
+//          docs/protocol/vrchat-movement-avatars.md §3-§4 (AssetStudio Avatar.cs, UnityCsReference
+//          2022.3, VRChat SDK prefabs and scenes, ClientSim).
+// History: 2026-12-21 added Avatar (class 90) model, HumanBodyBones, HumanMuscle, VrcSpawnOrder,
+//                     VrcSpawnOrientation, VrcRespawnHeightBehaviour, VrcPipelineManagerContentType,
+//                     VrcSceneDescriptor, PipelineManager and the VRCAvatarDescriptor field list
+//          2026-12-21 converted from unity-assetbundle.md to a plain C++ header; no layout changes
 #pragma once
 #include <array>
 #include <cstddef>            // offsetof
@@ -121,6 +128,205 @@ enum class ClassID : std::int32_t {
     TerrainCollider     = 154,    // TODO layout not documented
     LightmapSettings    = 157,
     RectTransform       = 224,    // subclass of Transform; starts with the Transform fields
+};
+
+// UnityEngine.HumanBodyBones (the public C# enum). NOT the serialized (native) human-bone order:
+// the bindings convert with GetBoneIndexFromMono / ToMono. [uncertain] native order = this body list
+// with UpperChest after Chest (index 9), 25 body bones, fingers held in Hand.m_HandBoneIndex (15 each);
+// verify by resolving names through Avatar.m_TOS.
+// docs/protocol/vrchat-movement-avatars.md §3.3 (UnityCsReference 2022.3 Avatar.bindings.cs)
+enum class HumanBodyBones : std::int32_t {
+    Hips                    = 0,
+    LeftUpperLeg            = 1,
+    RightUpperLeg           = 2,
+    LeftLowerLeg            = 3,
+    RightLowerLeg           = 4,
+    LeftFoot                = 5,
+    RightFoot               = 6,
+    Spine                   = 7,
+    Chest                   = 8,
+    Neck                    = 9,
+    Head                    = 10,
+    LeftShoulder            = 11,
+    RightShoulder           = 12,
+    LeftUpperArm            = 13,
+    RightUpperArm           = 14,
+    LeftLowerArm            = 15,
+    RightLowerArm           = 16,
+    LeftHand                = 17,
+    RightHand               = 18,
+    LeftToes                = 19,
+    RightToes               = 20,
+    LeftEye                 = 21,
+    RightEye                = 22,
+    Jaw                     = 23,
+    LeftThumbProximal       = 24,
+    LeftThumbIntermediate   = 25,
+    LeftThumbDistal         = 26,
+    LeftIndexProximal       = 27,
+    LeftIndexIntermediate   = 28,
+    LeftIndexDistal         = 29,
+    LeftMiddleProximal      = 30,
+    LeftMiddleIntermediate  = 31,
+    LeftMiddleDistal        = 32,
+    LeftRingProximal        = 33,
+    LeftRingIntermediate    = 34,
+    LeftRingDistal          = 35,
+    LeftLittleProximal      = 36,
+    LeftLittleIntermediate  = 37,
+    LeftLittleDistal        = 38,
+    RightThumbProximal      = 39,
+    RightThumbIntermediate  = 40,
+    RightThumbDistal        = 41,
+    RightIndexProximal      = 42,
+    RightIndexIntermediate  = 43,
+    RightIndexDistal        = 44,
+    RightMiddleProximal     = 45,
+    RightMiddleIntermediate = 46,
+    RightMiddleDistal       = 47,
+    RightRingProximal       = 48,
+    RightRingIntermediate   = 49,
+    RightRingDistal         = 50,
+    RightLittleProximal     = 51,
+    RightLittleIntermediate = 52,
+    RightLittleDistal       = 53,
+    UpperChest              = 54,
+    LastBone                = 55,
+};
+
+// Muscle index in HumanPose.muscles (float[95]), Unity order (enums BodyDof, HeadDof, LegDof, ArmDof,
+// FingerDof, Dof). Values normalised: 0 rest pose, +-1 the configured limits [uncertain]. HumanPose =
+// {Vector3 bodyPosition; Quaternion bodyRotation; float[95] muscles}, the same triple as VRChat's
+// PoseMuscleData (vrchat-movement.hpp).
+// docs/protocol/vrchat-movement-avatars.md §3.3 (UnityCsReference 2022.3 Avatar.bindings.cs, HumanPoseHandler.bindings.cs)
+enum class HumanMuscle : std::int32_t {
+    SpineFrontBack                    = 0, // Body
+    SpineLeftRight                    = 1,
+    SpineRollLeftRight                = 2,
+    ChestFrontBack                    = 3,
+    ChestLeftRight                    = 4,
+    ChestRollLeftRight                = 5,
+    UpperChestFrontBack               = 6,
+    UpperChestLeftRight               = 7,
+    UpperChestRollLeftRight           = 8,
+    NeckFrontBack                     = 9, // Head
+    NeckLeftRight                     = 10,
+    NeckRollLeftRight                 = 11,
+    HeadFrontBack                     = 12,
+    HeadLeftRight                     = 13,
+    HeadRollLeftRight                 = 14,
+    LeftEyeDownUp                     = 15,
+    LeftEyeInOut                      = 16,
+    RightEyeDownUp                    = 17,
+    RightEyeInOut                     = 18,
+    JawDownUp                         = 19,
+    JawLeftRight                      = 20,
+    LeftUpperLegFrontBack             = 21, // Left leg
+    LeftUpperLegInOut                 = 22,
+    LeftUpperLegRollInOut             = 23,
+    LeftLegCloseOpen                  = 24,
+    LeftLegRollInOut                  = 25,
+    LeftFootCloseOpen                 = 26,
+    LeftFootInOut                     = 27,
+    LeftToesUpDown                    = 28,
+    RightUpperLegFrontBack            = 29, // Right leg
+    RightUpperLegInOut                = 30,
+    RightUpperLegRollInOut            = 31,
+    RightLegCloseOpen                 = 32,
+    RightLegRollInOut                 = 33,
+    RightFootCloseOpen                = 34,
+    RightFootInOut                    = 35,
+    RightToesUpDown                   = 36,
+    LeftShoulderDownUp                = 37, // Left arm
+    LeftShoulderFrontBack             = 38,
+    LeftArmDownUp                     = 39,
+    LeftArmFrontBack                  = 40,
+    LeftArmRollInOut                  = 41,
+    LeftForeArmCloseOpen              = 42,
+    LeftForeArmRollInOut              = 43,
+    LeftHandDownUp                    = 44,
+    LeftHandInOut                     = 45,
+    RightShoulderDownUp               = 46, // Right arm
+    RightShoulderFrontBack            = 47,
+    RightArmDownUp                    = 48,
+    RightArmFrontBack                 = 49,
+    RightArmRollInOut                 = 50,
+    RightForeArmCloseOpen             = 51,
+    RightForeArmRollInOut             = 52,
+    RightHandDownUp                   = 53,
+    RightHandInOut                    = 54,
+    LeftThumbProximalDownUp           = 55, // Left fingers
+    LeftThumbProximalInOut            = 56,
+    LeftThumbIntermediateCloseOpen    = 57,
+    LeftThumbDistalCloseOpen          = 58,
+    LeftIndexProximalDownUp           = 59,
+    LeftIndexProximalInOut            = 60,
+    LeftIndexIntermediateCloseOpen    = 61,
+    LeftIndexDistalCloseOpen          = 62,
+    LeftMiddleProximalDownUp          = 63,
+    LeftMiddleProximalInOut           = 64,
+    LeftMiddleIntermediateCloseOpen   = 65,
+    LeftMiddleDistalCloseOpen         = 66,
+    LeftRingProximalDownUp            = 67,
+    LeftRingProximalInOut             = 68,
+    LeftRingIntermediateCloseOpen     = 69,
+    LeftRingDistalCloseOpen           = 70,
+    LeftLittleProximalDownUp          = 71,
+    LeftLittleProximalInOut           = 72,
+    LeftLittleIntermediateCloseOpen   = 73,
+    LeftLittleDistalCloseOpen         = 74,
+    RightThumbProximalDownUp          = 75, // Right fingers
+    RightThumbProximalInOut           = 76,
+    RightThumbIntermediateCloseOpen   = 77,
+    RightThumbDistalCloseOpen         = 78,
+    RightIndexProximalDownUp          = 79,
+    RightIndexProximalInOut           = 80,
+    RightIndexIntermediateCloseOpen   = 81,
+    RightIndexDistalCloseOpen         = 82,
+    RightMiddleProximalDownUp         = 83,
+    RightMiddleProximalInOut          = 84,
+    RightMiddleIntermediateCloseOpen  = 85,
+    RightMiddleDistalCloseOpen        = 86,
+    RightRingProximalDownUp           = 87,
+    RightRingProximalInOut            = 88,
+    RightRingIntermediateCloseOpen    = 89,
+    RightRingDistalCloseOpen          = 90,
+    RightLittleProximalDownUp         = 91,
+    RightLittleProximalInOut          = 92,
+    RightLittleIntermediateCloseOpen  = 93,
+    RightLittleDistalCloseOpen        = 94,
+    Count                             = 95, // HumanTrait.MuscleCount = Dof.LastDof
+};
+
+// VRC_SceneDescriptor.spawnOrder. Numbering from the SDK2 source; [uncertain] that SDK3 kept the
+// values (an SDK3 example scene's spawnOrder 2 agrees with SDK2's default Random).
+// docs/protocol/vrchat-movement-avatars.md §4.2
+enum class VrcSpawnOrder : std::int32_t {
+    First      = 0, // spawns[0]
+    Sequential = 1, // spawns[counter], counter = (counter + 1) % len, starts at 0
+    Random     = 2, // spawns[uniform int in [0, len)]
+    Demo       = 3, // spawns[0]
+};
+
+// VRC_SceneDescriptor.spawnOrientation. Same provenance as VrcSpawnOrder.
+// docs/protocol/vrchat-movement-avatars.md §4.2, §4.3
+enum class VrcSpawnOrientation : std::int32_t {
+    Default                   = 0, // take the spawn transform's rotation
+    AlignPlayerWithSpawnPoint = 1, // take the spawn transform's rotation
+    AlignRoomWithSpawnPoint   = 2, // centre the VR playspace on the spawn
+};
+
+// VRC_SceneDescriptor.ObjectBehaviourAtRespawnHeight: what happens to pickups below RespawnHeightY.
+// Same provenance as VrcSpawnOrder. docs/protocol/vrchat-movement-avatars.md §4.2
+enum class VrcRespawnHeightBehaviour : std::int32_t {
+    Respawn = 0,
+    Destroy = 1,
+};
+
+// PipelineManager.contentType. docs/protocol/vrchat-movement-avatars.md §4.1
+enum class VrcPipelineManagerContentType : std::int32_t {
+    Avatar = 0,
+    World  = 1,
 };
 
 // Bit mask; TypeTreeNode.meta_flag. Other bits are not covered here.
@@ -1068,4 +1274,184 @@ struct MeshCollider {
     std::uint8_t m_Convex;                           // bool; default false
 };
 
+
+// ---------------------------------------------------------------------------------------
+// Avatar asset (class 90). TypeTree models like the classes above; the field list is the
+// AssetStudio fallback for Unity >= 2018.2: prefer the bundle's TypeTree where present.
+// docs/protocol/vrchat-movement-avatars.md §3.2 (AssetStudio Classes/Avatar.cs)
+// ---------------------------------------------------------------------------------------
+
+// Unity xform: translation, rotation, scale.
+struct AvatarXform {
+    float t[3];                                      // vec3
+    float q[4];                                      // vec4 quaternion
+    float s[3];                                      // vec3
+};
+
+struct AvatarLimit {
+    float m_Min[3];                                  // radians
+    float m_Max[3];                                  // radians
+};
+
+// Per-bone muscle frame. [uncertain] community reconstruction of the muscle -> rotation step (§3.4):
+// per axis k (x twist, y, z): angle[k] = m * (m >= 0 ? m_Max[k] : -m_Min[k]) * m_Sgn[k];
+// q = swing(z, y) then twist(x); localRot = m_PreQ * q * inverse(m_PostQ).
+struct AvatarAxes {
+    float       m_PreQ[4];
+    float       m_PostQ[4];
+    float       m_Sgn[3];
+    AvatarLimit m_Limit;
+    float       m_Length;
+    std::uint32_t m_Type;
+};
+
+struct AvatarSkeletonNode {
+    std::int32_t m_ParentId;
+    std::int32_t m_AxesId;                           // index into Skeleton.m_AxesArray
+};
+
+struct AvatarSkeleton {
+    std::vector<AvatarSkeletonNode> m_Node;          // TypeTreeArray
+    std::vector<std::uint32_t>      m_ID;            // TypeTreeArray; CRC32 of the transform path, resolved by Avatar.m_TOS
+    std::vector<AvatarAxes>         m_AxesArray;     // TypeTreeArray
+};
+
+struct AvatarSkeletonPose {
+    std::vector<AvatarXform> m_X;                    // TypeTreeArray; one local transform per skeleton node
+};
+
+struct AvatarHand {
+    std::vector<std::int32_t> m_HandBoneIndex;       // TypeTreeArray; 15 entries
+};
+
+struct AvatarHuman {
+    AvatarXform               m_RootX;               // relates body position (centre of mass) to the hips [uncertain]
+    AvatarSkeleton            m_Skeleton;            // humanoid sub-skeleton
+    AvatarSkeletonPose        m_SkeletonPose;        // reference (T-pose) local transforms
+    AvatarHand                m_LeftHand;
+    AvatarHand                m_RightHand;
+    std::vector<std::int32_t> m_HumanBoneIndex;      // human bone slot -> index into m_Skeleton, -1 if unmapped
+    std::vector<float>        m_HumanBoneMass;
+    float                     m_Scale;               // body position is normalised by this [uncertain]
+    float                     m_ArmTwist;
+    float                     m_ForeArmTwist;
+    float                     m_UpperLegTwist;
+    float                     m_LegTwist;
+    float                     m_ArmStretch;
+    float                     m_LegStretch;
+    float                     m_FeetSpacing;
+    std::uint8_t              m_HasLeftHand;         // bool
+    std::uint8_t              m_HasRightHand;        // bool
+    std::uint8_t              m_HasTDoF;             // bool
+};
+
+struct AvatarConstant {
+    AvatarSkeleton            m_AvatarSkeleton;
+    AvatarSkeletonPose        m_AvatarSkeletonPose;
+    AvatarSkeletonPose        m_DefaultPose;
+    std::vector<std::uint32_t> m_SkeletonNameIDArray;
+    AvatarHuman               m_Human;
+    std::vector<std::int32_t> m_HumanSkeletonIndexArray;        // human skeleton node -> avatar skeleton node
+    std::vector<std::int32_t> m_HumanSkeletonReverseIndexArray;
+    std::int32_t              m_RootMotionBoneIndex;
+    AvatarXform               m_RootMotionBoneX;
+    std::vector<std::uint8_t> root_motion_rest;      // TODO: then root-motion Skeleton, SkeletonPose and i32[] data; field names and
+                                                     // order not in the note (types only). Read through the TypeTree
+};
+
+// Class 90, referenced by Animator (95) m_Avatar. Starts with the NamedObject m_Name.
+struct Avatar {
+    std::string                       m_Name;        // AlignedString
+    std::uint32_t                     m_AvatarSize;
+    AvatarConstant                    m_Avatar;
+    TypeTreeMap<std::uint32_t, std::string> m_TOS;   // CRC32(path) -> transform path below the Animator's GameObject
+};
+
+// ---------------------------------------------------------------------------------------
+// VRChat SDK MonoBehaviours (class 114). After the MonoBehaviour header (m_GameObject PPtr,
+// m_Enabled u8 + align, m_Script PPtr, m_Name string). Identify the script through m_Script ->
+// MonoScript m_ClassName / m_Namespace / m_AssemblyName, or by the TypeTree field names. The field
+// set changes between SDK releases: read by name through the TypeTree, never by fixed offsets.
+// ---------------------------------------------------------------------------------------
+
+// VRCAvatarDescriptor serialized field names, in order, from an SDK3 avatar prefab
+// (modular-avatar MinimalAvatarVRC.prefab). Only ViewPosition (Vector3) matters for rendering: its y is
+// the prefab eye height; avatarScale = targetEyeHeight / ViewPosition.y applied as the root localScale
+// (target eye height clamped 0.1-100 m by Udon, 0.2-5 m by the menu). [uncertain] with the avatarEyeHeight
+// player property in mm: scale = (avatarEyeHeight / 1000) / ViewPosition.y.
+// docs/protocol/vrchat-movement-avatars.md §3.1
+inline constexpr const char* kVrcAvatarDescriptorFields[] = {
+    "Name", "ViewPosition", "Animations", "ScaleIPD", "lipSync", "lipSyncJawBone", "lipSyncJawClosed",
+    "lipSyncJawOpen", "VisemeSkinnedMesh", "MouthOpenBlendShapeName", "VisemeBlendShapes", "unityVersion",
+    "portraitCameraPositionOffset", "portraitCameraRotationOffset", "networkIDs", "customExpressions",
+    "expressionsMenu", "expressionParameters", "enableEyeLook", "customEyeLookSettings",
+    "customizeAnimationLayers", "baseAnimationLayers", "specialAnimationLayers", "AnimationPreset",
+    "animationHashSet", "autoFootsteps", "autoLocomotion", "collider_head", "collider_torso",
+    "collider_footR", "collider_footL", "collider_handR", "collider_handL",
+    // the note writes the last eight as collider_finger{Index,Middle,Ring,Little}{L,R}; [uncertain] this expansion order
+    "collider_fingerIndexL", "collider_fingerIndexR", "collider_fingerMiddleL", "collider_fingerMiddleR",
+    "collider_fingerRingL", "collider_fingerRingR", "collider_fingerLittleL", "collider_fingerLittleR",
+};
+
+// VRC_SceneDescriptor (VRC.SDKBase; SDK3 subclass VRCSceneDescriptor in VRC.SDK3.Components /
+// VRCSDK3.dll [uncertain]). One per world (VRC_SceneDescriptor.Instance). Fields 1-13 in order from a
+// Unity 2022.3.22f1 SDK3 scene (VRCLightVolumes Example.unity), the example values in comments.
+// [uncertain] the byte encoding of fields 1-7 is derived from Unity rules, not dumped from a .vrcw;
+// whether world bundles carry TypeTrees at all is open.
+// Spawn: spawns[i] is a PPtr<Transform> in the same file (m_FileID 0 [uncertain]); compose m_LocalPosition,
+// m_LocalRotation, m_LocalScale up the m_Father chain. Player forward is +Z, up +Y. Selection (ClientSim
+// GetSpawnPoint): empty or spawns[0] null -> no spawn; First, Demo or a remote player -> spawns[0]; else per
+// VrcSpawnOrder. spawnRadius then offsets randomly (distribution unspecified). Example spawn:
+// m_LocalPosition {0, 0.5, -0.058}, m_LocalRotation {-0, 1, -0, 0.0000029504295} (180 degree yaw).
+// docs/protocol/vrchat-movement-avatars.md §4.1-§4.3
+struct VrcSceneDescriptor {
+    std::vector<UnityPPtr>    spawns;                // 1  i32 count, then PPtr<Transform> each (12 bytes); example 1 entry
+    float                     spawnRadius;           // 2  0 = exact
+    VrcSpawnOrder             spawnOrder;            // 3  i32; example 2
+    VrcSpawnOrientation       spawnOrientation;      // 4  i32; example 0
+    UnityPPtr                 ReferenceCamera;       // 5  PPtr<GameObject>; its Camera gives far clip and clear colour
+                                                     //    (ClientSim clamps near clip to 0.01-0.05)
+    float                     RespawnHeightY;        // 6  example -10 (SDK2 default -100); below it the player respawns
+    VrcRespawnHeightBehaviour ObjectBehaviourAtRespawnHeight; // 7 i32; example 0
+    std::uint8_t              ForbidUserPortals;     // 8  bool; example 0
+    std::uint32_t             interactThruLayers;    // 9  LayerMask bits; example 0
+    std::uint8_t              autoSpatializeAudioSources; // 10 bool; example 0
+    float                     gravity[3];            // 11 example (0, -9.81, 0)
+    std::vector<std::uint8_t> layerCollisionArr;     // 12 bool[], 32 x 32 = 1024
+    std::int32_t              capacity;              // 13 example 0
+    std::uint8_t              contentSex;            // 14 bool
+    std::uint8_t              contentViolence;       // 15 bool
+    std::uint8_t              contentGore;           // 16 bool
+    std::uint8_t              contentOther;          // 17 bool
+    std::uint8_t              releasePublic;         // 18 bool
+    std::string               unityVersion;          // 19 AlignedString; example "2022.3.22f1"
+    std::vector<std::uint8_t> udonProducts;          // 20 array, example []; element type TODO, raw TypeTree subtree
+    std::string               Name;                  // 21 AlignedString; obsolete
+    std::uint8_t              NSFW;                  // 22 bool; obsolete
+    float                     SpawnPosition[3];      // 23 Vector3, example (0, 0, 0); legacy, not the spawn
+    UnityPPtr                 SpawnLocation;         // 24 PPtr<Transform>, example null; legacy
+    float                     DrawDistance;          // 25
+    std::uint8_t              useAssignedLayers;     // 26 bool
+    std::vector<UnityPPtr>    DynamicPrefabs;        // 27 PPtr array; deprecated
+    std::vector<UnityPPtr>    DynamicMaterials;      // 28 PPtr array; deprecated
+    std::vector<std::uint8_t> lightmap_fields;       // 29-31 LightMapsNear, LightMapsFar, LightMode: types TODO, raw TypeTree subtrees
+    std::vector<std::uint8_t> render_fields;         // 32-52 RenderAmbient*, RenderFog*, RenderHaloStrength, RenderFlare*,
+                                                     //   RenderCustomReflection, RenderDefaultReflection*, RenderReflection*, RenderSkybox:
+                                                     //   snapshot of RenderSettings (RenderAmbientProbe is 27 x f32); names and types
+                                                     //   TODO, raw TypeTree subtrees
+    std::vector<std::pair<std::int32_t, UnityPPtr>> NetworkIDs; // 53 array of (id, GameObject) pairs; [uncertain] id type i32
+    float                     portraitCameraPositionOffset[3]; // 54 Vector3
+    float                     portraitCameraRotationOffset[4]; // 55 Quaternion x, y, z, w
+    std::optional<std::vector<std::uint8_t>> PlayerPersistence; // 56 newer SDKs only; type TODO, raw TypeTree subtree
+    std::optional<std::vector<std::uint8_t>> NavigationAreas;   // 57 newer SDKs only; type TODO, raw TypeTree subtree
+    // SDK2 also had VoiceFalloffRangeNear/Far, UpdateTimeInMS (Range(33, 150), default 33),
+    // UseCustomVoiceFalloffRange, and spawns at another position.
+};
+
+// PipelineManager, on the same GameObject as the scene descriptor (or the avatar root).
+// docs/protocol/vrchat-movement-avatars.md §4.1
+struct PipelineManager {
+    std::string         blueprintId;                 // AlignedString; wrld_... or avtr_...
+    VrcPipelineManagerContentType contentType;                 // i32
+};
 } // namespace unityfs

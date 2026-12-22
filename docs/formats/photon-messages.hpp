@@ -19,9 +19,13 @@
 //          docs/protocol/photon-codes-reference.md, docs/protocol/photon-deep-events.md,
 //          docs/protocol/photon-transport.md (§8.1 ExchangeKeys),
 //          docs/protocol/captures/op231-op226-flow-2026-12-07.md (live retail capture,
-//          VRChat build 6000.0.67f1-DWR). Official LoadBalancingPeer behaviour (R4/R5)
+//          VRChat build 6000.0.67f1-DWR), docs/protocol/photon-wire-reference-2026-12-06.md
+//          (in-world inventory), docs/protocol/photon-deep-transport.md §8. Official LoadBalancingPeer behaviour (R4/R5)
 //          as summarized in those notes.
-// History: 2026-12-21 converted from photon-messages.md to a plain C++ header; no layout changes
+// History: 2026-12-21 recorded the in-world inventory of photon-wire-reference-2026-12-06.md
+//                     (op 231 response on the GameServer [seen:4], events 226 / 253 counts) and its
+//                     BE reading of return_code; no layout changes
+//          2026-12-21 converted from photon-messages.md to a plain C++ header; no layout changes
 //          2026-12-07 OpAuthenticateParams, AuthResponseParams and OpJoinGameParams confirmed
 //          against op231-op226-flow-2026-12-07.md; auth-response key 221 typed String
 //          (an earlier heap-scan capture had mis-sized it)
@@ -382,21 +386,25 @@ struct PhotonOperationRequest {                // variable size; parse in member
 };
 
 // Message types 3 OperationResponse and 7 InternalOperationResponse.
+// In-world GameServer inventory (photon-wire-reference-2026-12-06.md): op 226 IN [seen:4], op 231 IN [seen:4].
 // docs/protocol/photon-serialization.md §3.8
 struct PhotonOperationResponse {               // variable size; parse in member order
     PhotonOperationCode          code;         // 0x00 operation being answered
     PhotonErrorCode              return_code;  // 0x01 i16, LE in Protocol18, BE in Protocol16.
                                                // [uncertain] Protocol18 order: LE per
                                                // docs/protocol/photon-serialization.md §3.8, BE per
-                                               // docs/protocol/photon-codes-reference.md §2; every
-                                               // captured code so far is 0, which does not distinguish
+                                               // docs/protocol/photon-codes-reference.md §2 and
+                                               // photon-wire-reference-2026-12-06.md ("the BE int16", carrying
+                                               // the 32752 op 226 reject with DebugMessage ""); every captured
+                                               // code so far is 0, which does not distinguish
     std::optional<std::string>   debug_message; // 0x03 typed value: 08 Null (nullopt) or 07 String
                                                // (photon_ser::P18String); any other type is an error
     std::vector<PhotonParameter> params;       // u8 count (Protocol16: u16 count BE), then count x PhotonParameter
 };
 
-// Message type 4 Event, S->C.
-// docs/protocol/photon-serialization.md §3.8
+// Message type 4 Event, S->C. Photon.Client.EventData also names SenderKey and CustomDataKey bytes:
+// the keys under which the sender actor (254) and the custom data (245) ride.
+// docs/protocol/photon-serialization.md §3.8; docs/protocol/photon-wire-reference-2026-12-06.md
 struct PhotonEventData {                       // variable size; parse in member order
     std::uint8_t                 code;         // 0x00 PhotonEventCode, or a VRChat event code (vrc_events)
     std::vector<PhotonParameter> params;       // 0x01 u8 count (Protocol16: u16 count BE), then count x
@@ -404,8 +412,9 @@ struct PhotonEventData {                       // variable size; parse in member
                                                // content in key 245
 };
 
-// Message type 5 DisconnectReason, S->C.
-// docs/protocol/photon-serialization.md §3.8
+// Message type 5 DisconnectReason, S->C. Photon.Client.DisconnectMessage {short Code, string
+// DebugMessage, ParameterDictionary Parameters}; the client then reports a photon_transport::PhotonStatusCode.
+// docs/protocol/photon-serialization.md §3.8; docs/protocol/photon-deep-transport.md §8
 struct PhotonDisconnectMessage {               // variable size; parse in member order
     std::int16_t                 code;         // 0x00 disconnect code. [uncertain] byte order: assumed LE in
                                                // Protocol18; the only source (SE-P18) reads it BE
@@ -508,7 +517,8 @@ struct AuthResponseParams {
                                                // response. Seen Dictionary<String,Object>
                                                // {"Token": "authcookie_<redacted>"} [seen:1]; opaque, out of scope
     std::optional<std::int32_t> position;      // key 223 (Position), Int; seen in the VRChat GameServer op 231
-                                               // response (Int(0)). TODO meaning
+                                               // response (Int(0)). TODO meaning. The GameServer answers the
+                                               // token Init with op 231 [seen:4] (photon-wire-reference-2026-12-06.md)
 };
 
 // Op 218. Sent on the Master after AuthenticateOnce, only when lobby stats are
@@ -693,7 +703,9 @@ struct EvLeaveParams {
                                                // the leave is raised)
 };
 
-// Event 253 PropertiesChanged, S->C. docs/protocol/photon-serialization.md §6.9
+// Event 253 PropertiesChanged, S->C. In-world VRChat inventory: IN [seen:4]
+// (photon-wire-reference-2026-12-06.md, labelled "raised-event echo / properties").
+// docs/protocol/photon-serialization.md §6.9
 struct EvPropertiesChangedParams {
     std::optional<std::int32_t> target_actor_nr; // key 253 (TargetActorNr), Int; 0 or absent = room
     std::vector<std::uint8_t> properties;      // key 251 (Properties), raw typed value photon_ser::P18Hashtable;
@@ -712,7 +724,9 @@ struct EvAuthEventParams {
 };
 
 // Event 226 AppStats, S->C. [uncertain] from docs/protocol/photon-serialization.md
-// §6.9 only; not checked against a capture.
+// §6.9 only; not checked against a capture. Event 226 IN was seen twice on the VRChat
+// GameServer [seen:2], labelled "(actor join broadcast)" in photon-wire-reference-2026-12-06.md;
+// [uncertain] that label conflicts with Photon's 226 = AppStats (join is 255); payload not decoded.
 struct EvAppStatsParams {
     std::int32_t  peer_count;                  // key 229 (PeerCount), Int
     std::int32_t  game_count;                  // key 228 (GameCount), Int

@@ -27,7 +27,9 @@
 //          docs/protocol/vrchat-movement-avatars.md (names from a public client
 //          IL2CPP dump, official docs); docs/protocol/photon-deep-events.md;
 //          docs/protocol/vrchat-photon.md.
-// History: 2026-12-21 converted from vrchat-movement.md to a plain C++ header; no layout changes
+// History: 2026-12-21 added the rates / channels / serializer-constant notes from
+//                     vrchat-movement-avatars.md §1.3, §1.8, §3.4; no layout changes
+//          2026-12-21 converted from vrchat-movement.md to a plain C++ header; no layout changes
 #pragma once
 #include <array>
 #include <bit>
@@ -37,6 +39,25 @@
 #include <vector>
 
 namespace vrc_movement {
+
+// Rates, channels and serializer constants (no byte layout; names from the dwgx IL2CPP dump
+// Networking.cs / Tween.cs, docs/protocol/vrchat-movement-avatars.md §1.3, §1.8, §3.4):
+// - IFlatBufferNetworkSerializer has HeaderLength8, HeaderLength32, EventCode, IsSparse,
+//   MaxContentLength8/32; values TODO. [uncertain] VoxTrace's "8-byte header" on event 13 is HeaderLength32.
+// - Player serialization rotates over a range of Photon channels (ReliableSerializationDataChannelStart..End,
+//   ChannelCount, round-robin sNextPlayerSerializationChannel); numbers TODO.
+// - Rate: "IK" sync every 0.1 s (10 Hz) per the official docs, "Playable" every 0.1-1 s. A capture measured
+//   event 13 at about 20 Hz [uncertain] (perhaps several remote players). NetworkUpdateRates has
+//   UpdateRateMSMinimum / Normal / Desktop / Maximum / UdonManual, values TODO. HIST: SDK2
+//   VRC_SceneDescriptor.UpdateTimeInMS, Range(33, 150), default 33; gone from the current descriptor.
+// - Interest scaling: FlatBufferConfig DistanceClose, DistanceFar, DistanceFactor, NotVisibleFactor,
+//   PlayerOrderFactor, PlayerOrderBucketSize, SlowUpdateFactorThreadhold (sic), InterestRequestTimeLimit,
+//   ForcedInterestUpdateTimeLimit. A player with no entry in the event 8 interest table is not serialized to you.
+// - Playback: TweenableValue keeps _time, Delta and four samples A, B, C, D ([uncertain] cubic interpolation
+//   over a delay buffer).
+// - Generic (non-humanoid) avatars, TrackingType 1 "Generic rig ... tracking is ignored", have no muscle pose;
+//   place them by root transform only. A mapped humanoid always has Hips, Spine, Chest, Neck, Head, both
+//   Shoulders, hands and feet (rig requirements). Muscle order: unityfs::HumanMuscle (unity-assetbundle.hpp).
 
 // ---------------------------------------------------------------------------
 // Enums

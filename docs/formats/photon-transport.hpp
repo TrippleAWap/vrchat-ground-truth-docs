@@ -11,9 +11,9 @@
 //          Out of scope: GpBinary value encoding (photon-serialization.hpp); OperationRequest /
 //          OperationResponse / Event / DisconnectReason bodies and the Photon code enums
 //          (photon-messages.hpp); VRChat event payloads (vrchat-events.hpp, vrchat-movement.hpp);
-//          EasyAntiCheat/EOS internals; InitV3 (0xF5 magic) and the HTTP-style token Init
-//          (TODO, layouts only in docs/protocol/photon-transport.md §6); TCP and WebSocket
-//          framing (TODO, see docs/protocol/photon-transport.md §10).
+//          EasyAntiCheat/EOS internals (vrchat-eac.hpp). Also covered: InitV3 (0xF5 magic), the
+//          HTTP-style token Init, TCP framing and the WebSocket connect URL, the reliability
+//          defaults and RTT/resend rules, DeliveryMode and StatusCode.
 // Order:   big-endian throughout; every multi-byte member is marked BE. Fixed structs hold the
 //          raw wire bytes (byte-swap BE members on a little-endian host); variable structs hold
 //          decoded values. No alignment or padding: commands follow each other back to back,
@@ -22,8 +22,13 @@
 //          Strings: only the Init AppId (one byte per UTF-16 code unit, low byte kept).
 // Sources: docs/protocol/photon-transport.md (decompiles L 4.1.1.6 and M 4.1.8.14 of
 //          Photon3Unity3D, AutoDruid/photon-parser test vectors), docs/protocol/photon-deep-transport.md,
-//          docs/protocol/client-behavior.md §5 (VRChat GCM datagram encryption).
-// History: 2026-12-21 converted from photon-transport.md to a plain C++ header; no layout changes.
+//          docs/protocol/client-behavior.md §2.3, §5 (VRChat GCM datagram encryption, token Init),
+//          docs/protocol/captures/ (eac-photon-plaintext.txt, op231-op226-flow-2026-12-07.md).
+// History: 2026-12-21 added DeliveryMode, PhotonStatusCode, InitV3Flags, PhotonFeatureFlags,
+//                     PhotonInitV3Message, PhotonTokenInitRequest, PhotonTcpFrame / PhotonTcpPing,
+//                     PhotonWebSocketConnect and kReliabilityDefaults; Ack2 (17) recorded as sent by the
+//                     VRChat client [seen:3] with a bit_cast check; secret2 disagreement recorded
+//          2026-12-21 converted from photon-transport.md to a plain C++ header; no layout changes.
 //          2026-12-19 created as docs/formats/photon-transport.md.
 #pragma once
 #include <array>    // example checks
@@ -31,6 +36,7 @@
 #include <cstddef>  // offsetof
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace photon_transport {
@@ -69,9 +75,12 @@ enum class PhotonCommandType : std::uint8_t {
     SendReliableUnsequenced = 14, // CT_EG_SEND_RELIABLE_UNSEQUENCED. Reliable, delivered on arrival; CmdSendReliableUnsequenced
     SendFragmentUnsequenced = 15, // CT_EG_SEND_FRAGMENT_UNSEQUENCED. Slice of a reliable-unsequenced message; CmdSendFragmentUnsequenced
     AckUnsequenced          = 16, // CT_EG_ACK_UNSEQUENCED. Acknowledges a reliable unsequenced command; CmdAckUnsequenced
-    Ack2                    = 17, // CT_EG_ACK_2. [uncertain] listed in photon-deep-transport.md §4.1 only; decoded as CmdUnknown
-    Ack2Unsequenced         = 18, // CT_EG_ACK_2_UNSEQUENCED. [uncertain] same as 17
-    Ack2Null                = 19, // CT_EG_ACK_2_NULL. [uncertain] same as 17
+    Ack2                    = 17, // CT_EG_ACK_2. ACK2, window-advancing ack, feature-flagged (PhotonFeatureFlags::Ack2). Sent by the VRChat
+                                  // client on the game server [seen:3] (captures/eac-photon-plaintext.txt) in the CmdAck layout: channel of the
+                                  // acked command, flags 0, reserved 4, length 20; ack2_example below. Server-side Ack2 and the
+                                  // window semantics: TODO
+    Ack2Unsequenced         = 18, // CT_EG_ACK_2_UNSEQUENCED. ACK2 for unsequenced. [uncertain] listed in photon-deep-transport.md §4.1 only; layout TODO
+    Ack2Null                = 19, // CT_EG_ACK_2_NULL. Empty ACK2. [uncertain] listed in photon-deep-transport.md §4.1 only; layout TODO
 };
 
 // Bit mask; docs/protocol/photon-transport.md §1.3, §2
@@ -93,10 +102,12 @@ enum class PhotonDisconnectReason : std::uint8_t {
     ClientDefault   = 4, // the client's default reserved byte (CLIENT_RESERVED_BYTE), written on a normal client Disconnect
 };
 
-// docs/protocol/photon-transport.md §5
-// Byte 0 of a Send* payload. The legacy InitV3 magic 0xF5 is not covered (TODO).
+// docs/protocol/photon-transport.md §5, §6.2, §10.1
+// Byte 0 of a Send* payload (or of a TCP message after the 7-byte frame).
 enum class PhotonMessageMagic : std::uint8_t {
     F3 = 0xF3, // normal Photon message
+    F4 = 0xF4, // TCP only: accepted by the L 4.1.1.6 receiver, rejected by M 4.1.8.14. TODO meaning
+    F5 = 0xF5, // InitV3; PhotonInitV3Message
     FD = 0xFD, // TODO meaning unknown
 };
 
@@ -138,8 +149,85 @@ enum class TransportEncryptionMode : std::uint8_t {
     DatagramEncryption                  = 10, // through R4 (photon-codes-reference.md §9). PhotonCbcHmacEnvelope (secret1 AES, secret2 HMAC); no sequence randomization
     DatagramEncryptionRandomSequence    = 11, // PhotonCbcHmacEnvelope; sequence counters SET to secret1[i % len]
     DatagramEncryptionGCMRandomSequence = 12, // [uncertain] assumed to behave like 13; no confirmed constant, commented out in Photon Realtime
-    DatagramEncryptionGCM               = 13, // since R5; VRChat default. PhotonGcmEnvelope (secret1 raw AES-256 key); sequence counters INCREMENTED by secret1[i % len] when randomization is enabled. [uncertain] key and AAD not confirmed against a VRChat capture
+    DatagramEncryptionGCM               = 13, // since R5; VRChat default (op231 response key 0 = Byte 13, captures/op231-op226-flow-2026-12-07.md). PhotonGcmEnvelope (secret1 raw AES-256 key); sequence counters INCREMENTED by secret1[i % len] when randomization is enabled. [uncertain] key and AAD not confirmed against a VRChat capture
 };
+
+// docs/protocol/photon-deep-transport.md §4.1, §4.2; docs/protocol/photon-transport.md §10.1
+// Photon.Client.DeliveryMode, and the FV_* command class constants. Also byte 6 of a TCP frame (M).
+enum class DeliveryMode : std::uint8_t {
+    Unreliable            = 0, // FV_UNRELIABLE; command type 7
+    Reliable              = 1, // FV_RELIABLE; command type 6 (8 when fragmented)
+    UnreliableUnsequenced = 2, // FV_UNRELIABLE_UNSEQUENCED; command type 11
+    ReliableUnsequenced   = 3, // FV_RELIBALE_UNSEQUENCED (sic); command type 14 (15 when fragmented)
+};
+
+// docs/protocol/photon-deep-transport.md §4.1
+// Feature flags negotiated in the handshake. Where they sit on the wire: TODO.
+enum class PhotonFeatureFlags : std::uint8_t {
+    Ack2               = 1, // Ack2FeatureFlag; enables command types 17-19
+    ReliableSendWindow = 2, // ReliableSendWindowFeatureFlag
+    FeatureFlagsLow    = 3, // FeatureFlagsLow (= 1 | 2)
+};
+
+// Bit mask; docs/protocol/photon-transport.md §6.2; docs/protocol/photon-deep-transport.md §3
+// PhotonInitV3Message.flags. Whether VRChat ever uses InitV3: TODO (photon-deep-transport.md §9).
+enum class InitV3Flags : std::uint16_t {
+    NoFlags    = 0,
+    Encryption = 0x0001, // payload encryption requested; "InitV3 with encryption is not implemented yet" (the client throws)
+    IPv6       = 0x0002, // client on IPv6
+    ReleaseSdk = 0x0004, // release (non-debug) SDK build
+};
+
+// docs/protocol/photon-deep-transport.md §8
+// Client-side transport status (Photon StatusCode), reported to the application; not sent on the
+// wire. The DisconnectByServer* codes come from PhotonDisconnectReason 1-3 and other values.
+enum class PhotonStatusCode : std::int16_t {
+    SecurityExceptionOnConnect      = 1022,
+    ExceptionOnConnect              = 1023,
+    Connect                         = 1024,
+    Disconnect                      = 1025,
+    Exception                       = 1026,
+    SendError                       = 1030,
+    ExceptionOnReceive              = 1039,
+    TimeoutDisconnect               = 1040, // a reliable command ran out of resends or DisconnectTimeout (photon-transport.md §7)
+    DisconnectByServerTimeout       = 1041,
+    DisconnectByServerUserLimit     = 1042,
+    DisconnectByServerLogic         = 1043,
+    DisconnectByServerReasonUnknown = 1044,
+    EncryptionEstablished           = 1048,
+    EncryptionFailedToEstablish     = 1049,
+    ServerAddressInvalid            = 1050,
+    DnsExceptionOnConnect           = 1051,
+};
+
+// docs/protocol/photon-transport.md §7 (M = 4.1.8.14 unless noted); docs/protocol/photon-deep-transport.md §4.3
+// Client defaults that shape the wire traffic. Rules:
+//   RTT sample on Ack: sample = now - acked_sent_time; M: if < 0 or > 10000 use rtt * 4. For every acked
+//   command except ServerTime: if sample >= 0 { var -= var/4; rtt += (sample - rtt)/8; then
+//   var += (sample - rtt)/4 if sample was >= the OLD rtt, else var -= (sample - rtt)/4 } (C# integer
+//   division; the second step uses the updated rtt). After that, an acked Connect with sample >= 0
+//   overwrites rtt = sample; M: if sample <= 15, rtt 15 and var 5.
+//   First send: roundTripTimeout = min(rtt + 4*var, 400) (L: no min); timeoutTime = now + 10000.
+//   Resend: due when now > sentTime + roundTripTimeout; if sentCount <= QuickResendAttempts and fewer than
+//   25 commands in flight the timeout is kept, else doubled; sentCount++. Due with sentCount > 7 or
+//   now > timeoutTime: StatusCode TimeoutDisconnect, Disconnect (unsequenced, reserved 2). Resends stop in a
+//   datagram when fewer than 80 bytes remain below the MTU. Ack removal matches (reliable_seq, channel,
+//   unsequenced). [uncertain] VRChat's Photon 5.1.17 values: photon-deep-transport.md §4.3 repeats 10000 / 200 /
+//   5 / 50 and adds a 50 ms service interval, all marked uncertain.
+struct ReliabilityDefaults {
+    std::uint16_t mtu;                     // MaximumTransferUnit
+    std::uint8_t  channel_count;           // ChannelCount (application channels)
+    std::uint16_t disconnect_timeout_ms;   // DisconnectTimeout
+    std::uint8_t  sent_count_allowance;    // SentCountAllowance
+    std::uint8_t  quick_resend_attempts;   // QuickResendAttempts (max 4)
+    std::uint16_t initial_resend_time_max; // InitialResendTimeMax, ms (M only)
+    std::uint16_t time_ping_interval_ms;   // TimePingInterval
+    std::uint8_t  send_window_size;        // SendWindowSize (M only)
+    std::uint8_t  command_buffer_size;     // commandBufferSize (warningSize also 100)
+    std::uint16_t initial_rtt_ms;          // initial roundTripTime: M 200, L 300
+    std::uint8_t  initial_rtt_variance;    // initial variance: M 5, L 0
+};
+inline constexpr ReliabilityDefaults kReliabilityDefaultsM{1200, 2, 10000, 7, 0, 400, 1000, 50, 100, 200, 5};
 
 // ---------------------------------------------------------------------------------------------
 // Fixed-size structs
@@ -300,8 +388,8 @@ static_assert(sizeof(PhotonMessageHeader) == 0x02);
 static_assert(offsetof(PhotonMessageHeader, type) == 0x01);
 
 // PhotonMessageType::Init, C->S; docs/protocol/photon-transport.md §6.1
-// Legacy Init, sent as SendReliable on channel 0 (fragmented if needed). The HTTP-style token
-// Init replaces this message; its layout is in docs/protocol/photon-transport.md §6.1 (TODO here).
+// Legacy Init, sent as SendReliable on channel 0 (fragmented if needed). With a PhotonToken set
+// (VRChat's Master and Game legs) PhotonTokenInitRequest replaces it.
 struct PhotonInitMessage {                       // 0x29 bytes
     PhotonMessageMagic        magic;             // 0x00 0xF3
     PhotonMessageType         type;              // 0x01 0x00 (Init)
@@ -470,6 +558,10 @@ struct TransportEncryptionData {
     TransportEncryptionMode                  mode;    // key 0: byte
     std::vector<std::uint8_t>                secret1; // key 1: byte[], required. AES key (32 bytes for GCM); also the seed for randomized sequence numbers
     std::optional<std::vector<std::uint8_t>> secret2; // key 2: byte[], only if present. HMAC-SHA256 key for modes 10/11; unused for GCM
+                                                      //   (client-behavior.md §5.1). VRChat's op231 response carries only keys 0 (Byte 13) and 1
+                                                      //   (ByteArray 32) [seen:1] (captures/op231-op226-flow-2026-12-07.md). [uncertain]
+                                                      //   photon-deep-transport.md §6.2 calls secret1/secret2 "the AES-GCM keys for the two
+                                                      //   directions"; the capture and the library code disagree with it
 };
 
 // TransportEncryptionMode 10/11; docs/protocol/photon-transport.md §9.2
@@ -495,6 +587,87 @@ struct PhotonGcmEnvelope {                       // variable size; parse in memb
     std::vector<std::uint8_t>     ciphertext;    // 0x13 until 16 bytes before end of datagram, n = plaintext length. AES-256-GCM, key = the 32 raw
                                                  //      secret1 bytes; decrypts to PhotonEncryptedDatagramInner
     std::uint8_t                  tag[16];       // last 16 bytes of the datagram. GCM tag; AAD = header (7 bytes) || nonce (12 bytes)
+};
+
+// PhotonMessageMagic::F5, C->S; docs/protocol/photon-transport.md §6.2 (M PeerBase.WriteInitV3)
+// Replaces PhotonInitMessage when the internal UseInitV3 flag is set (default false). Framed like the
+// legacy Init (first SendReliable on channel 0). [uncertain] whether servers expect it inside type 6.
+struct PhotonInitV3Message {                     // variable size; parse in member order
+    PhotonMessageMagic         magic;            // 0x00 0xF5
+    InitV3Flags                flags;            // 0x01 u16 BE, bit mask
+    std::uint8_t               protocol;         // 0x03 16 or 18 (decimal, unlike the legacy 6 / 8)
+    std::uint8_t               client_version[4];// 0x04 v0..v3
+    std::uint8_t               client_sdk_id_shifted; // 0x08
+    std::uint8_t               zero;             // 0x09 0
+    std::string                app_id;           // 0x0A u8 length (<= 255), then UTF-8. Empty AppId -> "Master" (legacy uses "LoadBalancing")
+    std::vector<std::uint8_t>  token;            // u16 BE length, then bytes; length 0 if no byte[] token
+    std::vector<std::uint8_t>  custom_init;      // rest: Dictionary<byte,object> with type code, Protocol16/18 (key 0 = CustomInitData if any)
+};
+
+// C->S Init when a PhotonToken is set; docs/protocol/photon-transport.md §6.1 (M PeerBase.WriteInitRequest),
+// docs/protocol/client-behavior.md §2.3 (VRChat, Romantic S3-FIRST-CAPTURE.md §2.4(b))
+// ASCII request head, then the token. VRChat: with AuthOnce the Master and Game connects carry the op231
+// token here and send no auth operation; the server answers with an Authenticate (op 230) response.
+// VRChat values seen: clientversion=5.1.17.0, protocol=GpBinaryV18, sid=31, Content-Length 5679, sent as 6
+// SendFragment commands. Example head:
+//   POST /?init=&app=<AppId>&clientversion=5.1.17.0&protocol=GpBinaryV18&sid=31& HTTP/1.1\r\n
+//   Host: <host:port>\r\nContent-Length: 5679\r\n\r\n
+// Body begins 07 AC 2C: Protocol18 String (0x07), varuint length 5676, then 5676 bytes of base64 text
+// (decoding as a P18 String is the note's arithmetic).
+struct PhotonTokenInitRequest {                  // variable size; parse in member order
+    std::string               app_id;            // query "init=&app=<AppId>&": pairs written key=value& in this order, no URL escaping, trailing &
+    std::string               client_version;    // query "clientversion=", e.g. 5.1.17.0
+    std::string               protocol;          // query "protocol=", GpBinaryV16 or GpBinaryV18
+    std::uint8_t              sid;               // query "sid=", decimal ClientSdkIdShifted. VRChat 31 = 15 << 1 | 1: bit 0 set, where
+                                                 //   photon-transport.md §6.1 writes | 0. [uncertain] meaning of bit 0 (perhaps "release SDK")
+    bool                      ipv6;              // appends "&IPv6" (giving "&&IPv6") when the server address is IPv6
+    std::string               host;              // "Host: <serverAddress>" header
+    std::vector<std::uint8_t> token;             // Content-Length bytes: the token serialized with the active protocol
+};
+
+// One message on a raw TCP connection (ConnectionProtocol Tcp, DoFraming); docs/protocol/photon-transport.md §10.1
+// No fragmentation over TCP. The Init uses the same frame with channel 0, mode 1 (FB <len> 00 01).
+struct PhotonTcpFrame {                          // variable size; parse in member order
+    std::uint8_t              magic;             // 0x00 0xFB
+    std::int32_t              length;            // 0x01 BE; total length including this 7-byte header
+    std::uint8_t              channel_id;        // 0x05
+    DeliveryMode              delivery;          // 0x06 M: DeliveryMode; L: 1 reliable / 0 unreliable
+    std::vector<std::uint8_t> message;           // 0x07 PhotonMessageHeader + body (magic F3; L also accepts F4)
+};
+
+// TCP ping; docs/protocol/photon-transport.md §10.1. A leading 0xF0 means ping. RTT = now - echo; the
+// server time offset is taken from the first result. M also handles an incoming F3 07 01 (InternalOperationResponse
+// Ping) at once instead of queueing it.
+#pragma pack(push, 1)
+struct PhotonTcpPing {                           // C->S, 0x05 bytes
+    std::uint8_t magic;                          // 0x00 0xF0
+    std::int32_t client_time;                    // 0x01 BE
+};
+static_assert(sizeof(PhotonTcpPing) == 0x05);
+static_assert(offsetof(PhotonTcpPing, client_time) == 0x01);
+struct PhotonTcpPingReply {                      // S->C, 0x09 bytes
+    std::uint8_t magic;                          // 0x00 0xF0
+    std::int32_t server_time;                    // 0x01 BE
+    std::int32_t client_time_echo;               // 0x05 BE
+};
+static_assert(sizeof(PhotonTcpPingReply) == 0x09);
+static_assert(offsetof(PhotonTcpPingReply, server_time)      == 0x01);
+static_assert(offsetof(PhotonTcpPingReply, client_time_echo) == 0x05);
+#pragma pack(pop)
+
+// WebSocket connect (ConnectionProtocol WebSocket 4 / WebSocketSecure 5, DoFraming false);
+// docs/protocol/photon-transport.md §10.2; docs/protocol/photon-deep-transport.md §3, §7
+// Each binary WS message is one bare PhotonMessageHeader + body: no eNet commands, no CRC, no 7-byte frame.
+// Ping = InternalOperationRequest op 1 {1: i32 clientTime}; response op 1 {1: clientTimeEcho, 2: serverTime}.
+// While Connecting, the first ping response completes the init (PingUsedAsInit). An Init message is sent
+// only when a PhotonToken is set (&xInit= in the URL, token as the first message).
+// VRChat NameServer / Master: WebSocketSecure on 443, URL query ?libversion=5.1.17.0&app=bf0942f7…, upgrade
+// headers Upgrade: websocket, Sec-WebSocket-Version: 13, Sec-WebSocket-Key, Sec-WebSocket-Protocol, client id
+// websocket-sharp/1.0; TLS by the Mono / BouncyCastle stack. (Disagreement on WSS vs UDP: vrchat-join.hpp.)
+struct PhotonWebSocketConnect {
+    std::string                url;              // <serverAddress>/?libversion=<ver>&sid=<sdkIdShifted>[&app=<AppId>][&IPv6][&xInit=]
+    std::string                subprotocol;      // Sec-WebSocket-Protocol: GpBinaryV16 or GpBinaryV18
+    std::optional<std::vector<std::uint8_t>> init_token; // first message, only with &xInit=
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -549,6 +722,21 @@ static_assert((v.type & 0x7F) == static_cast<std::uint8_t>(PhotonMessageType::Ev
 static_assert((v.type & 0x80) == 0x80);           // payload-encrypted
 } // namespace message_header_example
 
+
+namespace ack2_example { // VRChat client, captures/eac-photon-plaintext.txt line [18953], inner plaintext offset 0x05
+constexpr std::array<std::uint8_t, 0x14> bytes{
+    0x11, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x82, 0x8C, 0x95, 0xF4, 0x97};
+constexpr auto v = std::bit_cast<CmdAck>(bytes);
+static_assert(v.header.command_type == PhotonCommandType::Ack2);
+static_assert(v.header.channel_id == 0x00);
+static_assert(v.header.flags == 0x00);
+static_assert(v.header.reserved == 0x04);         // client
+static_assert(v.header.length == 0x14000000);     // BE: decoded 20
+static_assert(v.header.reliable_seq == 0);
+static_assert(v.acked_seq == static_cast<std::int32_t>(0x82000000)); // BE: decoded 0x82, the incoming event's reliable_seq
+static_assert(v.acked_sent_time == static_cast<std::int32_t>(0x97F4958C)); // BE: 8C 95 F4 97
+} // namespace ack2_example
 } // namespace photon_transport
 
 // Example: docs/protocol/photon-transport.md §11 V1, a real capture (Albion Online server -> client,
