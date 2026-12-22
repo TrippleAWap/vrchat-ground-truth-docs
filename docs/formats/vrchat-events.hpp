@@ -34,7 +34,70 @@
 //          OptoCloud, XanotyPhoton, Harmonyasha); docs/protocol/captures/op231-op226-flow-2026-12-07.md;
 //          docs/protocol/photon-wire-reference-2026-12-06.md (in-world inventory);
 //          docs/protocol/vrchat-movement-avatars.md §2 (avatarDict).
-// History: 2026-12-21 VrcJoinGameRequest members put in wire order (255, 215, 249, 250, 248, 241, 232,
+// Notes:   Layering: UDP datagram (photon-transport.hpp: eNet command, GCM datagram encryption)
+//          -> Photon message F3 <type> (photon-messages.hpp, photon-serialization.hpp) ->
+//          out: OperationRequest op 253 RaiseEvent (VrcRaiseEventRequest): 244 Code = VRChat
+//          event code (VrcEventCode), 245 Data = payload (one struct per event), 252 / 246 / 247
+//          = targets, receiver group, cache; in: EventData, Code = VRChat event code
+//          (VrcEventDataEnvelope): 245 Data = payload, 254 = sender actor (0 = server).
+//          Payload families: byte[] with LE header: 1 voice, 6 RPC, 10 Udon scene sync, 11 Udon
+//          player sync, 14/16/17 object sync (header here, body in vrchat-movement.hpp), 7/12/13
+//          (vrchat-movement.hpp). Dictionary<byte,object>: 18 Udon RPC, 33 moderation, 34 rate
+//          limits, 74 world objects, 76 emoji. Hashtable: 42 user state, 202 instantiate.
+//          object[]: 24/25 snapshot chunks, 51, 53, 70, 71. Scalar or none: 2 string, 3/5/20
+//          none, 8 bool, 22 int[2], 35 null, 40 short, 43 string, 44 byte.
+//          Join: op 231 -> op 226 #1 -> op 226 #2 -> post-join raises 34, 202, 3. Op 231 param 216
+//          is VrcAuthQueryString; op 226 #2 is VrcJoinGameRequest, whose 248 is VrcGameProperties
+//          (VrcGamePropertyKey) and 249 VrcPlayerPropertiesSent; peers later see
+//          VrcActorPropertiesReceived.
+//          Event 202 (retail capture): the raise has only params 244/245 and payload keys
+//          0/4/6/7: no 247 cache parameter and no position/rotation keys 1/2. The view-id
+//          multiplier is 100000 (actor 1 -> 100001), which settles vrchat-photon.md §10 item 5.
+//          Event 33/20 reply: retail sends {3: string[2][], 12: IntArray [1], 0: 20}; the reply
+//          reuses sub-type 20, not the HIST-2021 name "Reply_PlayerMods" (21).
+//          Event 60: retail client -> server is IntArray [1] (actor numbers), not the string[] of
+//          user ids in vrchat-photon.md §6.14; server -> client is i32[][] [[1, 1]].
+//          Event 34 request: photon-deep-events.md:231 says the outgoing 34 carries a byte[]; the
+//          retail frame is f3 02 fd 01 f4 03 22, one parameter, no 245. The request has no
+//          payload; the doc misread trailing bytes.
+//          Event 24: the retail chunk starts 1F 8B: gzip, like 25 (vrchat-photon.md §6.10 lists
+//          it as TODO).
+//          Event 11: older notes say network id, message id, chunk counter; the retail frame shows
+//          i32 networkId then a value equal to the concurrent event-17 server time
+//          (photon-deep-events.md:147).
+//          Event 23 is raised by retail with 246 = 1 and object[] { int[] [] }; listed as Unknown23.
+//          modTag: CURRENT clients send modTag = false, so the key is present for every player
+//          and its presence alone would flag everyone; the HIST-2021 VRCX heuristic does not carry
+//          over. Player properties: vrchat-photon.md §4.1 lists useImpostorAsFallback = True and
+//          no faceTrackingVersion/modTag; the 2026-12-06 capture sends false and both extra keys
+//          (the capture is newer; the doc is stale). Retail sends groupOnNameplate as "" when
+//          there is no group. Game property 4: older notes show an obfuscated enum "Active"; the
+//          reassembled retail request has Int 225.
+// TODO:    open questions:
+//          1. Event 33/20 reply key 12: meaning.
+//          2. Event 60 server -> client i32[][]: inner meaning.
+//          3. Event 24 FlatBuffers schema.
+//          4. Event 11: second header field and chunking fields.
+//          5. Event 23 purpose; codes 21, 26, 28, 67.
+//          6. Game properties 3-7: meaning.
+//          7. Event 1 CURRENT field widths and byte order are inferred.
+//          8. Event 6 CURRENT 26-byte header layout.
+//          9. Event 8 outgoing table: record widths, compressed/plain discriminator, compression.
+//          10. Event 18: entry-point hash function, key 255, key-4 FlatBuffers schema, and the
+//              wire form of > 1024 B splitting.
+//          11. Event 34 CURRENT value unit (cooldown ms vs events/s).
+//          12. Event 4 payload type, event 51 fields 1-2, event 53 element 0, event 74 keys
+//              7/8/9/11, event 40 CURRENT meaning.
+//          13. Event 70 vs 74 for portals: which the CURRENT client uses for what is unsettled.
+//          14. Op 231 ExpectedProtocol meaning.
+//          15. Send channels and delivery modes per event family are not public.
+//          16. Raw bytes for two examples: the retail event-202 raise and the incoming 33/21
+//              list-form event are known only as decoded values (photon-deep-events.md §2 has the
+//              202 values); their raw bytes are not recorded under docs/protocol/, so there is no
+//              byte example for them. Record the frames (redacted) to restore those examples.
+// History: 2026-12-21 moved the overview and open questions of vrchat-events.md into Notes and TODO
+//          (the .md page is deleted; the docs site renders this header)
+//          2026-12-21 VrcJoinGameRequest members put in wire order (255, 215, 249, 250, 248, 241, 232,
 //                     191) per op231-op226-flow-2026-12-07.md; op 231 AppVersion value recorded
 //                     (Release_1936_2.5); VrcActorPropertiesReceived avatarDict / favatarDict typed as
 //                     VrcAvatarDict (was raw); event 66 points to vrchat-eac.hpp
@@ -818,7 +881,7 @@ struct VrcGameProperties {
 };
 
 // Op 226 param 249 Hashtable with String keys, in member order.
-// 2026-12-06 retail capture (docs/protocol/vrchat-photon.md §4.1 is stale, see Open questions)
+// 2026-12-06 retail capture (docs/protocol/vrchat-photon.md §4.1 is stale, see TODO in the top comment)
 struct VrcPlayerPropertiesSent {
     std::int32_t faceTrackingVersion;          // key "faceTrackingVersion", Int; 1
     std::uint8_t modTag;                       // key "modTag", Bool; false
@@ -934,7 +997,7 @@ struct VrcActorPropertiesReceived {
     std::uint8_t              isInstanceCreator;   // key "isInstanceCreator", Bool; server-set
     std::uint8_t              canModerateInstance; // key "canModerateInstance", Bool; server-set
     std::string               platform;            // key "platform", String; peer platform
-    VrcPlayerPropertiesSent   sent_keys;           // the keys of VrcPlayerPropertiesSent, relayed in the same Hashtable. modTag presence is not a moderator signal on CURRENT; see Open questions
+    VrcPlayerPropertiesSent   sent_keys;           // the keys of VrcPlayerPropertiesSent, relayed in the same Hashtable. modTag presence is not a moderator signal on CURRENT; see TODO in the top comment
 };
 
 } // namespace vrc_events

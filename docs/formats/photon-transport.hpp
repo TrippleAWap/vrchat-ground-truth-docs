@@ -24,7 +24,75 @@
 //          Photon3Unity3D, AutoDruid/photon-parser test vectors), docs/protocol/photon-deep-transport.md,
 //          docs/protocol/client-behavior.md §2.3, §5 (VRChat GCM datagram encryption, token Init),
 //          docs/protocol/captures/ (eac-photon-plaintext.txt, op231-op226-flow-2026-12-07.md).
-// History: 2026-12-21 added DeliveryMode, PhotonStatusCode, InitV3Flags, PhotonFeatureFlags,
+// Notes:   Datagram forms: plain (flags 0x00) = PhotonPacketHeader (12 bytes) + command_count
+//          commands; CRC (flags 0xCC) = PhotonPacketHeader with crc (16 bytes) + commands;
+//          encrypted (flags 0x01) = PhotonEncryptedDatagramHeader (7 bytes) + cipher envelope,
+//          which decrypts to PhotonEncryptedDatagramInner (command_count, sent_time, commands).
+//          Command = PhotonCommandHeader (12) + type-specific extra header + payload. A Send*
+//          payload (types 6, 7, 11, 14, or a reassembled 8/15 message) = PhotonMessageHeader
+//          (F3, type, bit 7 = encrypted) + body (photon-messages.hpp).
+//          Handshake: C->S Connect (peer id -1, channel FF, flags 1, seq 1, 32-byte ConnectParams);
+//          S->C Ack(seq 1) + VerifyConnect (channel FF, assigned peer id N, echoed params);
+//          C->S Ack(VerifyConnect) + SendReliable (channel 0, seq 1) carrying the Init "F3 00 ...";
+//          randomized sequence numbers, if enabled, are applied after the Init is queued;
+//          S->C Ack + SendReliable (channel 0) "F3 01 ..." InitResponse: session established;
+//          C->S Ack + ServerTime (channel FF); then optional ExchangeKeys (F3 06, op 0),
+//          Authenticate, ... With datagram encryption the client switches only after the
+//          server's first 0x01 datagram.
+//          Sequencing: each channel has its own reliable, reliable-unsequenced and unreliable
+//          counters; the unsequenced group number (type 11) is per peer. Receive order: reliable
+//          sequenced messages strictly in order; unreliable sequenced messages once the reliable
+//          stream has caught up with them; reliable-unsequenced and unsequenced messages on
+//          arrival, with duplicate filtering. Randomized sequence numbers (EncryptionMode 11, and
+//          12/13 when enabled) shift the counters after VerifyConnect (rule on
+//          TransportEncryptionMode).
+//          Delivery classes (DeliveryMode: command if it fits / if it needs fragmenting, flags):
+//          Reliable: 6 SendReliable / 8 SendFragment, flags 1. Unreliable: 7 SendUnreliable /
+//          8 SendFragment sent reliably, flags 0 (1 if fragmented). Unsequenced: 11
+//          SendUnsequenced / 15 SendFragmentUnsequenced (reliable), flags 2 (3 if fragmented).
+//          ReliableUnsequenced: 14 SendReliableUnsequenced / 15 SendFragmentUnsequenced, flags 3.
+//          Reassembly: each slice is its own reliable command with its own reliable seq; the
+//          receiver validates each fragment, collects all slices into a buffer of the message's
+//          total length, then delivers it: type 8 in reliable order, type 15 as soon as complete.
+//          WebSocket (WSS): per docs/protocol/photon-transport.md §10.2 (decompiled client) each WS
+//          binary message carries one bare "F3 <type> body" message: no eNet datagram or command
+//          headers, no CRC, no datagram encryption, and no Init unless a token is used. [uncertain]
+// TODO:    open questions:
+//          1. GCM key, AAD and nonce are not confirmed against a VRChat capture. This header
+//             follows client-behavior.md §5.2 (raw secret1, AAD = header || nonce, a session
+//             counter); photon-transport.md §9.3 still lists the layout as TODO;
+//             photon-deep-transport.md §6.2 says the nonce is "built from the channel + sequence
+//             counters", which contradicts client-behavior.md §5.2.
+//          2. photon-deep-transport.md §6.2 says Secret1/Secret2 are "AES-GCM keys for the two
+//             directions". Here secret1 is the single AES key (both directions) and secret2 only
+//             the CBC-mode HMAC key.
+//          3. photon-deep-transport.md §6.1 calls ExchangeKeys "op 250"; here it is
+//             InternalOperationRequest op 0, which agrees with photon-transport.md §8.1.
+//          4. The Ack2 family (17/18/19) and the feature flags are described only in
+//             photon-deep-transport.md §4.1 (17 has since been seen from the client). If a VRChat server negotiated Ack2, a client that ignores these acks would see
+//             its reliable commands time out. Needs a capture.
+//          5. Meaning of message magic 0xFD.
+//          6. Randomized sequence numbers: photon-transport.md §9.3 says highestReceivedAck is
+//             adjusted too; not covered here (SPEC-GAP). Whether VRChat's Photon 5.1.17 applies
+//             randomization at all is uncertain.
+//          7. EncryptionMode 12 is assumed to behave like 13, but there is no confirmed constant
+//             for it, and Photon Realtime has it commented out.
+//          8. The fragment validation on PhotonFragmentHeader is stricter than the decompile:
+//             number >= count is rejected (photon-transport.md §3 says >); it also requires
+//             start + number == reliable_seq and count <= total_length. Fine for spec-following
+//             servers; not checked against VRChat traffic.
+//          9. InitResponse body layout (the client ignores it).
+//          10. Command type 13 (SendUnreliableProcessed) semantics.
+//          11. InitV3 (0xF5 magic, InitV3Flags) and the HTTP-style token Init layouts come only
+//              from photon-transport.md §6; not checked against a capture.
+//          12. VRChat's NameServer/Master legs reportedly use WSS (photon-deep-transport.md §7):
+//              confirm whether VRChat's servers accept UDP for those legs.
+//          13. The legacy Init (PhotonInitMessage) has no real example bytes: the only vector
+//              (photon-transport.md §11 V7) is constructed, so there is no example for it. Same
+//              for CmdConnect (V5) and the CRC datagram (V6). Needs a captured Init.
+// History: 2026-12-21 moved the overview and open questions of photon-transport.md into Notes and TODO
+//          (the .md page is deleted; the docs site renders this header)
+//          2026-12-21 added DeliveryMode, PhotonStatusCode, InitV3Flags, PhotonFeatureFlags,
 //                     PhotonInitV3Message, PhotonTokenInitRequest, PhotonTcpFrame / PhotonTcpPing,
 //                     PhotonWebSocketConnect and kReliabilityDefaults; Ack2 (17) recorded as sent by the
 //                     VRChat client [seen:3] with a bit_cast check; secret2 disagreement recorded

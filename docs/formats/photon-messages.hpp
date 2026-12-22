@@ -22,7 +22,57 @@
 //          VRChat build 6000.0.67f1-DWR), docs/protocol/photon-wire-reference-2026-12-06.md
 //          (in-world inventory), docs/protocol/photon-deep-transport.md §8. Official LoadBalancingPeer behaviour (R4/R5)
 //          as summarized in those notes.
-// History: 2026-12-21 recorded the in-world inventory of photon-wire-reference-2026-12-06.md
+// Notes:   Envelope: F3 | type (bit 7 = encrypted) | body, type = photon_transport::PhotonMessageType.
+//          2 Operation / 6 InternalOperationRequest = PhotonOperationRequest (u8 opCode,
+//          ParameterTable); 3 OperationResponse / 7 InternalOperationResponse =
+//          PhotonOperationResponse (u8 opCode, i16 returnCode, debugMsg, ParameterTable);
+//          4 Event = PhotonEventData (u8 eventCode, ParameterTable); 5 DisconnectReason =
+//          PhotonDisconnectMessage; 0, 1, 8, 9 Init / InitResponse / Message / RawMessage are
+//          raw bytes (photon-transport.hpp). ParameterTable = u8 count, count x PhotonParameter
+//          (u8 key = PhotonParameterCode, typed value).
+//          VRChat session flow: NameServer [internal op 0 ExchangeKeys] -> op 231
+//          AuthenticateOnce (full form); Master: token via Init (or op 231 {221}) -> op 226
+//          JoinGame #1 {255, 215}; GameServer: token via Init (or op 231 {221}) -> op 226
+//          JoinGame #2 (8 params); in room: op 253 RaiseEvent (VRChat events), events 255 / 254 /
+//          253, op 254 Leave.
+//          Parameter set per message: internal op 0 OpExchangeKeysParams; op 230 / 231 full form
+//          (NameServer) OpAuthenticateParams, token shortcut (Master, GameServer)
+//          OpAuthenticateTokenParams; response 230 / 231 AuthResponseParams; op 218 / 220 / 229
+//          OpServerSettingsParams, OpGetRegionsParams, OpJoinLobbyParams; op 226 / 227 / 225
+//          OpJoinGameParams, OpCreateGameParams, OpJoinRandomGameParams (room options
+//          RoomOptionsParams); response 226 / 227: Master GameServerTicketParams, GameServer
+//          JoinResponseParams; op 254 / 253 / 252 / 248 / 222 OpLeaveParams, OpRaiseEventParams,
+//          OpSetPropertiesParams, OpChangeGroupsParams, OpFindFriendsParams; events 255 / 254 /
+//          253 / 251 / 223 / 226 / 224 EvJoinParams, EvLeaveParams, EvPropertiesChangedParams,
+//          EvErrorInfoParams, EvAuthEventParams, EvAppStatsParams, EvLobbyStatsParams.
+// TODO:    open questions:
+//          - PropertyTypeFlag (LoadBalancing None/Game/Actor/GameAndActor) has no known numeric
+//            values in these docs.
+//          - photon-codes-reference.md §2 says the OperationResponse returnCode is i16 BE; here it
+//            is little-endian in Protocol18, consistent with photon-serialization.md §3.8. Every
+//            captured code so far is 0, which does not distinguish.
+//          - PhotonDisconnectMessage.code byte order in Protocol18 is uncertain (the only source
+//            reads BE; this header assumes LE).
+//          - Auth-response key 221 is typed String (matching the NameServer capture), but
+//            photon-deep-events.md §3 describes the retail GameServer op 231 response's 221 as
+//            binary, "not a UTF-8 string". Needs a capture check.
+//          - Key 223 Int(0) in the VRChat GameServer op 231 response: meaning unknown (Position?).
+//          - PhotonEncryptionMode defines only 0, 10, 13; names for modes 11 and 12 (commented out
+//            in R5; photon-transport.hpp).
+//          - VRChat custom GameProperties keys 3..7 and the obfuscated "Active" enum value
+//            (document in vrchat-events.hpp once known).
+//          - Exact current AppVersion (220) string VRChat sends.
+//          - What the Master answers to VRChat JoinGame #1 beyond 230/255.
+//          - Whether keys 191, 201 and 200 are always present in JoinResponseParams or only sent
+//            by VRChat's GameServer.
+//          - PhotonMessageType 8 Message / 9 RawMessage and Init bodies (raw pass-through).
+//          - Types of params 194, 190, 189, 188 and the parameters of event 220 CommandEvent.
+//          - ChangeGroups empty array = "all groups" is uncertain.
+//          - GetRegions, JoinRandomGame, FindFriends, AppStats and LobbyStats layouts come from
+//            photon-serialization.md only; not checked against a capture.
+// History: 2026-12-21 moved the overview and open questions of photon-messages.md into Notes and TODO
+//          (the .md page is deleted; the docs site renders this header)
+//          2026-12-21 recorded the in-world inventory of photon-wire-reference-2026-12-06.md
 //                     (op 231 response on the GameServer [seen:4], events 226 / 253 counts) and its
 //                     BE reading of return_code; no layout changes
 //          2026-12-21 converted from photon-messages.md to a plain C++ header; no layout changes

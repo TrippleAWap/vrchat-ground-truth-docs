@@ -32,10 +32,64 @@
 //          the SerializedFile node for metadata and object data.
 // Sources: docs/protocol/unity-assetbundle.md (research notes on the third-party readers
 //          AssetStudio, UnityPy, AssetRipper, with per-claim confidence tags). No real
-//          bundle has been checked against this header (TODO, see the page's open questions).
+//          bundle has been checked against this header (TODO in the top comment).
 //          docs/protocol/vrchat-movement-avatars.md §3-§4 (AssetStudio Avatar.cs, UnityCsReference
 //          2022.3, VRChat SDK prefabs and scenes, ClientSim).
-// History: 2026-12-21 added Avatar (class 90) model, HumanBodyBones, HumanMuscle, VrcSpawnOrder,
+// Notes:   File tree: BundleHeader (BE; then pad to a 16-byte boundary since archive v7);
+//          BlocksInfo blob (compressed by flags & 0x3F; here, or at EOF if flags & 0x80) =
+//          hash[16], StorageBlock[block_count], DirectoryNode[node_count] (offset/size into the
+//          concatenated uncompressed stream); [pad to a 16-byte boundary if flags & 0x200 under
+//          the new flag rule]; data blocks (each compressed by StorageBlock.flags & 0x3F). The
+//          concatenated uncompressed stream is sliced by DirectoryNode into "CAB-<hash>"
+//          (SerializedFile: NodeFlags 0x4, or passes the header sanity check) and
+//          "CAB-<hash>.resS" (raw resource: streamed vertex / pixel data, see StreamingInfo).
+//          SerializedFile = SerializedFileHeader (BE) + SerializedFileMetadata (file byte order
+//          from here on: UnitySerializedType[] -> TypeTreeBlob -> TypeTreeNode[] + string buffer,
+//          ObjectInfo[], ScriptType[], FileIdentifier[] externals (UnityPPtr.m_FileID n ->
+//          externals[n-1]), UnitySerializedType[] ref types) + object data at data_offset +
+//          ObjectInfo.byte_start.
+//          Reading an object: find its ObjectInfo, take its type from
+//          SerializedFileMetadata.types, and walk that type's TypeTree from the root over the
+//          object's bytes (walk rules and primitive type names on TypeTreeNode). The asset-class
+//          structs (GameObject, Mesh, Texture2D, ...) list selected fields by TypeTree name in
+//          Unity 2022.3 order; they are models, not byte overlays. Everything here is read-only
+//          parsing of content the local user can already view.
+// TODO:    open questions:
+//          - Real (non-synthetic) test vectors: the earlier worked examples were synthetic and have
+//            been dropped. A captured .vrca/.vrcw (or a locally built 2022.3.22f1 cube bundle) is
+//            needed to confirm the full path, including LZ4/LZMA blocks, type trees and class
+//            layouts, and to add example bytes here.
+//          - [uncertain] NodeFlags 0x4: whether every Unity build sets it. Without it, the
+//            SerializedFileHeader sanity check identifies SerializedFile nodes.
+//          - [uncertain] unity-assetbundle.md §3.4 says that through v15 typeID "equals classID";
+//            AssetStudio resolves the type by matching type_id (negative for script types) rather
+//            than the u16 class_id field.
+//          - SerializedFile v23+: unity-assetbundle.md §3.3 says these use a different
+//            TypeTreeNodeInfoHandler; not documented here. Not reached by VRChat (v22).
+//          - UnityFS archive v9: use of the per-block u64 offset is unconfirmed; the layout here
+//            assumes blocks are contiguous from the data start.
+//          - [uncertain] unity-assetbundle.md §4.1 says char is 2 bytes (AssetStudio); this header
+//            reads 1 byte when the node's byte_size is 1.
+//          - [uncertain] Under the old flag rule only 0x200 is known to mean encryption; whether
+//            0x400/0x1000 also apply is unconfirmed.
+//          - Common-string table: entries after Hash128 (offset 1161) are not listed. Pin the
+//            2022.3 list.
+//          - Whether SubMesh.baseVertex must be added to indices.
+//          - m_VariableBoneCountWeights encoding.
+//          - Pre-2018 vertex channel layouts (< 14 channels) and pre-2019 VertexFormat numbering.
+//          - [uncertain] Shader name path m_ParsedForm.m_Name unconfirmed on a real bundle.
+//          - Hard-coded (no type tree) class layouts are not documented. Whether VRChat bundles
+//            always carry type trees is unconfirmed.
+//          - [uncertain] BuiltinMeshPathID values come from a single source.
+//          - [uncertain] ASTC_HDR_* (66-71): the notes give only the value range, not each name.
+//          - TerrainCollider (154) and Rigidbody (54) layouts are not documented.
+//          - Sources for Collider, its four subclasses, CapsuleDirection and BuiltinMeshPathID:
+//            none was ever cited, and docs/protocol/unity-assetbundle.md has no collider section.
+//          - The asset-class structs list selected fields only (e.g. the renderer and AssetBundle
+//            tail fields are missing, notes §9).
+// History: 2026-12-21 moved the overview and open questions of unity-assetbundle.md into Notes and TODO
+//          (the .md page is deleted; the docs site renders this header)
+//          2026-12-21 added Avatar (class 90) model, HumanBodyBones, HumanMuscle, VrcSpawnOrder,
 //                     VrcSpawnOrientation, VrcRespawnHeightBehaviour, VrcPipelineManagerContentType,
 //                     VrcSceneDescriptor, PipelineManager and the VRCAvatarDescriptor field list
 //          2026-12-21 converted from unity-assetbundle.md to a plain C++ header; no layout changes

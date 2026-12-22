@@ -30,7 +30,53 @@
 //          are listed there), docs/protocol/photon-codes-reference.md,
 //          docs/protocol/vrchat-photon.md §1-1.1. No captures: none of the sources has hex
 //          test vectors for these encodings.
-// History: 2026-12-21 converted from photon-serialization.md to a plain C++ header; no layout changes
+// Notes:   A typed value is a u8 type code followed by its payload; an untyped value is the
+//          payload alone. Payload = scalar bytes | length/count prefix + elements (untyped or
+//          typed) | container header (Dictionary key/value types, array element type, custom
+//          code) + body. Nested messages = type code (P16 'q'/'p'/'e', P18 0x18/0x19/0x1A) +
+//          message body (the same layout as the top-level body in photon-messages.hpp).
+//          Containers, Protocol16 vs Protocol18:
+//            Hashtable   'h'  i16 n, n x (typed k, typed v)    0x15  varint n, n x (typed k, typed v)
+//            Dictionary  'D'  kT vT i16 n, entries             0x14  header, varint n, entries
+//            object[]    'z'  i16 n, n x typed                 0x17  varint n, n x typed
+//            T[]         'y'  i16 n, elemT, n x untyped        0x40 | elemCode, varint n, n x untyped
+//            custom      'c'  code, i16 len, bytes             0x13 code / 0x80 + code, varint len, bytes
+//          Protocol18 varint examples: 0 = 00, 127 = 7F, 128 = 80 01, 300 = AC 02,
+//          16384 = 80 80 01. Custom-type payloads (vectors, quaternions, players) are big-endian
+//          in both protocols because the registered codecs write them that way.
+// TODO:    open questions:
+//          1. P18 OperationResponse return_code byte order: LE here, consistent with
+//             photon-serialization.md §3.8, [uncertain]; photon-codes-reference.md §2 says i16 BE.
+//             Every captured response cited has return code 0, which does not distinguish.
+//             Confirm with a non-zero return code capture (e.g. the failing op226 with 32752).
+//          2. P18 DisconnectMessage code byte order: assumed LE; the only source (SE-P18) reads BE.
+//          3. FloatZero / DoubleZero (32 / 33) on write: readers accept them; whether the official
+//             library emits them is uncertain.
+//          4. Slim custom upper bound 228 vs 227: writers only produce 128..227; readers accept up
+//             to 228 (photon-serialization.md §3.3). [uncertain]
+//          5. P18 array-of-array Dictionary value headers (40 ...): treated as an invalid
+//             dictionary value type because the two public sources disagree (§3.6). Verify
+//             against the official DLL.
+//          6. P16 dynamic marker 0x2A in Dictionary[] headers: 0 and 0x2A are accepted everywhere;
+//             the SE-P16 reference treats only 0 as dynamic in DictionaryArray. Writers emit 0.
+//          7. Debug message empty-string asymmetry: P16 encodes an empty debug message as null
+//             (2A), P18 as 07 00, so P16 cannot distinguish an empty message from a missing one.
+//             Matches §2.5 for P16; P18 behaviour for empty strings is not specified there.
+//          8. Null Hashtable keys: a writer can emit a null key, but readers drop null-key entries
+//             (matches SE-P16), so encode-then-decode is lossy for such tables.
+//          9. photon-codes-reference.md §3 lists only 128 CustomTypeSlim; photon-serialization.md
+//             §3.3 treats it as the range 128..228; this header follows §3.3.
+//          10. VRChat custom types (CURRENT): whether the current client still registers 'd'
+//              Vector2 and 'e' Vector4, and which Quaternion order it uses
+//              (docs/protocol/vrchat-photon.md §1.1, HIST-2021 only).
+//          11. No real example bytes: every hex dump in photon-serialization.md §7 is derived by
+//              hand from the rules, not captured, so there are no examples or bit_cast checks.
+//              Add one from a capture.
+// History: 2026-12-21 P18TypeCode Int1_ / Int2_ / L1_ / L2_ renamed Int1Neg / Int2Neg / L1Neg / L2Neg (the
+//                     trailing underscore collides in C# and Go); Photon names kept in the comments
+//          2026-12-21 moved the overview and open questions of photon-serialization.md into Notes and TODO
+//          (the .md page is deleted; the docs site renders this header)
+//          2026-12-21 converted from photon-serialization.md to a plain C++ header; no layout changes
 //
 // Typed vs untyped: a typed value is a type-code byte + payload (P16TypedValue /
 // P18TypedValue). An untyped value is the payload alone; it appears where a container
@@ -89,12 +135,12 @@ enum class P16TypeCode : std::uint8_t {
 // defined; readers return an error.
 //
 // Typed int writer selection (long uses the same ranges with codes LongZero / L1 / L2 /
-// L1_ / L2_ / CompressedLong):
+// L1Neg / L2Neg / CompressedLong):
 //   0              -> IntZero (1E)
 //   1..255         -> Int1 (0B) + u8
 //   256..65535     -> Int2 (0D) + u16 LE
-//   -255..-1       -> Int1_ (0C) + u8 of -v
-//   -65535..-256   -> Int2_ (0E) + u16 LE of -v
+//   -255..-1       -> Int1Neg (0C) + u8 of -v
+//   -65535..-256   -> Int2Neg (0E) + u16 LE of -v
 //   anything else  -> CompressedInt (09) + zigzag varint
 // Other typed scalars: byte 0 = ByteZero (22), else 03 + u8; short 0 = ShortZero (1D), else
 // 04 + i16 LE; bool = BooleanTrue (1C) / BooleanFalse (1B); float / double = 05 / 06 + LE bits
@@ -112,13 +158,13 @@ enum class P18TypeCode : std::uint8_t {
     CompressedInt       = 9,    // zigzag varint (signed, 32-bit, max 5 bytes)
     CompressedLong      = 10,   // zigzag varint (signed, 64-bit, max 10 bytes)
     Int1                = 11,   // u8 b; value = +b
-    Int1_               = 12,   // u8 b; value = -b
+    Int1Neg             = 12,   // u8 b; value = -b (Photon name Int1_)
     Int2                = 13,   // u16 LE u; value = +u
-    Int2_               = 14,   // u16 LE u; value = -u
+    Int2Neg             = 14,   // u16 LE u; value = -u (Photon name Int2_)
     L1                  = 15,   // u8 b; long value = +b
-    L1_                 = 16,   // u8 b; long value = -b
+    L1Neg               = 16,   // u8 b; long value = -b (Photon name L1_)
     L2                  = 17,   // u16 LE u; long value = +u
-    L2_                 = 18,   // u16 LE u; long value = -u
+    L2Neg               = 18,   // u16 LE u; long value = -u (Photon name L2_)
     Custom              = 19,   // full custom form: P18Custom
     Dictionary          = 20,   // P18Dictionary
     Hashtable           = 21,   // P18Hashtable
@@ -131,7 +177,7 @@ enum class P18TypeCode : std::uint8_t {
     ShortZero           = 29,   // no payload; (short)0
     IntZero             = 30,   // no payload; 0
     LongZero            = 31,   // no payload; 0L
-    FloatZero           = 32,   // no payload; 0.0f. Always read. [uncertain] whether writers emit it (see Open questions)
+    FloatZero           = 32,   // no payload; 0.0f. Always read. [uncertain] whether writers emit it (see TODO in the top comment)
     DoubleZero          = 33,   // no payload; 0.0. Always read. [uncertain] whether writers emit it, as FloatZero
     ByteZero            = 34,   // no payload; (byte)0
     Array               = 0x40, // 64. array of arrays: P18ArrayOfArrays

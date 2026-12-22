@@ -27,7 +27,55 @@
 //          docs/protocol/vrchat-movement-avatars.md (names from a public client
 //          IL2CPP dump, official docs); docs/protocol/photon-deep-events.md;
 //          docs/protocol/vrchat-photon.md.
-// History: 2026-12-21 added the rates / channels / serializer-constant notes from
+// Notes:   Layering: Photon RaiseEvent (op 253) / EventData (photon-messages.hpp); param 244 =
+//          event code (u8, vrchat-events.hpp); param 245 = byte[] (P18 0x43, varint length,
+//          photon-serialization.hpp). Events 7 / 14 / 16 / 17: VrcMoveObjectSyncPayload =
+//          VrcMoveObjectSyncHeader, then body (raw, TODO). Event 13: VrcMoveAvatarParameterPayload
+//          = VrcMoveObjectSyncHeader shape, then body (raw, TODO). Event 12 (live): VrcMovePayload
+//          = i32 server_time, then opaque pose bytes.
+//          Quantiser primitives: VrcMoveHalfFloat, VrcMoveSparseYawU16, VrcMoveZeroToOneQuantized,
+//          VrcMoveCompressedQuaternion (TODO), VrcMoveVector3F32, VrcMoveEulerAnglesF32. Pose
+//          content (names from the client's FlatBuffers8 schema, wire layout TODO):
+//          VrcMoveSyncPhysicsData (root transform), VrcMovePoseRecorderField (humanoid pose table
+//          slots).
+//          Event 12 has no view id, actor number or sequence number: the sender is the Photon
+//          sender (event parameter 254) and receivers order samples by server_time. Two event 12
+//          sizes were captured, 136 and 122 bytes; the longer form carries 14 extra bytes right
+//          after server_time. The i32 LE at offset 0 is supported by the capture: it equals the
+//          event 17 and event 13 server_time raised in the same send.
+//          Event 13 body is not a Protocol18 array: vrchat-photon.md §6.4 says "8-byte header +
+//          P18 array", but the captured bodies start 00 01 0C 00 00 00 08 00 ..., which looks like
+//          a FlatBuffers buffer, consistent with event 13 being PlayerSerialization32 /
+//          FlatBuffers32 (vrchat-movement-avatars.md §1.1). The 8-byte header is view_id +
+//          server_time, the VrcMoveObjectSyncHeader shape.
+//          Common header: photon-deep-events.md:66 says events 7, 10, 11, 14, 16, 17 share the
+//          header; here 7/14/16/17 use VrcMoveObjectSyncHeader, 10 has the same-shape
+//          VrcUdonSceneSync, and the event 11 header is [uncertain] (vrchat-events.hpp).
+//          Examples: the captured bytes come from a retail client capture session that is not
+//          stored in this repo; only the event 17 bytes are also quoted in
+//          photon-deep-events.md:171.
+//          Sequence numbers: none exist in these payloads; ordering is by server_time and Photon's
+//          own reliable/unreliable sequence (photon-transport.hpp).
+// TODO:    open questions:
+//          - Event 12 body layout: offset 4 onward is undecoded. The retail captures (44 outgoing
+//            event 12 payloads, 122 or 136 bytes) are the material to decode it; the
+//            (5.512, 0.292, 1.697) reading at offset 6 is a lead, not a fact. Stand at a spawn of
+//            known coordinates to confirm.
+//          - Event 12 header width: the i32 LE at offset 0 is a working assumption. [uncertain]
+//          - View id multiplier: event 13 view ids 100003 / 100004 fit actor 1 * 100000 + slot; a
+//            multiplier of 10000 would need actor 10. One session only. [uncertain]
+//          - Quantiser constants: VrcMoveZeroToOneQuantized factors and remap, the compressed
+//            quaternion form (4 x 10 bits or smallest-three), which fields use half floats, the
+//            sparse-yaw width in the real client, AngVelocity and puppet byte scales.
+//          - Pose enums: PoseRecorder.Contents, VrcMovePoseMotionFlags and VrcMovePoseExtraFlags
+//            bit values; MuscleUsedIndices; VrcMoveHandGesture wire packing with weight;
+//            FlatBuffers slot and union tag numbers (inferred from declaration order).
+//          - Avatar parameter wire form: type codes, Bool width and packing, how parameters are
+//            ordered in event 13, signed/unsigned float byte.
+//          - Movement's Photon channel numbers (docs/protocol/vrchat-movement-avatars.md §1.8).
+// History: 2026-12-21 moved the overview and open questions of vrchat-movement.md into Notes and TODO
+//          (the .md page is deleted; the docs site renders this header)
+//          2026-12-21 added the rates / channels / serializer-constant notes from
 //                     vrchat-movement-avatars.md §1.3, §1.8, §3.4; no layout changes
 //          2026-12-21 converted from vrchat-movement.md to a plain C++ header; no layout changes
 #pragma once
@@ -209,7 +257,7 @@ struct VrcMoveHalfFloat {              // 0x02 bytes
                                        //   bits 9-0 fraction f = raw & 0x3FF
                                        // e = 0:          (-1)^s * f * 2^-24 (subnormal)
                                        // e = 31, f = 0:  +/-infinity
-                                       // e = 31, f != 0: NaN
+                                       // e = 31, f != 0: not a number
                                        // otherwise:      (-1)^s * (1 + f/1024) * 2^(e-15)
 };
 static_assert(sizeof(VrcMoveHalfFloat) == 0x02);
