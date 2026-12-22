@@ -135,6 +135,7 @@ function splitLead(lines) {
     DOC_REF.lastIndex = 0;
     const s = raw.trim();
     if (!s) continue;
+    if (/^https?:\/\/\S+$/.test(s)) { src.push([s, '']); continue; }
     const parts = s.split(/;\s+/);
     if (parts.every(p => /^(docs\/|captures\/|[\w.-]+\.md\b|retail client capture|retail capture)/.test(p))) {
       for (const p of parts) src.push([p.replace(/[;,.]$/, ''), '']);
@@ -198,7 +199,7 @@ function enumEntry(e, h) {
   return {
     kind: isFlags ? 'flags' : 'enum', group: h.group, file: h.file, line: e.line, base: base === 'bool' ? 'u8' : base,
     lead: [linkify(joinLines(lead)) || `Enum in <code>${h.file}</code>.`, ...extra].join(' '),
-    facts: [['Storage', base], ['Values', String(values.length)], ['Confirmed', `${conf} of ${values.length}`], ['Header', `${h.file}:${e.line}`]],
+    facts: [['Storage', base], ['Values', String(values.length)], ['Uncertain or TODO', `${values.length - conf} of ${values.length}`], ['Header', `${h.file}:${e.line}`]],
     values, notes: gaps, sources: src.length ? src : topSources(h), refs: [], history: historyFor(h, e.name),
   };
 }
@@ -357,11 +358,20 @@ function sectionsOf(h) {
   return sec;
 }
 
+// A table of constants (`inline constexpr T kX{...};` over a struct of scalars): the values, in member order.
+function constantsOf(r, h) {
+  if (!r.fields.every(f => cppType(f.type).kind === 'prim')) return null;
+  const m = new RegExp(`^inline constexpr ${r.name} \\w+\\{([^{}]*)\\};`, 'm').exec(h.lines.join('\n'));
+  const v = m && m[1].split(',').map(x => x.trim());
+  return v && v.length === r.fields.length ? v : null;
+}
+
 function structEntry(r, h, section) {
   const cls = classify(r, section);
   const {lead: leadLines, src} = splitLead(r.lead);
   const leadText = linkify(joinLines(leadLines));
   const fields = []; let firstRaw = null; const notes = [];
+  const consts = cls === 'model' ? constantsOf(r, h) : null;
   if (cls === 'union') {
     const z = r.fields.map(f => scalarT(cppType(f.type), memberText(f))).filter(Boolean)[0];
     fields.push({n: 'value', t: z ? z.t : P('u8'), d: r.fields.map(f => `<code>${esc(f.n)}</code> (<code>${esc(cppText(f.type))}</code>): ${linkify(memberText(f))}`).join('<br>'), src: ''});
@@ -371,10 +381,12 @@ function structEntry(r, h, section) {
       const text = memberText(f);
       const above = joinLines(f.above);
       let m;
-      if (cls === 'model') m = {raw: 'model'};
+      if (consts) m = scalarT(cppType(f.type), text) || {raw: 'type not supported by the site model'};
+      else if (cls === 'model') m = {raw: 'model'};
       else if (cls === 'fixed') m = scalarT(cppType(f.type), text) || {raw: 'type not supported by the site model'};
       else m = layoutMember(f, fields, text);
       let d = linkify((above ? above + ' ' : '') + stripOffset(text));
+      if (consts) d = `<b>${esc(consts[fields.length])}</b>${d ? ': ' + d : ''}`;
       const o = {n: f.n};
       if (m.raw) {
         o.t = RAW();
@@ -389,7 +401,8 @@ function structEntry(r, h, section) {
     }
   }
   let lead = leadText || `Structure in <code>${esc(h.file)}</code>.`;
-  if (cls === 'model') lead += ' <b>Not a byte layout:</b> the members are ' + (
+  if (consts) lead += ' <b>Not a byte layout:</b> a table of constants; each description starts with the value. Offsets and generated readers only reflect the C++ member order.';
+  else if (cls === 'model') lead += ' <b>Not a byte layout:</b> the members are ' + (
     /TypeTree|Unity|class \d/.test(r.lead.join(' ') + section) ? 'TypeTree fields found by name' :
     r.fields.some(f => /^"/.test(memberText(f))) ? 'JSON keys' :
     r.fields.some(f => /^query |^Sec-|^"Host/.test(memberText(f))) ? 'request parts' : 'entries looked up by key or index') +
@@ -402,7 +415,7 @@ function structEntry(r, h, section) {
   const facts = [
     ['Size', size != null ? `0x${size.toString(16).toUpperCase().padStart(2, '0')} (fixed)` : cls === 'model' ? 'not a byte layout' : 'variable'],
     ['Byte order', cls === 'model' ? 'n/a' : be],
-    ['Fields', `${conf} of ${fields.length} confirmed`],
+    ['Uncertain or TODO', `${fields.length - conf} of ${fields.length} fields`],
     ['Header', `${h.file}:${r.line}`],
   ];
   const e = {kind: 'struct', group: h.group, file: h.file, line: r.line, lead, facts, fields, notes, sources: src.length ? src : topSources(h), refs: [], history: historyFor(h, r.name)};
@@ -799,6 +812,7 @@ const SITE = {
     `<a href="#/OscMessage">OSC</a>, the <a href="#/pipeline">pipeline WebSocket</a>, <a href="#/BundleHeader">Unity asset bundles</a> and the ` +
     `<a href="#/${httpGroups.HTTP_GROUPS[0][2][0]}">REST API</a>. Every page is generated from the C++ headers in <code>docs/formats/</code>, ` +
     `which are the source of truth. The investigation notes and dated captures behind them are in the <a href="notes/">research notes</a>. ` +
+    `For building worlds and avatars see the official <a href="https://creators.vrchat.com/">Creator Docs</a>; for REST guides and SDKs see <a href="https://vrchat.community/">vrchat.community</a>. ` +
     `Not affiliated with or endorsed by VRChat Inc.`,
 };
 

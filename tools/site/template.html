@@ -236,10 +236,10 @@ tr.click{cursor:pointer}
 .bits div.todo{color:var(--todo)}
 
 /* overview */
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:16px 18px;color:var(--fg2)}
 .card:hover{text-decoration:none;border-color:var(--fg4)}
-.card b{display:block;font:600 15px var(--mono);color:var(--fg);margin-bottom:4px}
+.card b{display:block;overflow-wrap:anywhere;font:600 15px var(--mono);color:var(--fg);margin-bottom:4px}
 .card p{font-size:13px;margin-bottom:12px}
 .card small{font:11.5px var(--mono);color:var(--fg3)}
 .bar{height:4px;background:var(--line);border-radius:2px;margin:10px 0 6px;overflow:hidden}
@@ -1171,7 +1171,7 @@ function typePage(name,view,sub){
    LASTCODE=lay.map(f=>[f.off!=null?hex(f.off):'',f.size??'var',shortType(f.t),f.n,plain(f.d)].join('\t')).join('\n');
    body=`<table><thead><tr><th>Offset</th><th>Size</th><th>Type</th><th>Field</th><th>Description</th><th style="text-align:right">Evidence</th></tr></thead><tbody>`+
    lay.map(f=>{const enc=[encoding(f.t,ty),where(f)].filter(Boolean).join('; ');return `<tr id="f-${f.n}" data-f="${f.n}" class="${f.st||''}"><td class="o">${f.off!=null?hex(f.off):'—'}</td><td class="z">${f.size??'var'}</td><td class="t">${esc(shortType(f.t))}</td><td class="n">${f.st==='unc'?'<span class="mk u">?</span>':f.st==='todo'?'<span class="mk t">!</span>':''}${f.n}<a class="pl" href="#/${name}/table/${f.n}" aria-label="Link to ${esc(f.n)}">#</a></td><td class="d">${f.d}${enc?`<span class="v">${esc(enc)}</span>`:''}${f.ver?`<span class="v">${esc(f.ver)}</span>`:''}${f.note?` <a href="javascript:void 0" data-sec="notes" style="font-size:12px">note ${f.note}</a>`:''}</td><td class="e">${esc(f.src||'')}</td></tr>`}).join('')+
-   `</tbody></table><div class="foot"><span><i style="background:var(--unc)"></i>Uncertain</span><span><i style="background:var(--todo)"></i>TODO</span><span>Unmarked rows are confirmed by a sample or tested code</span>${SITE.evidence?`<span class="r">${esc(SITE.evidence)}</span>`:''}</div>`;
+   `</tbody></table><div class="foot"><span><i style="background:var(--unc)"></i>Uncertain</span><span><i style="background:var(--todo)"></i>TODO</span><span>Unmarked rows are stated by the cited source</span>${SITE.evidence?`<span class="r">${esc(SITE.evidence)}</span>`:''}</div>`;
   }else{
    const flags=ty.kind==='flags',z=PRIM[ty.base].z,stored=v=>hex(BigInt.asUintN(z*8,BigInt(v.v)),z*2);
    right=`<span>${ty.values.length} ${flags?'bits':'values'}</span>${copyBtn()}`;
@@ -1675,7 +1675,7 @@ function smSvg(key,focus){
 /* ===================== Overview ===================== */
 const strip=plain;
 function pageStats(k){
- if(TYPES[k]){const t=TYPES[k];if(t.fields){const u=t.fields.filter(f=>f.st).length;return [strip(t.lead).split('. ')[0],`${t.fields.length} fields${u?` · ${u} uncertain`:' · confirmed'}`,100*(t.fields.length-u)/t.fields.length]}
+ if(TYPES[k]){const t=TYPES[k];if(t.fields){const u=t.fields.filter(f=>f.st).length;return [strip(t.lead).split('. ')[0],`${t.fields.length} fields${u?` · ${u} uncertain`:''}`,100*(t.fields.length-u)/t.fields.length]}
   const u=t.values.filter(v=>v.st).length;return [`${t.base} ${t.kind==='flags'?'bit mask':'enum'}`,`${t.values.length} ${t.kind==='flags'?'bits':'values'}${u?` · ${u} open`:''}`,100*(t.values.length-u)/t.values.length]}
  const p=PAGES[k];
  if(p.kind==='http'){const F=[...(p.body?p.body.fields:[]),...Object.values(p.shapes||{}).flat()];const u=F.filter(f=>f.st).length;return [strip(p.lead).split('. ')[0],`${F.length} fields · ${p.resp.length} responses${u?` · ${u} uncertain`:''}`,F.length?100*(F.length-u)/F.length:100]}
@@ -1693,7 +1693,7 @@ function overview(){
  <div class="crumbs"><b>Overview</b></div>
  <div class="titlerow"><h1>${esc(SITE.name)}</h1><span class="kind">${esc(SITE.sub)}</span></div>
  <p class="lead">${SITE.lead}</p>
- <div class="facts"><div><small>Types</small><b>${Object.keys(TYPES).length}</b></div><div><small>Endpoints</small><b>${count('http')}</b></div><div><small>Channels · machines</small><b>${count('ws')} · ${count('sm')}</b></div><div><small>Fields confirmed</small><b>${conf} of ${fields.length}</b></div>${SITE.compile?`<div><small>Headers compile</small><b>${esc(SITE.compile)}</b></div>`:''}</div>
+ <div class="facts"><div><small>Types</small><b>${Object.keys(TYPES).length}</b></div><div><small>Endpoints</small><b>${count('http')}</b></div><div><small>Channels · machines</small><b>${count('ws')} · ${count('sm')}</b></div><div><small>Fields uncertain or TODO</small><b>${fields.length-conf} of ${fields.length}</b></div>${SITE.compile?`<div><small>Headers compile</small><b>${esc(SITE.compile)}</b></div>`:''}</div>
  ${GROUPS.map(([g,t,items])=>`<h2>${esc(t)}</h2><div class="cards">${items.map(card).join('')}</div>`).join('')}
  <h2>Recent changes</h2><div class="hist">${hist.map(([d,k,x])=>`<div><span>${d}</span><span style="font:inherit;color:inherit"><a href="#/${k}">${esc(pageTitle(k))}</a>: ${esc(x)}</span></div>`).join('')}</div>
  </div></div>`;

@@ -95,7 +95,8 @@
 //              list-form event are known only as decoded values (photon-deep-events.md §2 has the
 //              202 values); their raw bytes are not recorded under docs/protocol/, so there is no
 //              byte example for them. Record the frames (redacted) to restore those examples.
-// History: 2026-12-21 moved the overview and open questions of vrchat-events.md into Notes and TODO
+// History: 2026-12-22 added UdonNetworkLimits (official Creator Docs limits, until now only in the notes)
+//          2026-12-21 moved the overview and open questions of vrchat-events.md into Notes and TODO
 //          (the .md page is deleted; the docs site renders this header)
 //          2026-12-21 VrcJoinGameRequest members put in wire order (255, 215, 249, 250, 248, 241, 232,
 //                     191) per op231-op226-flow-2026-12-07.md; op 231 AppVersion value recorded
@@ -596,6 +597,27 @@ struct VrcRpcV1 {
 // Events 7, 14, 16, 17 (byte[]) share one header: vrc_movement::VrcMoveObjectSyncHeader
 // (view_id, server_time), then the body; the whole record is vrc_movement::VrcMoveObjectSyncPayload.
 // docs/protocol/vrchat-photon.md §6.4, §1.2; docs/protocol/photon-deep-events.md §1.3
+
+// VRChat's published limits on Udon traffic (events 10, 11 and 18). The docs
+// call every value subject to change, and the rates and continuous-sync size approximate.
+// Over the limit, a continuous behaviour fails to send and logs an error, a manual one keeps the
+// data and retries, and a network event waits in an unbounded queue on the sender. Event rate limits are
+// enforced by the sending client and by the server.
+// https://github.com/vrchat-community/creator-docs/blob/main/Docs/docs/worlds/udon/networking/network-details.md
+// https://github.com/vrchat-community/creator-docs/blob/main/Docs/docs/worlds/udon/networking/events.md
+struct UdonNetworkLimits {
+    std::uint8_t  udon_output_kb_per_s;      // about; "Udon scripts can send out about 11 kilobytes per second"
+    std::uint8_t  total_output_kb_per_s;     // about; hard cap on all outgoing data incl. network overhead (8-10 KB/s in practice)
+    std::uint32_t manual_sync_bytes;         // max per serialization; the send rate drops as the size grows
+    std::uint16_t continuous_sync_bytes;     // about; max per serialization
+    std::uint8_t  event_max_params;          // per network event
+    std::uint16_t event_max_param_bytes;     // all parameters of one network event together
+    std::uint16_t event_split_bytes;         // more parameter bytes than this: split into several internal events, each counted by the rate limits
+    std::uint8_t  event_default_per_s;       // per event, when NetworkCallable sets no maxEventsPerSecond
+    std::uint8_t  event_max_per_s;           // highest maxEventsPerSecond (range 1-100)
+    std::uint8_t  event_global_per_s;        // about; all outgoing events together, dynamic
+};
+inline constexpr UdonNetworkLimits kUdonNetworkLimits{11, 18, 280496, 200, 8, 16384, 1024, 5, 100, 100};
 
 // Event 10 byte[], never chunked. Little-endian.
 // docs/protocol/vrchat-photon.md §6.5, §9.1
