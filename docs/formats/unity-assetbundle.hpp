@@ -1,0 +1,1071 @@
+// Format:  Unity AssetBundle as shipped by VRChat: the UnityFS archive (header, blocks-info,
+//          storage blocks, directory), the SerializedFile ("CAB-*" node) inside it (header,
+//          metadata, type table, TypeTree, object table, script types, externals), the
+//          TypeTree-driven object encoding, and selected fields of the main asset classes.
+// Magic:   "UnityFS\0" at 0x00 of the bundle file
+// Files:   VRChat worlds (.vrcw) and avatars (.vrca); inside them the nodes "CAB-<hash>"
+//          (SerializedFile) and "CAB-<hash>.resS" (raw resource, see StreamingInfo).
+// Covers:  three version schemes, written as follows everywhere in this file:
+//          "archive vN" = BundleHeader.version (UnityFS archive format version), 6-9;
+//          "vN" = SerializedFileHeader.version (SerializedFile format version), with
+//          v22 the main path; "Unity X.Y.Z" = the engine version, compared as
+//          (major, minor, patch) parsed from strings such as "2022.3.22f1" ("5.x.x" and
+//          "0.0.0" do not parse). VRChat ships Unity 2022.3.22f1, so archive v8 and v22
+//          are the paths that matter; other branches are documented where known.
+//          Out of scope: VRChat SDK MonoBehaviour payloads (scene descriptor, spawn points;
+//          TODO), export / re-serialization, the legacy archive layout below archive v6
+//          (UnityWeb/UnityRaw, see docs/protocol/unity-assetbundle.md §2.6), SerializedFile
+//          v23+ TypeTree nodes (TODO), class layouts read without a TypeTree (TODO).
+// Order:   UnityFS (BundleHeader, BlocksInfo, StorageBlock, DirectoryNode) and
+//          SerializedFileHeader are big-endian; every such member is marked BE.
+//          SerializedFile metadata and object data (every type from SerializedFileMetadata
+//          on) use the byte order selected by SerializedFileHeader.endian: 0 = little-endian
+//          (PC and Android builds), non-zero = big-endian; those members are unmarked
+//          ("file order"). Fixed structs in file order overlay a little-endian file
+//          directly; for a big-endian file byte-swap each member first. Exceptions, marked
+//          LE: LzmaBlock.dict_size, and Texture2D pixel data. Integers are two's complement.
+//          cstring = NUL-terminated UTF-8. Every count is an i32; a valid count is
+//          non-negative and fits in the remaining bytes. Alignment pads with zeros and is
+//          relative to the start of the enclosing stream: the bundle file for UnityFS,
+//          the SerializedFile node for metadata and object data.
+// Sources: docs/protocol/unity-assetbundle.md (research notes on the third-party readers
+//          AssetStudio, UnityPy, AssetRipper, with per-claim confidence tags). No real
+//          bundle has been checked against this header (TODO, see the page's open questions).
+// History: 2026-12-21 converted from unity-assetbundle.md to a plain C++ header; no layout changes
+#pragma once
+#include <array>
+#include <cstddef>            // offsetof
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace unityfs {
+
+// ---------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------
+
+// Bit mask; BundleHeader.flags. docs/protocol/unity-assetbundle.md §2.2
+// Bit 0x200 has two meanings. The "new" rule (0x200 = padding, encryption = 0x1400)
+// applies when the header's engine revision is >= Unity 2020.3.34, >= 2021.3.2 (2021.x) or
+// >= 2022.1.1 (2022.x), any Unity 2023+ version, or when the revision does not parse;
+// Unity 2019 and older use the "old" rule (0x200 = encryption).
+enum class ArchiveFlags : std::uint32_t {
+    CompressionTypeMask            = 0x3F,   // CompressionType of the blocks-info blob only
+    BlocksAndDirectoryInfoCombined = 0x40,   // directory is inside the blocks-info blob
+    BlocksInfoAtTheEnd             = 0x80,   // blocks-info blob is the last len_blocks_info bytes of the file instead of following the header
+    OldWebPluginCompatibility      = 0x100,
+    BlockInfoNeedPaddingAtStart    = 0x200,  // new rule: pad to 16-byte boundary after the blocks-info, before the first data block. Old rule: UnityCN encryption
+    UsesAssetBundleEncryption      = 0x1400, // new rule only: UnityCN encryption (0x400 old bit, 0x1000 new bit); any bit set means the archive is encrypted
+                                             // [uncertain] under the old rule only 0x200 is known to mean encryption; whether 0x400 / 0x1000 also apply is unconfirmed
+};
+
+// Low 6 bits of a flags field (flags & 0x3F): ArchiveFlags for the blocks-info blob,
+// StorageBlockFlags for a data block. Values 5..63 are undefined.
+// docs/protocol/unity-assetbundle.md §2.5
+enum class CompressionType : std::uint8_t {
+    None  = 0,      // stored; the first uncompressed_size bytes are used
+    Lzma  = 1,      // raw LZMA1 with a 5-byte props header and no size field; see LzmaBlock
+    Lz4   = 2,      // raw LZ4 block format (not frame); output must be exactly uncompressed_size
+    Lz4Hc = 3,      // same block format as Lz4
+    Lzham = 4,      // removed by Unity
+};
+
+// Bit mask; StorageBlock.flags. docs/protocol/unity-assetbundle.md §2.3
+enum class StorageBlockFlags : std::uint16_t {
+    CompressionTypeMask = 0x3F,   // CompressionType of this data block
+    Streamed            = 0x40,
+};
+
+// Bit mask; DirectoryNode.flags; 0 = plain entry. docs/protocol/unity-assetbundle.md §2.3
+enum class NodeFlags : std::uint32_t {
+    Directory      = 1,      // directory entry
+    Deleted        = 2,      // deleted entry
+    SerializedFile = 4,      // [uncertain] whether every Unity build sets it is unconfirmed. Node is a SerializedFile;
+                             // unflagged nodes may still pass the SerializedFileHeader sanity check
+};
+
+// UnitySerializedType.class_id; ObjectInfo.class_id. A subset of Unity's class IDs.
+// docs/protocol/unity-assetbundle.md §5
+enum class ClassID : std::int32_t {
+    GameObject          = 1,      // scene node (GameObject)
+    Component           = 2,      // base class
+    Transform           = 4,      // hierarchy and local TRS (Transform)
+    Material            = 21,     // Material
+    MeshRenderer        = 23,     // MeshRenderer
+    Renderer            = 25,     // base class
+    Texture             = 27,     // base class
+    Texture2D           = 28,     // Texture2D
+    MeshFilter          = 33,     // MeshFilter
+    Mesh                = 43,     // Mesh
+    Shader              = 48,     // Shader (name only)
+    Rigidbody           = 54,     // TODO layout not documented
+    MeshCollider        = 64,     // MeshCollider
+    BoxCollider         = 65,     // BoxCollider
+    Cubemap             = 89,
+    Avatar              = 90,
+    Animator            = 95,
+    RenderSettings      = 104,
+    Light               = 108,
+    MonoBehaviour       = 114,    // VRChat SDK components. Also selects script_id in UnitySerializedType (since v16)
+    MonoScript          = 115,
+    SphereCollider      = 135,    // SphereCollider
+    CapsuleCollider     = 136,    // CapsuleCollider
+    SkinnedMeshRenderer = 137,    // SkinnedMeshRenderer
+    AssetBundle         = 142,    // manifest object (AssetBundle)
+    CharacterController = 143,
+    PreloadData         = 150,
+    TerrainCollider     = 154,    // TODO layout not documented
+    LightmapSettings    = 157,
+    RectTransform       = 224,    // subclass of Transform; starts with the Transform fields
+};
+
+// Bit mask; TypeTreeNode.meta_flag. Other bits are not covered here.
+// docs/protocol/unity-assetbundle.md §3.6, §4.2
+enum class MetaFlag : std::int32_t {
+    AlignBytes = 0x4000, // after reading this node's value, pad to 4-byte boundary (relative to SerializedFile start).
+                         // On an Array node (or the Array child of a vector / map node) the padding comes after the whole array
+};
+
+// Unity's built-in string table: a concatenation of NUL-terminated strings; each value is
+// the cumulative byte offset. Used when bit 31 (0x80000000) of TypeTreeNode.type_offset or
+// name_offset is set; the value is offset & 0x7FFFFFFF. Entries after Hash128 are not
+// listed (TODO pin the 2022.3 list). Enumerator names are the string made into an
+// identifier (C++ keywords get a trailing _, PPtr<X> -> PPtr_X, spaces -> _,
+// Type* -> TypePtr); the exact string is the comment. All 109 confirmed.
+// docs/protocol/unity-assetbundle.md §3.6
+enum class CommonString : std::uint32_t {
+    AABB                        = 0,      // "AABB"
+    AnimationClip               = 5,      // "AnimationClip"
+    AnimationCurve              = 19,     // "AnimationCurve"
+    AnimationState              = 34,     // "AnimationState"
+    Array                       = 49,     // "Array"
+    Base                        = 55,     // "Base"
+    BitField                    = 60,     // "BitField"
+    bitset                      = 69,     // "bitset"
+    bool_                       = 76,     // "bool"
+    char_                       = 81,     // "char"
+    ColorRGBA                   = 86,     // "ColorRGBA"
+    Component                   = 96,     // "Component"
+    data                        = 106,    // "data"
+    deque                       = 111,    // "deque"
+    double_                     = 117,    // "double"
+    dynamic_array               = 124,    // "dynamic_array"
+    FastPropertyName            = 138,    // "FastPropertyName"
+    first                       = 155,    // "first"
+    float_                      = 161,    // "float"
+    Font                        = 167,    // "Font"
+    GameObject                  = 172,    // "GameObject"
+    Generic_Mono                = 183,    // "Generic Mono"
+    GradientNEW                 = 196,    // "GradientNEW"
+    GUID                        = 208,    // "GUID"
+    GUIStyle                    = 213,    // "GUIStyle"
+    int_                        = 222,    // "int"
+    list                        = 226,    // "list"
+    long_long                   = 231,    // "long long"
+    map                         = 241,    // "map"
+    Matrix4x4f                  = 245,    // "Matrix4x4f"
+    MdFour                      = 256,    // "MdFour"
+    MonoBehaviour               = 263,    // "MonoBehaviour"
+    MonoScript                  = 277,    // "MonoScript"
+    m_ByteSize                  = 288,    // "m_ByteSize"
+    m_Curve                     = 299,    // "m_Curve"
+    m_EditorClassIdentifier     = 307,    // "m_EditorClassIdentifier"
+    m_EditorHideFlags           = 331,    // "m_EditorHideFlags"
+    m_Enabled                   = 349,    // "m_Enabled"
+    m_ExtensionPtr              = 359,    // "m_ExtensionPtr"
+    m_GameObject                = 374,    // "m_GameObject"
+    m_Index                     = 387,    // "m_Index"
+    m_IsArray                   = 395,    // "m_IsArray"
+    m_IsStatic                  = 405,    // "m_IsStatic"
+    m_MetaFlag                  = 416,    // "m_MetaFlag"
+    m_Name                      = 427,    // "m_Name"
+    m_ObjectHideFlags           = 434,    // "m_ObjectHideFlags"
+    m_PrefabInternal            = 452,    // "m_PrefabInternal"
+    m_PrefabParentObject        = 469,    // "m_PrefabParentObject"
+    m_Script                    = 490,    // "m_Script"
+    m_StaticEditorFlags         = 499,    // "m_StaticEditorFlags"
+    m_Type                      = 519,    // "m_Type"
+    m_Version                   = 526,    // "m_Version"
+    Object                      = 536,    // "Object"
+    pair                        = 543,    // "pair"
+    PPtr_Component              = 548,    // "PPtr<Component>"
+    PPtr_GameObject             = 564,    // "PPtr<GameObject>"
+    PPtr_Material               = 581,    // "PPtr<Material>"
+    PPtr_MonoBehaviour          = 596,    // "PPtr<MonoBehaviour>"
+    PPtr_MonoScript             = 616,    // "PPtr<MonoScript>"
+    PPtr_Object                 = 633,    // "PPtr<Object>"
+    PPtr_Prefab                 = 646,    // "PPtr<Prefab>"
+    PPtr_Sprite                 = 659,    // "PPtr<Sprite>"
+    PPtr_TextAsset              = 672,    // "PPtr<TextAsset>"
+    PPtr_Texture                = 688,    // "PPtr<Texture>"
+    PPtr_Texture2D              = 702,    // "PPtr<Texture2D>"
+    PPtr_Transform              = 718,    // "PPtr<Transform>"
+    Prefab                      = 734,    // "Prefab"
+    Quaternionf                 = 741,    // "Quaternionf"
+    Rectf                       = 753,    // "Rectf"
+    RectInt                     = 759,    // "RectInt"
+    RectOffset                  = 767,    // "RectOffset"
+    second                      = 778,    // "second"
+    set                         = 785,    // "set"
+    short_                      = 789,    // "short"
+    size                        = 795,    // "size"
+    SInt16                      = 800,    // "SInt16"
+    SInt32                      = 807,    // "SInt32"
+    SInt64                      = 814,    // "SInt64"
+    SInt8                       = 821,    // "SInt8"
+    staticvector                = 827,    // "staticvector"
+    string                      = 840,    // "string"
+    TextAsset                   = 847,    // "TextAsset"
+    TextMesh                    = 857,    // "TextMesh"
+    Texture                     = 866,    // "Texture"
+    Texture2D                   = 874,    // "Texture2D"
+    Transform                   = 884,    // "Transform"
+    TypelessData                = 894,    // "TypelessData"
+    UInt16                      = 907,    // "UInt16"
+    UInt32                      = 914,    // "UInt32"
+    UInt64                      = 921,    // "UInt64"
+    UInt8                       = 928,    // "UInt8"
+    unsigned_int                = 934,    // "unsigned int"
+    unsigned_long_long          = 947,    // "unsigned long long"
+    unsigned_short              = 966,    // "unsigned short"
+    vector                      = 981,    // "vector"
+    Vector2f                    = 988,    // "Vector2f"
+    Vector3f                    = 997,    // "Vector3f"
+    Vector4f                    = 1006,   // "Vector4f"
+    m_ScriptingClassIdentifier  = 1015,   // "m_ScriptingClassIdentifier"
+    Gradient                    = 1042,   // "Gradient"
+    TypePtr                     = 1051,   // "Type*"
+    int2_storage                = 1057,   // "int2_storage"
+    int3_storage                = 1070,   // "int3_storage"
+    BoundsInt                   = 1083,   // "BoundsInt"
+    m_CorrespondingSourceObject = 1093,   // "m_CorrespondingSourceObject"
+    m_PrefabInstance            = 1121,   // "m_PrefabInstance"
+    m_PrefabAsset               = 1138,   // "m_PrefabAsset"
+    FileSize                    = 1152,   // "FileSize"
+    Hash128                     = 1161,   // "Hash128"
+};
+
+// Index into VertexData.m_Channels (Unity 2018+ 14-channel layout). Pre-2018 meshes have
+// fewer than 14 channels and are not covered (TODO). docs/protocol/unity-assetbundle.md §6.7.1
+enum class VertexChannel : std::uint8_t {
+    Vertex       = 0,      // position; padded to 3 components
+    Normal       = 1,      // padded to 3 components
+    Tangent      = 2,      // w = 1.0 when dimension < 4
+    Color        = 3,      // a = 1.0 when dimension < 4
+    TexCoord0    = 4,      // UV set 0
+    TexCoord1    = 5,      // UV set 1
+    TexCoord2    = 6,      // UV set 2
+    TexCoord3    = 7,      // UV set 3
+    TexCoord4    = 8,      // UV set 4
+    TexCoord5    = 9,      // UV set 5
+    TexCoord6    = 10,     // UV set 6
+    TexCoord7    = 11,     // UV set 7
+    BlendWeight  = 12,     // up to 4 weights; if fewer weights than indices, the missing one is max(1 - sum, 0); absent -> weight[0] = 1
+    BlendIndices = 13,     // up to 4 bone indices into SkinnedMeshRenderer.m_Bones
+};
+
+// ChannelInfo.format, Unity 2019+ numbering. Components use the file order.
+// Pre-2019 numbering differs and is not covered (TODO). docs/protocol/unity-assetbundle.md §6.7.2
+enum class VertexFormat : std::uint8_t {
+    Float   = 0,      // 4 bytes, IEEE f32
+    Float16 = 1,      // 2 bytes, IEEE half
+    UNorm8  = 2,      // 1 byte, b / 255
+    SNorm8  = 3,      // 1 byte, max(b / 127, -1)
+    UNorm16 = 4,      // 2 bytes, v / 65535
+    SNorm16 = 5,      // 2 bytes, max(v / 32767, -1)
+    UInt8   = 6,      // 1 byte, integer value as float
+    SInt8   = 7,      // 1 byte, integer value as float
+    UInt16  = 8,      // 2 bytes, integer value as float
+    SInt16  = 9,      // 2 bytes, integer value as float
+    UInt32  = 10,     // 4 bytes, integer value as float
+    SInt32  = 11,     // 4 bytes, integer value as float
+};
+
+// Mesh.m_IndexFormat. docs/protocol/unity-assetbundle.md §6.7
+enum class IndexFormat : std::int32_t {
+    UInt16 = 0,      // 2-byte indices
+    UInt32 = 1,      // 4-byte indices
+};
+
+// SubMesh.topology. docs/protocol/unity-assetbundle.md §6.7
+enum class GfxPrimitiveType : std::int32_t {
+    Triangles     = 0,      // triangle list
+    TriangleStrip = 1,      // converted to a list; degenerate triangles skipped, odd triangles flipped
+    Quads         = 2,      // each quad split into (0,1,2) and (0,2,3)
+    Lines         = 3,      // no triangles
+    LineStrip     = 4,      // no triangles
+    Points        = 5,      // no triangles
+};
+
+// Bit mask on a 4-bit field: (CompressedMesh.m_UVInfo >> (4 * k)) & 0xF for UV set k in 0..8.
+// When m_UVInfo == 0: UV0 is 2 floats per vertex from item 0, and UV1 is 2 floats per vertex
+// from item 2 * vertex_count if m_UV.m_NumItems >= 4 * vertex_count.
+// docs/protocol/unity-assetbundle.md §6.7.3
+enum class UVInfoNibble : std::uint8_t {
+    DimensionMask = 3,      // dimension = 1 + (nibble & 3)
+    ChannelExists = 4,      // UV set k is present in m_UV, packed after the previous present sets
+};
+
+// Texture2D.m_TextureFormat. A subset of Unity's values; not listed: RGB9e5Float (22),
+// PVRTC (30..33) and ATC (35, 36). ASTC HDR names (66..71) come from
+// docs/protocol/unity-assetbundle.md §6.8.
+enum class TextureFormat : std::int32_t {
+    Alpha8             = 1,      // 1 B/px -> (255,255,255,a)
+    ARGB4444           = 2,      // 2 B/px LE, nibbles A=12 R=8 G=4 B=0
+    RGB24              = 3,      // 3 B/px
+    RGBA32             = 4,      // 4 B/px
+    ARGB32             = 5,      // 4 B/px, A first
+    RGB565             = 7,      // 2 B/px LE, R=15..11 G=10..5 B=4..0
+    R16                = 9,      // 2 B/px LE, top byte -> R
+    DXT1               = 10,     // BC1, 8-byte 4x4 blocks
+    DXT3               = 11,     // BC2, 16-byte blocks
+    DXT5               = 12,     // BC3, 16-byte blocks
+    RGBA4444           = 13,     // 2 B/px LE, nibbles R=12 G=8 B=4 A=0
+    BGRA32             = 14,     // 4 B/px
+    RHalf              = 15,     // 2 B/px half
+    RGHalf             = 16,     // 4 B/px
+    RGBAHalf           = 17,     // 8 B/px
+    RFloat             = 18,     // 4 B/px f32
+    RGFloat            = 19,     // 8 B/px
+    RGBAFloat          = 20,     // 16 B/px
+    BC6H               = 24,     // 16-byte blocks
+    BC7                = 25,     // 16-byte blocks
+    BC4                = 26,     // 8-byte blocks
+    BC5                = 27,     // 16-byte blocks
+    DXT1Crunched       = 28,     // Crunch; Unity's crunch fork if engine >= Unity 2017.3 or unknown, else original crunch
+    DXT5Crunched       = 29,     // Crunch; same selection as 28
+    ETC_RGB4           = 34,     // ETC1, 8-byte blocks
+    EAC_R              = 41,     // 8-byte blocks
+    EAC_R_SIGNED       = 42,     // 8-byte blocks
+    EAC_RG             = 43,     // 16-byte blocks
+    EAC_RG_SIGNED      = 44,     // 16-byte blocks
+    ETC2_RGB           = 45,     // 8-byte blocks
+    ETC2_RGBA1         = 46,     // 8-byte blocks
+    ETC2_RGBA8         = 47,     // 16-byte blocks
+    ASTC_RGB_4x4       = 48,     // 16-byte 4x4 blocks
+    ASTC_RGB_5x5       = 49,     // 16-byte 5x5 blocks
+    ASTC_RGB_6x6       = 50,     // 16-byte 6x6 blocks
+    ASTC_RGB_8x8       = 51,     // 16-byte 8x8 blocks
+    ASTC_RGB_10x10     = 52,     // 16-byte 10x10 blocks
+    ASTC_RGB_12x12     = 53,     // 16-byte 12x12 blocks
+    ASTC_RGBA_4x4      = 54,     // 16-byte 4x4 blocks
+    ASTC_RGBA_5x5      = 55,     // 16-byte 5x5 blocks
+    ASTC_RGBA_6x6      = 56,     // 16-byte 6x6 blocks
+    ASTC_RGBA_8x8      = 57,     // 16-byte 8x8 blocks
+    ASTC_RGBA_10x10    = 58,     // 16-byte 10x10 blocks
+    ASTC_RGBA_12x12    = 59,     // 16-byte 12x12 blocks
+    RG16               = 62,     // 2 B/px
+    R8                 = 63,     // 1 B/px
+    ETC_RGB4Crunched   = 64,     // always Unity's crunch fork
+    ETC2_RGBA8Crunched = 65,     // always Unity's crunch fork
+    ASTC_HDR_4x4       = 66,     // [uncertain] notes §6.8 give only the range 66 … 71, not each name; 16-byte 4x4 blocks
+    ASTC_HDR_5x5       = 67,     // [uncertain] notes §6.8 give only the range 66 … 71, not each name; 16-byte 5x5 blocks
+    ASTC_HDR_6x6       = 68,     // [uncertain] notes §6.8 give only the range 66 … 71, not each name; 16-byte 6x6 blocks
+    ASTC_HDR_8x8       = 69,     // [uncertain] notes §6.8 give only the range 66 … 71, not each name; 16-byte 8x8 blocks
+    ASTC_HDR_10x10     = 70,     // [uncertain] notes §6.8 give only the range 66 … 71, not each name; 16-byte 10x10 blocks
+    ASTC_HDR_12x12     = 71,     // [uncertain] notes §6.8 give only the range 66 … 71, not each name; 16-byte 12x12 blocks
+    RG32               = 72,     // 4 B/px, high byte of each u16 LE
+    RGB48              = 73,     // 6 B/px, high byte of each u16 LE
+    RGBA64             = 74,     // 8 B/px, high byte of each u16 LE
+};
+
+// CapsuleCollider.m_Direction, default 1. TODO source: not cited by the page, and
+// docs/protocol/unity-assetbundle.md has no collider section.
+enum class CapsuleDirection : std::int32_t {
+    X = 0,      // capsule axis along local X
+    Y = 1,      // capsule axis along local Y (default when absent)
+    Z = 2,      // capsule axis along local Z
+};
+
+// m_PathID of a PPtr<Mesh> into the external file "unity default resources".
+// [uncertain] all values: single source, not named by the page; no test vector.
+enum class BuiltinMeshPathID : std::int64_t {
+    Cube     = 10202,  // [uncertain] built-in cube mesh
+    Cylinder = 10206,  // [uncertain] built-in cylinder mesh
+    Sphere   = 10207,  // [uncertain] built-in sphere mesh
+    Capsule  = 10208,  // [uncertain] built-in capsule mesh
+    Plane    = 10209,  // [uncertain] built-in plane mesh
+    Quad     = 10210,  // [uncertain] built-in quad mesh
+};
+
+// ---------------------------------------------------------------------------------------
+// Fixed-size structs (all in file order: SerializedFile object data)
+// ---------------------------------------------------------------------------------------
+
+#pragma pack(push, 1)
+
+// Unity's PPtr<T>, since v14. docs/protocol/unity-assetbundle.md §1
+struct UnityPPtr {                       // 0x0C bytes
+    std::int32_t m_FileID;               // 0x00 0 = this file; n = externals[n-1], resolved by basename
+    std::int64_t m_PathID;               // 0x04 0 = null reference
+};
+static_assert(sizeof(UnityPPtr) == 0x0C);
+static_assert(offsetof(UnityPPtr, m_PathID) == 0x04);
+
+// Unity's PPtr<T>, through v13 (m_PathID is i32 before v14). docs/protocol/unity-assetbundle.md §1
+struct UnityPPtrV1 {                     // 0x08 bytes
+    std::int32_t m_FileID;               // 0x00 as UnityPPtr
+    std::int32_t m_PathID;               // 0x04 as UnityPPtr
+};
+static_assert(sizeof(UnityPPtrV1) == 0x08);
+static_assert(offsetof(UnityPPtrV1, m_PathID) == 0x04);
+
+// Unity's AABB. docs/protocol/unity-assetbundle.md §6.7
+struct UnityAABB {                       // 0x18 bytes
+    float m_Center[3];                   // 0x00 x, y, z; default 0 if absent
+    float m_Extent[3];                   // 0x0C half-size; default 0 if absent
+};
+static_assert(sizeof(UnityAABB) == 0x18);
+static_assert(offsetof(UnityAABB, m_Extent) == 0x0C);
+
+// Mesh.m_SubMeshes element. Fields read by name; offsets from
+// docs/protocol/unity-assetbundle.md §6.7.
+struct SubMesh {                         // 0x30 bytes
+    std::uint32_t firstByte;             // 0x00 required. Byte offset into the index buffer
+    std::uint32_t indexCount;            // 0x04 required
+    std::int32_t  topology;              // 0x08 GfxPrimitiveType; default 0
+    std::uint32_t baseVertex;            // 0x0C TODO whether it is added to indices
+    std::uint32_t firstVertex;           // 0x10
+    std::uint32_t vertexCount;           // 0x14
+    UnityAABB     localAABB;             // 0x18
+};
+static_assert(sizeof(SubMesh) == 0x30);
+static_assert(offsetof(SubMesh, indexCount)  == 0x04);
+static_assert(offsetof(SubMesh, topology)    == 0x08);
+static_assert(offsetof(SubMesh, baseVertex)  == 0x0C);
+static_assert(offsetof(SubMesh, firstVertex) == 0x10);
+static_assert(offsetof(SubMesh, vertexCount) == 0x14);
+static_assert(offsetof(SubMesh, localAABB)   == 0x18);
+
+// VertexData.m_Channels element; bytes only (no byte order). docs/protocol/unity-assetbundle.md §6.7.1
+struct ChannelInfo {                     // 0x04 bytes
+    std::uint8_t stream;                 // 0x00 stream index
+    std::uint8_t offset;                 // 0x01 byte offset within one vertex of that stream
+    VertexFormat format;                 // 0x02
+    std::uint8_t dimension;              // 0x03 bits 3-0 component count (dimension & 0xF); 0 = channel absent
+};
+static_assert(sizeof(ChannelInfo) == 0x04);
+static_assert(offsetof(ChannelInfo, offset)    == 0x01);
+static_assert(offsetof(ChannelInfo, format)    == 0x02);
+static_assert(offsetof(ChannelInfo, dimension) == 0x03);
+
+// BlendShapeData.vertices element. docs/protocol/unity-assetbundle.md §6.7
+struct BlendShapeVertex {                // 0x28 bytes
+    float         vertex[3];             // 0x00 position delta
+    float         normal[3];             // 0x0C normal delta
+    float         tangent[3];            // 0x18 tangent delta
+    std::uint32_t index;                 // 0x24 target vertex
+};
+static_assert(sizeof(BlendShapeVertex) == 0x28);
+static_assert(offsetof(BlendShapeVertex, normal)  == 0x0C);
+static_assert(offsetof(BlendShapeVertex, tangent) == 0x18);
+static_assert(offsetof(BlendShapeVertex, index)   == 0x24);
+
+// BlendShapeData.shapes element (a frame), including its trailing alignment.
+// docs/protocol/unity-assetbundle.md §6.7
+struct MeshBlendShape {                  // 0x0C bytes
+    std::uint32_t firstVertex;           // 0x00 first entry in BlendShapeData.vertices
+    std::uint32_t vertexCount;           // 0x04
+    std::uint8_t  hasNormals;            // 0x08 bool, non-zero = true
+    std::uint8_t  hasTangents;           // 0x09 bool, non-zero = true
+    std::uint8_t  pad_0A[2];             // 0x0A alignment to 4
+};
+static_assert(sizeof(MeshBlendShape) == 0x0C);
+static_assert(offsetof(MeshBlendShape, vertexCount) == 0x04);
+static_assert(offsetof(MeshBlendShape, hasNormals)  == 0x08);
+static_assert(offsetof(MeshBlendShape, hasTangents) == 0x09);
+static_assert(offsetof(MeshBlendShape, pad_0A)      == 0x0A);
+
+// Renderer.m_StaticBatchInfo. docs/protocol/unity-assetbundle.md §6.5
+struct StaticBatchInfo {                 // 0x04 bytes
+    std::uint16_t firstSubMesh;          // 0x00 default 0
+    std::uint16_t subMeshCount;          // 0x02 0 = not statically batched
+};
+static_assert(sizeof(StaticBatchInfo) == 0x04);
+static_assert(offsetof(StaticBatchInfo, subMeshCount) == 0x02);
+
+// Texture2D.m_TextureSettings. Fields read by name; offsets from
+// docs/protocol/unity-assetbundle.md §6.8.
+struct GLTextureSettings {               // 0x18 bytes
+    std::int32_t m_FilterMode;           // 0x00 default 1
+    std::int32_t m_Aniso;                // 0x04 default 1
+    float        m_MipBias;              // 0x08 default 0
+    std::int32_t m_WrapU;                // 0x0C default 0
+    std::int32_t m_WrapV;                // 0x10 default 0
+    std::int32_t m_WrapW;                // 0x14 default 0
+};
+static_assert(sizeof(GLTextureSettings) == 0x18);
+static_assert(offsetof(GLTextureSettings, m_Aniso)   == 0x04);
+static_assert(offsetof(GLTextureSettings, m_MipBias) == 0x08);
+static_assert(offsetof(GLTextureSettings, m_WrapU)   == 0x0C);
+static_assert(offsetof(GLTextureSettings, m_WrapV)   == 0x10);
+static_assert(offsetof(GLTextureSettings, m_WrapW)   == 0x14);
+
+// UnityPropertySheet.m_TexEnvs value. docs/protocol/unity-assetbundle.md §6.10
+struct UnityTexEnv {                     // 0x1C bytes
+    UnityPPtr m_Texture;                 // 0x00
+    float     m_Scale[2];                // 0x0C default (1, 1)
+    float     m_Offset[2];               // 0x14 default (0, 0)
+};
+static_assert(sizeof(UnityTexEnv) == 0x1C);
+static_assert(offsetof(UnityTexEnv, m_Scale)  == 0x0C);
+static_assert(offsetof(UnityTexEnv, m_Offset) == 0x14);
+
+// AssetBundle.m_Container value and AssetBundle.m_MainAsset. docs/protocol/unity-assetbundle.md §6.12
+struct AssetInfo {                       // 0x14 bytes
+    std::int32_t preloadIndex;           // 0x00 start in AssetBundle.m_PreloadTable
+    std::int32_t preloadSize;            // 0x04 entry count
+    UnityPPtr    asset;                  // 0x08 required
+};
+static_assert(sizeof(AssetInfo) == 0x14);
+static_assert(offsetof(AssetInfo, preloadSize) == 0x04);
+static_assert(offsetof(AssetInfo, asset)       == 0x08);
+
+#pragma pack(pop)
+
+// ---------------------------------------------------------------------------------------
+// UnityFS archive (big-endian)
+// ---------------------------------------------------------------------------------------
+
+// docs/protocol/unity-assetbundle.md §2.5
+// The payload of a block (blocks-info blob or data block) compressed with CompressionType::Lzma.
+struct LzmaBlock {                                   // variable size; parse in member order
+    std::uint8_t              props;                 // 0x00 lc + 9 * (lp + 5 * pb); must be < 225
+    std::uint32_t             dict_size;             // 0x01 LE (unlike the BE container)
+    std::vector<std::uint8_t> stream;                // 0x05 until end of block; raw LZMA1 stream. No 8-byte size field:
+                                                     // the output length is the block's uncompressed size and must match exactly
+};
+
+// docs/protocol/unity-assetbundle.md §2.3
+// BlocksInfo.blocks element: 0x0A bytes through archive v8, 0x12 bytes since archive v9.
+struct StorageBlock {                                // variable size; parse in member order
+    std::uint32_t                uncompressed_size;  // 0x00 BE; contribution to the concatenated stream
+    std::uint32_t                compressed_size;    // 0x04 BE; bytes in the file; block must end within the file
+    std::uint16_t                flags;              // 0x08 BE; StorageBlockFlags
+    std::optional<std::uint64_t> offset;             // 0x0A BE; since archive v9. [uncertain] use unconfirmed (TODO); this header assumes
+                                                     // blocks are contiguous from the data start
+};
+
+// docs/protocol/unity-assetbundle.md §2.3
+// BlocksInfo.nodes element: 0x14 bytes + path.
+struct DirectoryNode {                               // variable size; parse in member order
+    std::int64_t  offset;                            // 0x00 BE; into the concatenated uncompressed block stream; negative is invalid
+    std::int64_t  size;                              // 0x08 BE; negative is invalid
+    std::uint32_t flags;                             // 0x10 BE; NodeFlags
+    std::string   path;                              // 0x14 cstring; e.g. "CAB-<hash>", "CAB-<hash>.resS"
+};
+
+// docs/protocol/unity-assetbundle.md §2.3
+// The decompressed blocks-info blob (BundleHeader.blocks_info); offsets from its start.
+struct BlocksInfo {                                  // variable size; parse in member order
+    std::uint8_t               uncompressed_data_hash[16]; // 0x00
+    std::vector<StorageBlock>  blocks;               // 0x10 BE i32 count, then count x StorageBlock
+    std::vector<DirectoryNode> nodes;                // BE i32 count, then count x DirectoryNode; each node must lie inside
+                                                     // the uncompressed stream
+};
+
+// docs/protocol/unity-assetbundle.md §2.1, §2.4
+// The bundle file from offset 0: header, blocks-info, data blocks. The header is 0x32 bytes
+// for "UnityFS", "5.x.x", "2022.3.22f1" (through flags).
+struct BundleHeader {                                // variable size; parse in member order
+    std::string   signature;                         // 0x00 cstring; "UnityFS". "UnityWeb" / "UnityRaw" since archive v6 use the
+                                                     // same layout and add pad
+    std::uint32_t version;                           // BE; archive format version: 6, 7, 8 (Unity 2022.3), 9. Below 6 is the
+                                                     // legacy layout (out of scope)
+    std::string   unity_version;                     // cstring; player version, usually "5.x.x"
+    std::string   unity_revision;                    // cstring; engine revision, e.g. "2022.3.22f1"; selects the ArchiveFlags rule
+                                                     // and the Unity 2019.4.15 alignment quirk (see pad)
+    std::int64_t  size;                              // BE; declared bundle size
+    std::uint32_t len_blocks_info;                   // BE; compressed_blocks_info_size: bytes of blocks_info in the file
+    std::uint32_t uncompressed_blocks_info_size;     // BE; decompressed size of blocks_info
+    std::uint32_t flags;                             // BE; ArchiveFlags
+    std::optional<std::uint8_t> pad;                 // only if signature != "UnityFS". After pad (or after flags when absent):
+                                                     // pad to 16-byte boundary (relative to file start) if archive v7+, or if the
+                                                     // engine revision is Unity 2019.x and >= 2019.4.15 (UnityPy quirk for archive v6 files)
+    std::vector<std::uint8_t> blocks_info;           // len_blocks_info bytes; here, unless flags & BlocksInfoAtTheEnd (0x80): then
+                                                     // the file's last len_blocks_info bytes. Compressed with flags & 0x3F
+                                                     // (CompressionType); decompresses to uncompressed_blocks_info_size bytes of
+                                                     // BlocksInfo (above). Then pad to 16-byte boundary (relative to file start) if
+                                                     // the new flag rule applies and flags & BlockInfoNeedPaddingAtStart (0x200)
+    std::vector<std::vector<std::uint8_t>> data_blocks; // count = blocks_info.blocks.size(); StorageBlock payloads back to back, in
+                                                     // table order, each compressed_size bytes compressed with its
+                                                     // StorageBlock.flags & 0x3F (CompressionType). Decompressed and concatenated
+                                                     // they form one stream, sliced by DirectoryNode into SerializedFiles
+                                                     // (SerializedFileHeader, below) and raw resources (StreamingInfo)
+};
+
+// ---------------------------------------------------------------------------------------
+// SerializedFile (the "CAB-*" node). Header BE; everything after it in file order.
+// "version" in conditions below = SerializedFileHeader.version.
+// ---------------------------------------------------------------------------------------
+
+// docs/protocol/unity-assetbundle.md §3.1
+// Offsets from the start of the SerializedFile node. 0x10 bytes through v8, 0x14 bytes
+// v9-v21, 0x30 bytes since v22.
+// Sanity check to tell a SerializedFile from a raw resource: length >= 16; version (BE at
+// 0x08) in 1..=40; since v22, metadata_size = u32 at 0x14 and file_size = u64 at 0x18
+// (needs >= 0x20 bytes), otherwise the u32s at 0x00 and 0x04; then metadata_size >= 13,
+// file_size >= 29, and file_size equals the node length.
+struct SerializedFileHeader {                        // variable size; parse in member order
+    std::uint32_t metadata_size;                     // 0x00 BE; since v22: 0, superseded by metadata_size_v22
+    std::uint32_t file_size;                         // 0x04 BE; since v22: 0, superseded by file_size_v22
+    std::uint32_t version;                           // 0x08 BE; format generation; 22 for Unity 2022.3
+    std::uint32_t data_offset;                       // 0x0C BE; since v22: 0, superseded by data_offset_v22. Must be <= file length
+    std::optional<std::uint8_t> endian;              // 0x10 since v9. 0 = little-endian, non-zero = big-endian; applies to metadata
+                                                     // and object data. Through v8 this byte is instead at file_size - metadata_size,
+                                                     // and the metadata follows it there
+    std::optional<std::array<std::uint8_t, 3>> reserved; // 0x11 since v9
+    std::optional<std::uint32_t> metadata_size_v22;  // 0x14 BE; since v22 (field name metadata_size)
+    std::optional<std::uint64_t> file_size_v22;      // 0x18 BE; since v22 (field name file_size)
+    std::optional<std::uint64_t> data_offset_v22;    // 0x20 BE; since v22 (field name data_offset); absolute offset of object
+                                                     // data within this file
+    std::optional<std::uint64_t> unknown;            // 0x28 BE; since v22. TODO meaning unknown
+};
+
+// docs/protocol/unity-assetbundle.md §3.6
+// One node of a TypeTreeBlob: 0x18 bytes through v18, 0x20 bytes since v19.
+// TypeTree object encoding (docs/protocol/unity-assetbundle.md §4): an object's bytes
+// (at data_offset + ObjectInfo.byte_start, ObjectInfo.byte_size long) are read by walking
+// its type's TypeTree from the root. Leaf nodes are primitives chosen by type name (table
+// below); a node whose first child is named "Array" is a vector (TypeTreeArray); a "map"
+// node is a TypeTreeMap; any other node with children is a class whose fields are read in
+// order; an unknown leaf with byte_size > 0 is read as byte_size raw bytes. After any node
+// with meta_flag & MetaFlag::AlignBytes the stream is padded to a 4-byte boundary
+// (relative to SerializedFile start).
+//   type name                                  read
+//   SInt8 / UInt8                              i8 / u8
+//   char                                       u8 if the node's byte_size is 1, else u16
+//                                              [uncertain] notes §4.1 say char is 2 bytes (AssetStudio)
+//   short, SInt16                              i16
+//   UInt16, unsigned short                     u16
+//   int, SInt32                                i32
+//   UInt32, unsigned int, Type*                u32
+//   long long, SInt64                          i64
+//   UInt64, unsigned long long, FileSize       u64
+//   float / double                             f32 / f64
+//   bool                                       u8, non-zero = true
+//   string                                     AlignedString (children skipped)
+//   TypelessData                               i32 size, then size bytes (children skipped)
+struct TypeTreeNode {                                // variable size; parse in member order
+    std::uint16_t version;                           // 0x00 node version
+    std::uint8_t  level;                             // 0x02 depth; 0 = root
+    std::uint8_t  type_flags;                        // 0x03 [uncertain] bit 0 believed IsArray; no reader uses it: arrays are
+                                                     // detected by the type name "Array"
+    std::uint32_t type_offset;                       // 0x04 type name. Bit 31 set: CommonString offset (value & 0x7FFFFFFF);
+                                                     // clear: offset into TypeTreeBlob.string_buffer
+    std::uint32_t name_offset;                       // 0x08 field name; same encoding as type_offset
+    std::int32_t  byte_size;                         // 0x0C fixed size, -1 if variable
+    std::int32_t  index;                             // 0x10 node index
+    std::int32_t  meta_flag;                         // 0x14 MetaFlag
+    std::optional<std::uint64_t> ref_type_hash;      // 0x18 since v19
+};
+
+// docs/protocol/unity-assetbundle.md §3.6
+// Type tree of a UnitySerializedType, for v10 and since v12. 8 + num_nodes * (0x18 or
+// 0x20) + len_string_buffer bytes. TODO since v23 nodes use a different
+// TypeTreeNodeInfoHandler (notes §3.3); not reached by VRChat (v22).
+struct TypeTreeBlob {                                // variable size; parse in member order
+    std::int32_t              num_nodes;             // 0x00 node_count
+    std::int32_t              len_string_buffer;     // 0x04 string_buffer_size
+    std::vector<TypeTreeNode> nodes;                 // 0x08 count = num_nodes; pre-order flattening. Root must be level 0, no
+                                                     // other level-0 node, and a level may grow by at most 1 per node
+    std::vector<std::uint8_t> string_buffer;         // len_string_buffer bytes; NUL-terminated local strings
+};
+
+// docs/protocol/unity-assetbundle.md §3.7
+// Type tree for v < 10 and v == 11: recursive, one node per call.
+struct LegacyTypeTreeNode {                          // variable size; parse in member order
+    std::string                     type_name;       // 0x00 cstring
+    std::string                     name;            // cstring
+    std::int32_t                    byte_size;
+    std::optional<std::int32_t>     variable_count;  // only if version == 2
+    std::optional<std::int32_t>     index;           // only if version != 3
+    std::int32_t                    type_flags;
+    std::int32_t                    version;
+    std::optional<std::int32_t>     meta_flag;       // only if version != 3; MetaFlag
+    std::vector<LegacyTypeTreeNode> children;        // i32 count, then count x LegacyTypeTreeNode
+};
+
+// docs/protocol/unity-assetbundle.md §3.3
+// Unity's SerializedType (prefixed to keep names unique). Read in
+// SerializedFileMetadata.types (ref type = false) and .ref_types (ref type = true).
+struct UnitySerializedType {                         // variable size; parse in member order
+    ClassID                     class_id;            // 0x00 i32; negative for script types through v15
+    std::optional<std::uint8_t> is_stripped;         // 0x04 since v16
+    std::optional<std::int16_t> script_type_index;   // since v17; -1 = none
+    std::optional<std::array<std::uint8_t, 16>> script_id; // 16 bytes; since v13, only if (ref type && script_type_index >= 0)
+                                                     // || (version < 16 && class_id < 0) || (version >= 16 && class_id == MonoBehaviour)
+    std::optional<std::array<std::uint8_t, 16>> old_type_hash; // 16 bytes; since v13
+    std::optional<std::variant<TypeTreeBlob, LegacyTypeTreeNode>> type_tree; // only if enable_type_tree; tag = version:
+                                                     // 10 or >= 12 TypeTreeBlob, else LegacyTypeTreeNode. TODO since v23 (see TypeTreeBlob)
+    std::optional<std::string>  class_name;          // cstring; only if enable_type_tree && ref type; since v21
+    std::optional<std::string>  namespace_;          // cstring; same condition as class_name (field name namespace)
+    std::optional<std::string>  assembly_name;       // cstring; same condition as class_name
+    std::optional<std::vector<std::int32_t>> type_dependencies; // i32 count, then count x i32; only if enable_type_tree
+                                                     // && !ref type; since v21
+};
+
+// docs/protocol/unity-assetbundle.md §3.4
+// SerializedFileMetadata.objects element. 0x18 bytes after alignment for v22.
+struct ObjectInfo {                                  // variable size; parse in member order
+    std::int64_t                 path_id;            // 0x00 i64 if version >= 14 or big_id_enabled != 0, else i32
+    std::int64_t                 byte_start;         // i64 since v22 (never negative), else u32. Relative to data_offset;
+                                                     // data_offset + byte_start + byte_size must be <= file length
+    std::uint32_t                byte_size;
+    std::int32_t                 type_id;            // since v16: index into SerializedFileMetadata.types, and class_id comes from
+                                                     // that type. Through v15: the type is found by matching
+                                                     // UnitySerializedType.class_id == type_id (negative for scripts).
+                                                     // [uncertain] notes §3.4 say type_id "equals classID" through v15;
+                                                     // AssetStudio matches type_id instead of the u16 class_id
+    std::optional<std::uint16_t> class_id;           // through v15
+    std::optional<std::uint16_t> is_destroyed;       // through v10
+    std::optional<std::int16_t>  script_type_index;  // since v11, through v16
+    std::optional<std::uint8_t>  stripped;           // since v15, through v16
+};
+
+// docs/protocol/unity-assetbundle.md §3.2
+// SerializedFileMetadata.script_types element. 8 bytes through v13, 12+ bytes since v14.
+struct ScriptType {                                  // variable size; parse in member order
+    std::int32_t local_serialized_file_index;        // 0x00 0 = this file, n = externals[n-1]; then pad to 4-byte boundary
+                                                     // (relative to SerializedFile start) since v14
+    std::int64_t local_identifier_in_file;           // i32 through v13, i64 since v14
+};
+
+// docs/protocol/unity-assetbundle.md §3.5
+// SerializedFileMetadata.externals element (externals).
+struct FileIdentifier {                              // variable size; parse in member order
+    std::optional<std::string>  temp_empty;          // 0x00 cstring; since v6; usually ""
+    std::optional<std::array<std::uint8_t, 16>> guid; // 16 bytes; since v5
+    std::optional<std::int32_t> kind;                // since v5; docs/protocol lists 0 NonAsset, 1 DeprecatedCached,
+                                                     // 2 SerializedAsset, 3 MetaAsset
+    std::string                 path;                // cstring; e.g. "archive:/CAB-<hash>/CAB-<hash>". Resolved by basename,
+                                                     // case-insensitive, against the bundle's SerializedFile nodes
+};
+
+// docs/protocol/unity-assetbundle.md §3.2
+// Follows SerializedFileHeader (or, through v8, the endian byte; see SerializedFileHeader.endian).
+// Object data is not part of it: it lies at data_offset + ObjectInfo.byte_start.
+struct SerializedFileMetadata {                      // variable size; parse in member order
+    std::optional<std::string>  unity_version;       // cstring; since v7; e.g. "2022.3.22f1"
+    std::optional<std::int32_t> target_platform;     // since v8; BuildTarget (19 = StandaloneWindows64)
+    std::optional<std::uint8_t> enable_type_tree;    // since v13; non-zero = true; older files assume true
+    std::vector<UnitySerializedType> types;          // i32 count, then count x UnitySerializedType (ref type = false)
+    std::optional<std::int32_t> big_id_enabled;      // since v7, through v13
+    std::vector<ObjectInfo>     objects;             // i32 count, then count x ObjectInfo; before each element, pad to 4-byte
+                                                     // boundary (relative to SerializedFile start) if version >= 14 and
+                                                     // big_id_enabled == 0
+    std::optional<std::vector<ScriptType>> script_types; // since v11; i32 count, then count x ScriptType
+    std::vector<FileIdentifier> externals;           // i32 count, then count x FileIdentifier; UnityPPtr.m_FileID n -> externals[n-1]
+    std::optional<std::vector<UnitySerializedType>> ref_types; // since v20; i32 count, then count x UnitySerializedType
+                                                     // (ref type = true)
+    std::optional<std::string>  user_information;    // cstring; since v5
+};
+
+// ---------------------------------------------------------------------------------------
+// TypeTree composites (object data, file order). See TypeTreeNode for the walk.
+// ---------------------------------------------------------------------------------------
+
+// docs/protocol/unity-assetbundle.md §1, §4.1
+// TypeTree type "string". 4 + len + padding bytes.
+struct AlignedString {                               // variable size; parse in member order
+    std::string data;                                // 0x00 i32 byte length, then UTF-8 bytes; then pad to 4-byte boundary
+                                                     // (relative to SerializedFile start), always, regardless of meta_flag
+};
+
+// docs/protocol/unity-assetbundle.md §4.2
+// A vector node: its first child is the "Array" node, whose children are "size" and "data".
+template <typename Element>
+struct TypeTreeArray {                               // variable size; parse in member order
+    std::vector<Element> data;                       // 0x00 i32 count (child "size" of the Array node), then count x the child
+                                                     // "data" subtree; then pad to 4-byte boundary (relative to SerializedFile
+                                                     // start) if the Array node or its parent vector node has meta_flag & AlignBytes
+};
+
+// docs/protocol/unity-assetbundle.md §4.2
+// A "map" node: node path map -> Array -> (size, pair).
+template <typename Key, typename Value>
+struct TypeTreeMap {                                 // variable size; parse in member order
+    std::vector<std::pair<Key, Value>> entries;      // 0x00 i32 count, then count x (the "first" subtree, then the "second"
+                                                     // subtree of the "pair" node); then pad to 4-byte boundary (relative to
+                                                     // SerializedFile start) if the map node or its Array child has
+                                                     // meta_flag & AlignBytes
+};
+
+// ---------------------------------------------------------------------------------------
+// Asset classes (object data, file order).
+// TypeTree-driven: fields are located by name through the object's TypeTree, not at
+// fixed positions, so these structs are models, not byte overlays, and carry no offsets.
+// Member names are the TypeTree field names. The order shown is the Unity 2022.3 order
+// from docs/protocol/unity-assetbundle.md §6 where known. Only selected fields are
+// listed (TODO the rest, e.g. the tail fields of the renderers and AssetBundle, notes §9).
+// Arrays are TypeTreeArray, strings AlignedString, bools u8 (non-zero = true); alignment
+// follows each node's meta_flag. "Default" is the value used when the field is absent
+// from the TypeTree; "required" fields must be present.
+// ---------------------------------------------------------------------------------------
+
+// Class 1. docs/protocol/unity-assetbundle.md §6.2
+struct GameObject {
+    std::vector<UnityPPtr> m_Component;              // required. TypeTreeArray; each entry is the "component" UnityPPtr
+                                                     // (Unity 5.5+), or "second" of the legacy pair { first: classID, second }
+    std::uint32_t          m_Layer;                  // default 0
+    std::string            m_Name;                   // AlignedString
+    std::uint16_t          m_Tag;                    // default 0
+    std::uint8_t           m_IsActive;               // bool; default true
+};
+
+// Class 4; RectTransform (224) starts with the same fields. Unity space: left-handed, Y-up.
+// docs/protocol/unity-assetbundle.md §6.3
+struct Transform {
+    UnityPPtr              m_GameObject;             // required
+    float                  m_LocalRotation[4];       // required; quaternion x, y, z, w
+    float                  m_LocalPosition[3];       // required
+    float                  m_LocalScale[3];          // required
+    std::vector<UnityPPtr> m_Children;               // TypeTreeArray; empty if absent
+    UnityPPtr              m_Father;                 // null for roots; null if absent
+};
+
+// Class 33. docs/protocol/unity-assetbundle.md §6.4
+struct MeshFilter {
+    UnityPPtr m_GameObject;                          // required
+    UnityPPtr m_Mesh;                                // required
+};
+
+// Shared base of MeshRenderer (23) and SkinnedMeshRenderer (137).
+// docs/protocol/unity-assetbundle.md §6.5
+struct Renderer {
+    UnityPPtr              m_GameObject;             // required
+    std::uint8_t           m_Enabled;                // bool; default true
+    std::vector<UnityPPtr> m_Materials;              // TypeTreeArray; material i applies to submesh i
+    StaticBatchInfo        m_StaticBatchInfo;
+    UnityPPtr              m_StaticBatchRoot;
+    std::int16_t           m_SortingOrder;           // default 0
+};
+
+// Class 23. docs/protocol/unity-assetbundle.md §6.5
+struct MeshRenderer {
+    Renderer  base;                                  // Renderer fields first
+    UnityPPtr m_AdditionalVertexStreams;
+};
+
+// Class 137. docs/protocol/unity-assetbundle.md §6.6
+struct SkinnedMeshRenderer {
+    Renderer               base;                     // Renderer fields first
+    std::int32_t           m_Quality;                // default 0
+    std::uint8_t           m_UpdateWhenOffscreen;    // bool; default false
+    UnityPPtr              m_Mesh;                   // required
+    std::vector<UnityPPtr> m_Bones;                  // TypeTreeArray; parallel to Mesh.m_BindPose
+    std::vector<float>     m_BlendShapeWeights;      // TypeTreeArray; 0..100 per blend-shape channel
+    UnityPPtr              m_RootBone;
+    UnityAABB              m_AABB;
+};
+
+// Mesh.m_Shapes.m_Channels element. docs/protocol/unity-assetbundle.md §6.7
+struct MeshBlendShapeChannel {
+    std::string   name;                              // AlignedString
+    std::uint32_t nameHash;                          // CRC of the name
+    std::int32_t  frameIndex;                        // first frame in BlendShapeData.shapes / fullWeights
+    std::int32_t  frameCount;
+};
+
+// Mesh.m_Shapes. docs/protocol/unity-assetbundle.md §6.7
+struct BlendShapeData {
+    std::vector<BlendShapeVertex>      vertices;     // TypeTreeArray
+    std::vector<MeshBlendShape>        shapes;       // TypeTreeArray; frames
+    std::vector<MeshBlendShapeChannel> channels;     // TypeTreeArray
+    std::vector<float>                 fullWeights;  // TypeTreeArray; frame weights indexed by frameIndex
+};
+
+// Mesh.m_VertexData (Unity 2018+). docs/protocol/unity-assetbundle.md §6.7.1
+// Stream layout: streams are not serialized. stream_count = max(channel.stream) + 1;
+// stream s has stride_s = sum(sizeof(format) * dimension) over its channels with
+// dimension > 0; stream 0 starts at 0 and offset_{s+1} = align16(offset_s + vertex_count *
+// stride_s). Component d of vertex v in a channel is at offset_stream + channel.offset +
+// stride * v + sizeof(format) * d. The last byte of every used channel must lie inside the data.
+struct VertexData {
+    std::uint32_t             m_VertexCount;         // required; 0 = no vertex data
+    std::vector<ChannelInfo>  m_Channels;            // required. TypeTreeArray; must be >= 14 entries, indexed by VertexChannel
+    std::vector<std::uint8_t> m_DataSize;            // TypeTreeArray of bytes: interleaved vertex streams; empty when streamed via
+                                                     // Mesh.m_StreamData
+};
+
+// CompressedMesh member. docs/protocol/unity-assetbundle.md §6.7.3
+struct PackedFloatVector {
+    std::uint32_t             m_NumItems;
+    float                     m_Range;
+    float                     m_Start;
+    std::vector<std::uint8_t> m_Data;                // i32 byte length, then items of m_BitSize bits, LSB-first across bytes; must
+                                                     // hold (start + count) * bits bits; then pad to 4-byte boundary (relative to
+                                                     // SerializedFile start)
+    std::uint8_t              m_BitSize;             // 0..=32. value = item * m_Range / (2^bits - 1) + m_Start; bits = 0 -> every
+                                                     // value is m_Start; then pad to 4-byte boundary (relative to SerializedFile start)
+};
+
+// CompressedMesh member. docs/protocol/unity-assetbundle.md §6.7.3
+struct PackedIntVector {
+    std::uint32_t             m_NumItems;
+    std::vector<std::uint8_t> m_Data;                // i32 byte length, then LSB-first bit packing as PackedFloatVector.m_Data;
+                                                     // then pad to 4-byte boundary (relative to SerializedFile start)
+    std::uint8_t              m_BitSize;             // 0..=32; 0 -> all items are 0; then pad to 4-byte boundary (relative to
+                                                     // SerializedFile start)
+};
+
+// Mesh.m_CompressedMesh, used when Mesh.m_MeshCompression != 0. Field order from
+// docs/protocol/unity-assetbundle.md §6.7.3 (Unity 5.0+ layout).
+struct CompressedMesh {
+    PackedFloatVector m_Vertices;                    // vertex_count = m_NumItems / 3; 3 floats per vertex
+    PackedFloatVector m_UV;                          // split by m_UVInfo (UVInfoNibble)
+    PackedFloatVector m_Normals;                     // (x, y) pairs; z = sqrt(1 - x^2 - y^2), or normalise (x, y, 0) if negative
+    PackedFloatVector m_Tangents;                    // (x, y) pairs, z reconstructed as for normals
+    PackedIntVector   m_Weights;                     // weight w / 31; a vertex ends when the running sum reaches 31, or after 3 weights
+                                                     // (4th = (31 - sum) / 31, with one extra bone index)
+    PackedIntVector   m_NormalSigns;                 // 0 -> negate normal z
+    PackedIntVector   m_TangentSigns;                // [2i] 0 -> negate z; [2i+1] > 0 -> w = 1, else -1
+    PackedFloatVector m_FloatColors;                 // RGBA, 4 floats per vertex
+    PackedIntVector   m_BoneIndices;                 // consumed in step with m_Weights
+    PackedIntVector   m_Triangles;                   // index buffer. If m_IndexFormat is UInt32 and m_NumItems / 2 == sum(indexCount),
+                                                     // m_Data is read as raw u32 LE (AssetStudioMod #147 special case)
+    std::uint32_t     m_UVInfo;                      // one UVInfoNibble per UV set
+};
+
+// Mesh.m_StreamData, Texture2D.m_StreamData. docs/protocol/unity-assetbundle.md §6.9
+struct StreamingInfo {
+    std::uint64_t offset;                            // byte offset within the resource node
+    std::uint32_t size;                              // byte count; offset + size must lie in the node
+    std::string   path;                              // AlignedString; e.g. "archive:/CAB-x/CAB-x.resS"; empty = not streamed. Matched
+                                                     // by basename, case-insensitive, also trying the .resS, .resource and
+                                                     // .assets.resS variants
+};
+
+// Class 43. docs/protocol/unity-assetbundle.md §6.7
+struct Mesh {
+    std::string                         m_Name;      // AlignedString
+    std::vector<SubMesh>                m_SubMeshes; // TypeTreeArray
+    BlendShapeData                      m_Shapes;
+    std::vector<std::array<float, 16>>  m_BindPose;  // TypeTreeArray; each a Matrix4x4f object with exactly 16 float fields, kept in
+                                                     // serialized order
+    std::vector<std::uint32_t>          m_BoneNameHashes; // TypeTreeArray
+    std::uint32_t                       m_RootBoneNameHash;
+    std::vector<std::uint32_t>          m_VariableBoneCountWeights_m_Data; // field m_VariableBoneCountWeights.m_Data;
+                                                     // TypeTreeArray. TODO encoding unknown
+    std::uint8_t                        m_MeshCompression; // non-zero -> geometry is in m_CompressedMesh. m_CompressedMesh can also
+                                                     // carry the positions when m_VertexData has none (m_CompressedMesh.m_Vertices.m_NumItems > 0)
+    IndexFormat                         m_IndexFormat; // i32
+    std::vector<std::uint8_t>           m_IndexBuffer; // TypeTreeArray of bytes: raw indices in file order; submesh i uses
+                                                     // [firstByte / indexSize, + indexCount)
+    VertexData                          m_VertexData;
+    CompressedMesh                      m_CompressedMesh;
+    UnityAABB                           m_LocalAABB;
+    StreamingInfo                       m_StreamData; // used when m_VertexData.m_DataSize is empty: vertex bytes come from the
+                                                     // resource node
+};
+
+// Class 28 (Unity 2022.2+ layout). Rows are stored bottom-up (Unity order).
+// docs/protocol/unity-assetbundle.md §6.8
+struct Texture2D {
+    std::string       m_Name;                        // AlignedString
+    std::int32_t      m_Width;                       // required; 0..=65536
+    std::int32_t      m_Height;                      // required; same bounds
+    std::uint32_t     m_CompleteImageSize;           // all mips
+    TextureFormat     m_TextureFormat;               // required; i32
+    std::int32_t      m_MipCount;                    // default 1
+    std::uint8_t      m_IsReadable;                  // bool; default false
+    std::int32_t      m_ImageCount;                  // default 1
+    std::int32_t      m_TextureDimension;            // default 2
+    GLTextureSettings m_TextureSettings;
+    std::int32_t      m_LightmapFormat;              // default 0
+    std::int32_t      m_ColorSpace;                  // default 1
+    std::vector<std::uint8_t> image_data;            // TypeTree field name "image data" (contains a space). i32 byte length, then
+                                                     // inline pixels, LE regardless of the file order; empty when streamed
+    StreamingInfo     m_StreamData;                  // pixel source when "image data" is empty
+};
+
+// Material.m_SavedProperties. docs/protocol/unity-assetbundle.md §6.10
+// Each member is a TypeTreeMap, or an array of pair { first, second } (see Material).
+struct UnityPropertySheet {
+    TypeTreeMap<std::string, UnityTexEnv>             m_TexEnvs; // name -> UnityTexEnv
+    TypeTreeMap<std::string, std::int32_t>            m_Ints;    // name -> i32 (Unity 2021+)
+    TypeTreeMap<std::string, float>                   m_Floats;  // name -> f32
+    TypeTreeMap<std::string, std::array<float, 4>>    m_Colors;  // name -> ColorRGBA { r, g, b, a } f32
+};
+
+// Class 21 (Unity 2021.2.18+ layout). Property maps accept either a map or an array of
+// pair { first, second }; keys are a string (Unity 2017+) or FastPropertyName { name }.
+// docs/protocol/unity-assetbundle.md §6.10
+struct Material {
+    std::string              m_Name;                 // AlignedString
+    UnityPPtr                m_Shader;               // required
+    std::vector<std::string> m_ValidKeywords;        // TypeTreeArray of AlignedString; enabled keywords. Older files use the legacy
+                                                     // whitespace-separated m_ShaderKeywords string instead
+    std::vector<std::string> m_InvalidKeywords;      // TypeTreeArray of AlignedString
+    std::int32_t             m_CustomRenderQueue;    // default -1 = shader default
+    TypeTreeMap<std::string, std::string> stringTagMap; // string -> string
+    UnityPropertySheet       m_SavedProperties;
+};
+
+// [uncertain] Class 48: only the name is listed, and its path is unconfirmed on a real bundle.
+// docs/protocol/unity-assetbundle.md §6.11
+struct Shader {
+    std::optional<std::string> m_ParsedForm_m_Name;  // field m_ParsedForm.m_Name; AlignedString. [uncertain] tried first (Unity
+                                                     // 5.5+ SerializedShader); path unconfirmed on a real bundle
+    std::optional<std::string> m_Name;               // AlignedString; fallback when m_ParsedForm.m_Name is absent
+};
+
+// Class 142, the bundle's manifest object. docs/protocol/unity-assetbundle.md §6.12
+struct AssetBundle {
+    std::string                           m_Name;    // AlignedString
+    std::vector<UnityPPtr>                m_PreloadTable; // TypeTreeArray
+    TypeTreeMap<std::string, AssetInfo>   m_Container; // asset path -> AssetInfo
+    AssetInfo                             m_MainAsset;
+    std::uint32_t                         m_RuntimeCompatibility;
+    std::string                           m_AssetBundleName; // AlignedString
+    std::vector<std::string>              m_Dependencies; // TypeTreeArray of AlignedString
+    std::uint8_t                          m_IsStreamedSceneAssetBundle; // bool; true for world (scene) bundles
+};
+
+// Fields common to BoxCollider (65), SphereCollider (135), CapsuleCollider (136) and
+// MeshCollider (64), in this order. TODO source: not cited by the page, and
+// docs/protocol/unity-assetbundle.md has no collider section.
+struct Collider {
+    UnityPPtr     m_GameObject;
+    std::uint8_t  m_Enabled;                         // bool; default true
+    std::uint8_t  m_IsTrigger;                       // bool; default false
+    std::uint32_t m_ExcludeLayers;                   // BitField.m_Bits (or a bare integer); 0 if absent (Unity 2022+)
+    std::uint32_t m_IncludeLayers;                   // same encoding as m_ExcludeLayers
+};
+
+// Class 65. TODO source (see Collider).
+struct BoxCollider {
+    Collider base;                                   // Collider fields first
+    float    m_Size[3];                              // required; full extents, finite
+    float    m_Center[3];                            // default 0
+};
+
+// Class 135. TODO source (see Collider).
+struct SphereCollider {
+    Collider base;                                   // Collider fields first
+    float    m_Radius;                               // required, finite
+    float    m_Center[3];                            // default 0
+};
+
+// Class 136. TODO source (see Collider).
+struct CapsuleCollider {
+    Collider         base;                           // Collider fields first
+    float            m_Radius;                       // required
+    float            m_Height;                       // required; total height including both caps
+    CapsuleDirection m_Direction;                    // i32; default Y
+    float            m_Center[3];                    // default 0
+};
+
+// Class 64. TODO source (see Collider).
+struct MeshCollider {
+    Collider     base;                               // Collider fields first
+    UnityPPtr    m_Mesh;                             // required. If the external file is "unity default resources", m_PathID is a
+                                                     // BuiltinMeshPathID
+    std::uint8_t m_Convex;                           // bool; default false
+};
+
+} // namespace unityfs
