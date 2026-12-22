@@ -27,3 +27,41 @@ tools/check_headers.sh
 ```
 
 The output is deterministic, so a spec update shows up as a plain diff.
+
+## Docs site (`site/build.mjs`)
+
+`site/build.mjs` renders every header in `docs/formats/` into one self-contained
+page, `web/index.html`, from the template `site/template.html` (the re-format-docs
+site template, adapted only to link each page to its header line on GitHub). It
+reads the headers through clang's JSON AST (`clang++ -Xclang -ast-dump=json`;
+set `CLANGXX` to use another clang++ binary) plus the comments beside each
+declaration, and merges `build/site/http-pages.js` from `gen_api.py` for the REST
+API. Node only, no npm packages. The output is deterministic and committed; CI
+fails when it is stale, and publishes it as the site root with the MkDocs research
+notes under `/notes/`.
+
+```sh
+python tools/gen_api.py           # API headers + build/site/http-pages.js
+node tools/site/build.mjs         # -> web/index.html
+git diff --exit-code -- docs/formats web
+```
+
+Change a header (or `gen_api.py` / `api_overlay.yaml`), never `web/index.html`.
+Examples come only from real bytes: `std::bit_cast` arrays in a header's
+`*_examples` namespace. State-machine pages come from the `constexpr` transition
+tables in `vrchat-join.hpp` and `vrchat-eac.hpp` (and the Photon connection and
+datagram cipher tables in `photon-transport.hpp`). A member whose encoding the
+site cannot model is shown as raw bytes with its header comment, and the page lead
+says so.
+
+To check the site the way the re-format-docs skill does (needs the skill's scripts;
+npm packages only for the export check):
+
+```sh
+node <skill>/scripts/site-check.mjs web/index.html <out>      # data, routes, generated code
+node <mockup-sheet>/scripts/shoot.mjs <out>                   # screenshot every route
+node <skill>/scripts/export-check.mjs <out> --tools <npm-dir> # Kaitai, OpenAPI, AsyncAPI, curl
+```
+
+then compile `<out>/code` (C++ with clang++ and g++, C with clang, `dotnet build`,
+`cargo check`, `go vet` / `go build` / `gofmt -l`, `node --check`).

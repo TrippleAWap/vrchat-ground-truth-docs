@@ -32,8 +32,13 @@ If you can't cite where a value came from, it is at best `[uncertain]` — say s
   truth for every enum, struct and byte layout (see `docs/formats/README.md`). A
   new or changed field goes into the header, with its offset, encoding,
   provenance and status, in the same change as the notes that taught it.
+  REST endpoints come from `tools/gen_api.py` (edit `tools/api_overlay.yaml` for
+  capture facts, never the generated headers). The site is generated from the
+  headers: run `node tools/site/build.mjs` and commit `web/index.html`; a fact
+  that isn't in a header doesn't go on the site.
 - Keep the build green: `tools/check_headers.sh` (every header compiles with
-  `-Werror` under clang++ and g++) and `mkdocs build --strict` must pass.
+  `-Werror` under clang++ and g++), the site checks in `tools/README.md`, and
+  `mkdocs build --strict` must pass.
 
 ## Local preview
 
