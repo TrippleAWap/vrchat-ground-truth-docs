@@ -22,12 +22,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: pip install -r requirements.txt pyyaml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
       - run: tools/check_headers.sh
-      - run: pip install -r requirements.txt
-      - run: mkdocs build --strict
+      - run: python tools/gen_api.py
+      # the site generator reads the headers through clang's JSON AST; clang++ is
+      # preinstalled on ubuntu-latest, set CLANGXX to use another clang++ binary
+      - run: node tools/site/build.mjs
+        env:
+          CLANGXX: clang++
+      # the generated API headers are committed: fail if they are stale
+      - run: git diff --exit-code -- docs/formats
+      # web/index.html is committed after the full local site checks (tools/README.md).
+      # A different clang can change the AST slightly, so a mismatch only warns, and the
+      # committed, checked file is what gets deployed.
+      - run: |
+          git diff --quiet -- web || echo "::warning::web/index.html differs from a fresh build; regenerate it locally with node tools/site/build.mjs"
+          git checkout -- web
+      # MkDocs builds only the research notes, served under /notes/
+      - run: mkdocs build --strict -d _site/notes
+      - run: cp web/index.html _site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
 
   deploy:
     needs: build
