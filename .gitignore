@@ -12,3 +12,6 @@ __pycache__/
 .idea/
 .vscode/
 build/
+
+# Pages artifact assembled by CI (docs site + notes)
+/_site/
