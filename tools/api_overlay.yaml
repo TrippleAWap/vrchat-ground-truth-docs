@@ -1,0 +1,222 @@
+# Capture-confirmed facts about the VRChat REST API, merged by tools/gen_api.py into
+# docs/formats/vrchat-api/*.hpp and build/site/http-pages.js.
+#
+# The community spec (docs/openapi.yaml) is third-party. Only what is written here counts
+# as observed on the wire. Keep every entry traceable to a file in docs/protocol/ (or, for
+# `confirmed-list`, to the old generator's CONFIRMED set), and never paste a real token,
+# cookie, hwid or user id here: write the format (`authcookie_<uuid>`, `<40 hex>`) instead.
+#
+# Layout
+#   captures:  id -> {file, what}. `seen` lists below name these ids. [seen:N] in the
+#              headers counts capture sessions (ids other than confirmed-list).
+#   client_headers: the header set the retail client sends on every api.vrchat.cloud
+#              request (MITM 2026-12-06); an op with `client_headers: true` lists them.
+#   ops:       operationId -> {
+#                seen:    [capture ids]
+#                summary: one line on what was observed
+#                client_headers: true|false
+#                status:  code -> {seen: [ids], note, spec_absent: true if the spec lacks
+#                         the code (recorded [uncertain]: body shape not recorded)}
+#                params:  name -> note (observed values / form of a path or query parameter)
+#                body:    key -> note (observed in a captured request body)
+#                corrections: [{what, spec, capture, ids}]  spec-vs-capture disagreements,
+#                         both values kept, rendered [uncertain]
+#              }
+#   not_in_spec: capture-confirmed endpoints the spec lacks. Listed as TODO in the index
+#              header; they get no generated struct or site page.
+
+captures:
+  mitm-2026-12-06:
+    file: docs/protocol/vrchat-mitm-2026-12-06.md
+    what: mitmproxy capture of the retail client (2026-12 build) with the cert pin bypassed; login, instance and travel flows decrypted
+  probe-2026-12-18:
+    file: docs/protocol/token-capability-probe-2026-12-18.md
+    what: live GET probes with a web-derived and a client-derived auth token for the same account, plus a login A/B test
+  runtime-2026-12-04:
+    file: docs/protocol/runtime-capture-2026-12-04.md
+    what: passive heap and log capture of the retail client during real instance joins
+  confirmed-list:
+    file: tools/gen_api_reference.py
+    what: CONFIRMED set of the old generator ("observed on the wire"); the capture behind each entry is not named there
+
+client_headers:
+  - {n: User-Agent, v: VRC.Core.BestHTTP, d: "selects client mode (needs a client-derived token, probe-2026-12-18 section 1)"}
+  - {n: X-Client-Version, v: 2026.4.2p1-1954--Release, d: ""}
+  - {n: X-Unity-Version, v: 6000.0.67f1-DWR, d: "with the -DWR suffix"}
+  - {n: X-GameServer-Version, v: Release_1936, d: "Photon AppVersion is Release_1936_2.5"}
+  - {n: X-Platform, v: standalonewindows, d: ""}
+  - {n: X-Store, v: steam, d: ""}
+  - {n: X-VRC-Client-Framework, v: unity, d: ""}
+  - {n: X-MacAddress, v: "<40 hex>", d: "per-install hwid; not checked by the token gate (probe-2026-12-18 section 1)"}
+  - {n: Cookie, v: "auth=authcookie_<uuid>; twoFactorAuth=<JWT>", d: "session plus remembered 2FA"}
+
+ops:
+  getCurrentUser:
+    seen: [mitm-2026-12-06, probe-2026-12-18]
+    summary: "login and session check captured from the retail client; 13 probe requests varying token class, User-Agent and X-* headers; 4 Basic-auth logins"
+    client_headers: true
+    status:
+      200:
+        seen: [mitm-2026-12-06, probe-2026-12-18]
+        note: "token class matches the User-Agent mode"
+      400:
+        seen: [probe-2026-12-18]
+        spec_absent: true
+        note: 'message "Using a client-derived token outside of client" (client token, any User-Agent but VRC.Core.BestHTTP) or "Using a web-derived token in client" (web token, User-Agent VRC.Core.BestHTTP)'
+      429:
+        seen: [probe-2026-12-18]
+        spec_absent: true
+        note: "a Basic-auth login hit a 429 during the login A/B test (arm D)"
+    notes:
+      - "The token class is fixed at login by the User-Agent: VRC.Core.BestHTTP mints a client-derived token, any other User-Agent a web-derived one (probe-2026-12-18 section 5)."
+      - "X-MacAddress and the X-* build headers play no part in the token gate (probe-2026-12-18 section 1)."
+  verifyAuthToken:
+    seen: [probe-2026-12-18]
+    summary: "200 with both token classes in their matching mode"
+    status:
+      200: {seen: [probe-2026-12-18], note: "web and client token"}
+  getConfig:
+    seen: [probe-2026-12-18]
+    summary: "200 with both token classes in their matching mode"
+    status:
+      200: {seen: [probe-2026-12-18], note: "web and client mode"}
+  getSystemTime:
+    seen: [probe-2026-12-18]
+    summary: "GET /api/1/time answered 200 at probe time"
+    status:
+      200: {seen: [probe-2026-12-18], note: ""}
+  getUser:
+    seen: [probe-2026-12-18]
+    summary: "GET /users/{own user id}: 200 with both token classes"
+    status:
+      200: {seen: [probe-2026-12-18], note: "own user id"}
+  searchWorlds:
+    seen: [probe-2026-12-18]
+    summary: "GET /worlds?n=1&featured=true: 200 with both token classes; two rate-limit ramps of up to 60 requests per class"
+    status:
+      200: {seen: [probe-2026-12-18], note: "n=1&featured=true, offset varied"}
+      429:
+        seen: [probe-2026-12-18]
+        spec_absent: true
+        note: "Retry-After: 0; one rate-limit bucket shared by both token classes, keyed on account and/or IP; refilled within 45 s"
+    params:
+      n: "1 in every probe request"
+      featured: "true in every probe request"
+      offset: "varied per request to defeat caching"
+  getFavoritedWorlds:
+    seen: [probe-2026-12-18]
+    summary: "GET /worlds/favorites?n=1: 200 with both token classes"
+    status:
+      200: {seen: [probe-2026-12-18], note: "n=1"}
+  searchAvatars:
+    seen: [probe-2026-12-18]
+    summary: "GET /avatars?n=1&user=me&releaseStatus=all: 200 with both token classes"
+    status:
+      200: {seen: [probe-2026-12-18], note: "n=1&user=me&releaseStatus=all"}
+    params:
+      user: '"me" in the probe'
+      releaseStatus: '"all" in the probe'
+  getFavoritedAvatars:
+    seen: [probe-2026-12-18]
+    summary: "GET /avatars/favorites?n=1: 200 with both token classes"
+    status:
+      200: {seen: [probe-2026-12-18], note: "n=1"}
+  getFriends:
+    seen: [probe-2026-12-18]
+    summary: "200 with both token classes"
+    status:
+      200: {seen: [probe-2026-12-18], note: ""}
+  getNotifications:
+    seen: [probe-2026-12-18]
+    summary: "200 with both token classes"
+    status:
+      200: {seen: [probe-2026-12-18], note: ""}
+  getFavorites:
+    seen: [probe-2026-12-18]
+    summary: "GET /favorites?type=friend: 200 with both token classes"
+    status:
+      200: {seen: [probe-2026-12-18], note: "type=friend"}
+    params:
+      type: '"friend" in the probe'
+  createInstance:
+    seen: [mitm-2026-12-06]
+    summary: "sent by the retail client before /travel/{location}/request when it creates the instance it joins"
+    client_headers: true
+    status:
+      200: {seen: [mitm-2026-12-06], note: "the instance object (accessType, capacity, ...)"}
+    body:
+      worldId: "wrld_<uuid> in the capture"
+      type: '"hidden" in the capture'
+      region: '"us" in the capture'
+      ageGate: "false in the capture"
+      ownerId: "usr_<uuid> in the capture"
+      playerPersistenceEnabled: "true in the capture"
+      minimumAvatarPerformance: '"None" in the capture'
+  getInstance:
+    seen: [runtime-2026-12-04, mitm-2026-12-06]
+    summary: "the only instance fetch in the client heap during real joins; instance flows also in the MITM capture"
+    status:
+      200: {seen: [mitm-2026-12-06], note: ""}
+    params:
+      instanceId: "carries the whole tag string, e.g. <n>~group(grp_<uuid>)~groupAccessType(public)~region(<r>) or <n>~region(<r>)"
+    corrections:
+      - what: "path parameter instanceId"
+        spec: "{worldId}:{instanceId}, instanceId described as an instance id"
+        capture: "the client sends the full location descriptor worldId:<n>~<tags> verbatim; the tags are part of instanceId"
+        ids: [runtime-2026-12-04]
+  logout:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  verify2FAEmailCode:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire; runtime-2026-12-04 did not catch the verify path (it only appears on a fresh logged-out login)"
+  verify2FA:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire; runtime-2026-12-04 did not catch the verify path (it only appears on a fresh logged-out login)"
+  createDeviceCode:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  checkDeviceCode:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  approveDeviceAuth:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  searchUsers:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  getUserByName:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  getWorld:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  getWorldInstance:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  getInstanceByShortName:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  getShortName:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  getAvatar:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  getFile:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+  downloadFileVersion:
+    seen: [confirmed-list]
+    summary: "listed as observed on the wire"
+
+not_in_spec:
+  - what: "GET /auth/user/eos/token"
+    note: 'mints the 60 s EOS ID token {"token": "<JWT>"}; client mode only, a web-mode request gets 400 "This is not a web-accessible endpoint" (trailing U+2024)'
+    ids: [mitm-2026-12-06, probe-2026-12-18]
+  - what: "POST /travel/{location}/request"
+    note: "Content-Length: 0, answers 200 {\"success\":{...}}; {location} is the full URL-encoded location descriptor"
+    ids: [mitm-2026-12-06]
+  - what: "GET /travel/{location}/token"
+    note: "Content-Length: 0, answers 200 with gzip JSON holding the Photon join token"
+    ids: [mitm-2026-12-06]
