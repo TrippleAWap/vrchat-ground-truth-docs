@@ -35,6 +35,7 @@ jobs:
           CLANGXX: clang++
       # the generated API headers are committed: fail if they are stale
       - run: git diff --exit-code -- docs/formats
+      - run: python tools/coverage.py --check
       # web/index.html is committed after the full local site checks (tools/README.md).
       # A different clang can change the AST slightly, so a mismatch only warns, and the
       # committed, checked file is what gets deployed.

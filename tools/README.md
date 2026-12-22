@@ -65,3 +65,10 @@ node <skill>/scripts/export-check.mjs <out> --tools <npm-dir> # Kaitai, OpenAPI,
 
 then compile `<out>/code` (C++ with clang++ and g++, C with clang, `dotnet build`,
 `cargo check`, `go vet` / `go build` / `gofmt -l`, `node --check`).
+
+## Evidence table (`coverage.py`)
+
+`python tools/coverage.py` counts the types and the `[seen:N]`, `[uncertain]` and
+`TODO` marks in each header, plus how many REST operations have capture evidence, and
+rewrites the table in the root `README.md`. Run it after changing a header; CI runs it
+with `--check` and fails when the table is stale.

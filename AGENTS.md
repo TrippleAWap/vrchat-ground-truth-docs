@@ -78,7 +78,9 @@ first: `Format:` (what it is), `Covers:` (versions and what's out of scope),
   JSON) start each member comment with `key <k>`, `param <p>` or `"json_key"`.
 - **Provenance** is on the line above each type: a note and section
   (`docs/protocol/vrchat-photon.md §6.13`), a capture, or the spec URL.
-- **Status** is in the field's comment. Unmarked means confirmed. Otherwise:
+- **Status** is in the field's comment. Unmarked means the cited source states
+  it. That source may be third-party (most REST operations and the whole pipeline
+  channel are), so check the provenance line. Otherwise:
   - `[uncertain] <why>`: inferred, or sources disagree (both values are given);
   - `TODO <what>`: unknown;
   - `[seen:N]`: observed in N captures;
@@ -122,6 +124,7 @@ version:
 tools/check_headers.sh       # every header compiles, alone and together (clang++ and g++, -Werror)
 python tools/gen_api.py      # regenerate the REST API headers (needs pyyaml); must leave no diff unless intended
 node tools/site/build.mjs    # regenerate web/index.html (needs clang++; set CLANGXX to choose one)
+python tools/coverage.py     # refresh the evidence table in README.md (CI fails when it is stale)
 mkdocs build --strict        # the notes site (pip install -r requirements.txt)
 ```
 

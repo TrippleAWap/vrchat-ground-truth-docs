@@ -1,18 +1,58 @@
 # VRChat Ground-Truth Docs
 
-Reverse-engineered, **capture-verified** documentation of VRChat's network
-protocol, wire formats, and anti-cheat transport — distilled from live packet
-captures, MITM of the real client, and IL2CPP dumps of recent builds
-(`2026.4.x`, Unity `6000.0.67f1-DWR`).
+Reverse-engineered, **evidence-tagged** documentation of VRChat's network
+protocol, wire formats, and anti-cheat transport. It combines our own packet
+captures, MITM of the real client and IL2CPP dumps of recent builds
+(`2026.4.x`, Unity `6000.0.67f1-DWR`) with public community research, and says
+which is which.
 
 Every fact in the headers carries its source and a status: unmarked means
-confirmed by a capture, dump or test vector; `[uncertain] <why>` is inferred;
+the cited source states it (a capture, a dump, or third-party docs: check which); `[uncertain] <why>` is inferred;
 `TODO <what>` is a known unknown; `[seen:N]` counts the captures it was observed
 in; `since`/`through` name the builds that have it. (The notes in
 `docs/protocol/` use their older tags: `SPEC-GAP:`, `HIST-`.)
 
 > Not affiliated with or endorsed by VRChat Inc. For interoperability research
 > and documentation only.
+
+## How well is it backed?
+
+`[seen:N]` marks facts we observed in N captures; `[uncertain]` and `TODO` mark
+what is inferred or unknown. The counts are marks in each header, not
+percentages, and some headers also cite a capture by name without a `[seen:N]`
+mark (`vrchat-movement.hpp`, for example).
+
+<!-- coverage:begin (tools/coverage.py) -->
+| Header | Types | `[seen:N]` | `[uncertain]` | `TODO` |
+| --- | ---: | ---: | ---: | ---: |
+| `photon-messages.hpp` | 48 | 23 | 15 | 14 |
+| `photon-serialization.hpp` | 44 | 0 | 13 | 11 |
+| `photon-transport.hpp` | 47 | 3 | 17 | 19 |
+| `unity-assetbundle.hpp` | 85 | 0 | 40 | 29 |
+| `vrchat-eac.hpp` | 8 | 7 | 4 | 3 |
+| `vrchat-events.hpp` | 63 | 5 | 174 | 51 |
+| `vrchat-join.hpp` | 16 | 2 | 18 | 8 |
+| `vrchat-movement.hpp` | 19 | 0 | 36 | 54 |
+| `vrchat-osc.hpp` | 19 | 3 | 13 | 27 |
+| `vrchat-pipeline.hpp` | 33 | 0 | 12 | 6 |
+
+REST API: 336 operations. 14 name the capture they were seen in, 15 were listed as observed without a surviving capture record, and the other 307 come only from the community OpenAPI spec.
+<!-- coverage:end -->
+
+Known weak spots: no retail pipeline WebSocket frame has been captured, value
+serialization has no captured example, and the movement/IK body is not decoded.
+
+## Related documentation
+
+These docs describe what is on the wire. For everything else, use:
+
+- [VRChat Creator Docs](https://creators.vrchat.com/) (official): building worlds
+  and avatars, Udon and its networking.
+- [VRChat OSC docs](https://docs.vrchat.com/docs/osc-overview) (official): setting
+  up and using OSC.
+- [vrchat.community](https://vrchat.community/) and the
+  [OpenAPI spec](https://github.com/vrchatapi/specification): REST API guides and
+  SDKs. Our REST headers are generated from that spec.
 
 ## Layout
 
@@ -21,7 +61,7 @@ in; `since`/`through` name the builds that have it. (The notes in
 | `docs/formats/*.hpp` | **The source of truth.** Plain, compile-checked C++20 headers: every enum, struct, Photon message, VRChat event, state machine, OSC/pipeline channel and REST endpoint, with offsets, encodings, provenance and status beside each field. |
 | `web/index.html` | The reference site, generated from the headers: one page per type, endpoint, channel and state machine, with Code (C++, C#, Rust, Go, JS) and Export (C header, ImHex, 010 Editor, Kaitai, OpenAPI, AsyncAPI, Mermaid) tabs. A single file; open it straight from disk. |
 | `docs/protocol/` | The research notes, investigation history and dated captures the headers are distilled from (MkDocs, published under `/notes/`). |
-| `tools/` | `check_headers.sh` (compile every header), `gen_api.py` (REST API headers from the OpenAPI spec + capture overlay), `site/build.mjs` (the site). See `tools/README.md`. |
+| `tools/` | `check_headers.sh` (compile every header), `gen_api.py` (REST API headers from the OpenAPI spec + capture overlay), `site/build.mjs` (the site), `coverage.py` (the evidence table above). See `tools/README.md`. |
 
 ## Build and check
 
@@ -29,6 +69,7 @@ in; `since`/`through` name the builds that have it. (The notes in
 tools/check_headers.sh        # every header compiles, clang++ and g++, -Werror
 python tools/gen_api.py       # regenerate the REST API headers (needs pyyaml)
 node tools/site/build.mjs     # regenerate web/index.html (needs clang++)
+python tools/coverage.py      # refresh the evidence table in this README
 
 python -m venv .venv
 . .venv/bin/activate          # Windows: .venv\Scripts\activate

@@ -1,6 +1,6 @@
 site_name: VRChat Ground-Truth Docs — research notes
 site_description: >-
-  Capture-verified reverse-engineering notes on VRChat's network protocol,
+  Evidence-tagged reverse-engineering notes on VRChat's network protocol,
   wire formats, and anti-cheat transport.
 site_url: ""
 use_directory_urls: true

@@ -58,7 +58,7 @@ A higher layer `#include`s the lower one when it uses its types
 
 ## Status markers
 
-Unmarked = confirmed (matches a capture or a test vector). Anything else is marked in the
+Unmarked = the cited source states it (a capture, a dump, or third-party docs: see the provenance line). Anything else is marked in the
 comment:
 
 | Marker | Meaning |
