@@ -1,0 +1,859 @@
+// Format:  VRChat events: VRChat's application layer on Photon Realtime. The custom event
+//          codes a client raises with op 253 RaiseEvent (and receives as EventData), the
+//          param-245 payload of each code, the moderation sub-protocol inside event 33, the
+//          actor and room properties in the join request, and VRChat's values for the
+//          op 231 / op 226 parameters. Sits above photon-messages.hpp (photon_msg), which
+//          sits above photon-serialization.hpp (photon_ser, Protocol18 value encoding) and
+//          photon-transport.hpp (photon_transport, eNet commands, fragmentation, encryption).
+// Covers:  two eras, labels as in docs/protocol/vrchat-photon.md: CURRENT (2025-2026
+//          captures, Photon Realtime v5) and HIST-2021 (PUN era). `since`/`through` name an
+//          era, or a VRChat build number where one is known. Current layouts keep the base
+//          name; HIST-2021 layouts that differ are `<Name>V1` (`through HIST-2021`).
+//          Out of scope: the movement, IK and avatar-parameter layouts (events 7, 12, 13 and
+//          the bodies after the sync header of 14/16/17: vrchat-movement.hpp), avatar bundle
+//          contents (unity-assetbundle.hpp), EasyAntiCheat (event 66, listed as opaque).
+// Order:   byte[] payloads (events 1, 6, 10, 11, the sync header of 7/14/16/17, the event-74
+//          vectors) are VRChat-defined: little-endian, two's complement, unaligned, offsets
+//          from the start of the byte[] content (after Protocol18's type byte and varuint
+//          length). BE fields are marked: the HIST-2021 event-6 record (VrcRpcV1) and the
+//          Photon custom types V/Q (Photon Protocol.Serialize).
+//          Keyed payloads (Photon Hashtable, Dictionary<byte,object>, object[], operation
+//          parameters) have no offsets: members hold the decoded values in wire or insertion
+//          order, and each comment starts with `key <k>`, `[<index>]` or `param <p>`, then
+//          the Protocol18 value type as in photon-serialization.hpp (Byte, Bool, Short, Int,
+//          Float, String, ByteArray, IntArray, StringArray, ObjectArray, Array, Hashtable,
+//          Dictionary, Null). Protocol18 picks a compact integer form on the wire (Int1, Int2,
+//          CompressedInt, IntZero, ...); decoders accept every form, and `Int` means any
+//          32-bit integer form. Bool is held as std::uint8_t 0/1. "raw Protocol18 value" is
+//          a std::vector<std::uint8_t> with the value as on the wire (type code + content),
+//          left undecoded here. Strings are UTF-8. Server time is the Photon server clock:
+//          an i32 millisecond counter that wraps and may be negative. Event codes: decimal.
+// Sources: docs/protocol/vrchat-photon.md, docs/protocol/photon-deep-events.md, retail
+//          client captures (2026-12-06, 2026-12-07 builds; cited per type as "retail
+//          capture"), third-party readers named in vrchat-photon.md (VRCX, VoxTrace,
+//          OptoCloud, XanotyPhoton, Harmonyasha).
+// History: 2026-12-21 converted from vrchat-events.md to a plain C++ header; no layout changes
+//          2026-12-06 op 226 param 249: retail capture sends faceTrackingVersion and modTag,
+//                     and useImpostorAsFallback false (vrchat-photon.md §4.1 is stale)
+//          2022+      event 1 dropped the sender actor number (VrcVoicePacketV1 -> VrcVoicePacket);
+//                     exact date TODO
+//          2022       event 42 added in build 1169 (changed properties only)
+#pragma once
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+#include "vrchat-movement.hpp"  // lower layer: sync header, vector types
+
+namespace vrc_events {
+
+// ---------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------
+
+// Op 253 param 244 (outgoing); EventData.Code (incoming). Era CURRENT. HIST-2021 meanings
+// are in VrcEventCodeV1 (do not dispatch CURRENT traffic on that one).
+// Codes 223 (AuthEvent), 226 (AppStats, sender -1), 253 (PropertiesChanged), 254 (Leave)
+// and 255 (Join) are Photon LoadBalancing events, not VRChat ones: photon-messages.hpp.
+// Direction from photon-deep-events.md §2 (its "in" = S->C, "out" = C->S, "in+out" = both).
+// docs/protocol/vrchat-photon.md §6.0, docs/protocol/photon-deep-events.md §2, retail captures
+enum class VrcEventCode : std::uint8_t {
+    Voice                 = 1,   // both. USpeak/Opus voice, byte[]; VrcVoicePacket. [uncertain] CURRENT widths inferred
+    ExecutiveMessage      = 2,   // S->C. Server text shown on screen / disconnect reason; VrcExecutiveMessage
+    SyncRequest           = 3,   // both: raised after join with param 252 = [actor], received per photon-deep-events.md. Empty event aimed at one actor
+    MasterSync            = 4,   // S->C. [uncertain] "Master sync"; VRCX treats it as master changed. Payload type TODO
+    DataSyncRequest       = 5,   // both: raised with param 252 = [master], received per photon-deep-events.md. Empty event aimed at the master
+    Rpc                   = 6,   // both. RPC trigger, byte[]; VrcRpc. [uncertain] 26-byte header unknown
+    UnreliableObjectSync  = 7,   // both. Unreliable object sync (drones, can carry movement); layout in vrchat-movement.hpp
+    Interest              = 8,   // both. Interest management; VrcInterestPayload. [uncertain] reason not recorded on the source page
+    ReliableSerialization = 9,   // [uncertain] through HIST-2021; not seen in CURRENT captures
+    UdonSceneSync         = 10,  // both. Udon sync of scene objects; VrcUdonSceneSync
+    UdonPlayerSync        = 11,  // both. Udon sync of player objects (chunked FlatBuffers); VrcUdonPlayerSync. [uncertain] layout from one retail frame
+    Movement              = 12,  // both. Player movement / IK; layout in vrchat-movement.hpp
+    AvatarParameters      = 13,  // both. Avatar parameter sync (~20 Hz); layout in vrchat-movement.hpp
+    Props                 = 14,  // both. Props (like 7); vrc_movement::VrcMoveObjectSyncPayload. [uncertain] reason not recorded on the source page
+    ObjectSync            = 16,  // both. Object sync; vrc_movement::VrcMoveObjectSyncPayload. [uncertain] reason not recorded on the source page
+    Pickup                = 17,  // both. VRCPickup sync (retail capture); vrc_movement::VrcMoveObjectSyncPayload
+    UdonRpc               = 18,  // both. Udon network event; VrcUdonRpc
+    JoinWorld             = 20,  // S->C. "Join world", sender 0, no payload
+    Unknown21             = 21,  // TODO seen in captures, purpose and payload unknown (docs/protocol/vrchat-photon.md:350)
+    TakeOwnership         = 22,  // both. [viewId, newOwner]; VrcTakeOwnership
+    Unknown23             = 23,  // C->S. TODO purpose; seen outgoing in a retail capture: 246 = 1 (All), payload object[] { IntArray [] }
+    SnapshotIn            = 24,  // S->C. Instance snapshot chunk; VrcSnapshotChunkIn
+    SnapshotOut           = 25,  // C->S. Snapshot chunk; VrcSnapshotChunkOut
+    Unknown26             = 26,  // TODO seen in captures, purpose unknown (docs/protocol/vrchat-photon.md:350)
+    Unknown28             = 28,  // TODO seen in captures; [uncertain] the actor number of the latest joiner, listed with a question mark in vrchat-photon.md §6.0
+    Moderation            = 33,  // both. Moderation / ExecutiveAction; VrcModerationEvent, VrcModerationType
+    RateLimitTable        = 34,  // both: C->S request (no payload), S->C table; VrcRateLimitTable
+    RateLimitUpdate       = 35,  // S->C. "Ping-ish", ~1 Hz, sender 0, Null payload; VrcRateLimitUpdate
+    UserRecordUpdate      = 40,  // S->C. [uncertain] CURRENT meaning only "avatar refresh?". Short bit mask VrcUserRecordFlags; VrcUserRecordUpdate
+    UserState             = 42,  // both. Changed actor properties of the sender; VrcUserState
+    Chatbox               = 43,  // both. Chatbox message; VrcChatboxMessage
+    Typing                = 44,  // both. Typing indicator; VrcTypingIndicator
+    OnLoaded              = 51,  // S->C. "OnLoaded?" [viewId, bool, Dictionary[]], sender 0; VrcOnLoaded. [uncertain] name has a question mark in the source
+    StorePurchase         = 53,  // S->C. Store purchase notice; VrcStorePurchase. [uncertain] one sample
+    PhysBonesPermissions  = 60,  // both. Who may touch the sender's PhysBones (retail capture); VrcPhysBonesPermissions
+    AntiCheat             = 66,  // both. EAC message relay: opaque, out of scope here
+    Unknown67             = 67,  // TODO labelled "AppId" by one source, payload unknown (docs/protocol/vrchat-photon.md:363)
+    PortalLegacy          = 70,  // S->C. Portal path read by VRCX, sub-code in [0]; VrcPortalLegacy. [uncertain] VRCX only; 70 vs 74 for portals unsettled
+    EmojiLegacy           = 71,  // S->C. Legacy emoji, replaced by 76; VrcEmojiLegacy. [uncertain] VRCX only
+    PrivateAvatarToken    = 73,  // Private-avatar access token, single-use. [uncertain] vrchat-photon.md §6.0 says "not added YET"; direction [uncertain]: photon-deep-events.md heads it "in" but decodes an outgoing frame
+    WorldObject           = 74,  // both. World-object multiplexer (portal, pedestal, sticker, print, drone, props, warp); VrcWorldObject
+    Emoji                 = 76,  // both. Emoji {0: id, 1: token}; VrcEmoji
+    Instantiate           = 202, // both. PUN-style player instantiate of own VRCPlayer (retail capture); VrcInstantiate
+};
+
+// through HIST-2021 (PUN era). Auxiliary table: do not dispatch CURRENT traffic on it.
+// Every value is [uncertain]: single-source historic notes.
+// docs/protocol/vrchat-photon.md:331
+enum class VrcEventCodeV1 : std::uint8_t {
+    Voice                    = 1,   // [uncertain] i32 senderActorNr, i32 serverTicks, USpeak packets (VrcVoicePacketV1)
+    ExecutiveMessage         = 2,   // [uncertain] kick / alert text
+    PastEvents               = 3,   // [uncertain] request to the master on join, no data
+    SyncEvents               = 4,   // [uncertain] master -> joiner, cached past events (format never published)
+    SyncFinished             = 5,   // [uncertain] master -> joiner, no data
+    ProcessEvent             = 6,   // [uncertain] SDK2 VRC_EventHandler RPC (VrcRpcV1)
+    UnreliableSerialization  = 7,   // [uncertain] player IK, camera, muscles, ping
+    InterestManagement       = 8,   // [uncertain] client {i32 viewId, u8, u8} records; server int[] of actors
+    ReliableSerialization    = 9,   // [uncertain] AV3 params, Udon sync, late-join position
+    ExecutiveAction          = 33,  // [uncertain] moderation (same key set as CURRENT)
+    RatelimitValueSync       = 34,  // [uncertain] Dictionary<byte,int> code -> events/s (VrcRateLimitTableV1)
+    RatelimitUpdate          = 35,  // [uncertain] Null or int[] of rate-limited actors, 1 Hz
+    UserRecordUpdate         = 40,  // [uncertain] Short bit mask (VrcUserRecordFlags)
+    UserRecordUpdate2        = 42,  // [uncertain] changed properties only; since build 1169
+    PhysBonesPermissions     = 60,  // [uncertain] client string[] user ids, server i32[][]
+    PunRpc                   = 200, // [uncertain] PUN RPC
+    PunSendSerialize         = 201, // [uncertain] PUN SendSerialize
+    PunInstantiation         = 202, // [uncertain] PUN Instantiation: player instantiate
+    PunCloseConnection       = 203, // [uncertain] PUN CloseConnection
+    PunDestroy               = 204, // [uncertain] PUN Destroy
+    PunRemoveCachedRPCs      = 205, // [uncertain] PUN RemoveCachedRPCs
+    PunSendSerializeReliable = 206, // [uncertain] PUN SendSerializeReliable
+    PunDestroyPlayer         = 207, // [uncertain] PUN DestroyPlayer
+    PunAssignMaster          = 208, // [uncertain] PUN AssignMaster
+    PunOwnershipRequest      = 209, // [uncertain] PUN OwnershipRequest; rate limit 20/s
+    PunOwnershipTransfer     = 210, // [uncertain] PUN OwnershipTransfer; rate limit 90/s
+    PunVacantViewIds         = 211, // [uncertain] PUN VacantViewIds
+    PunLevelReload           = 212, // [uncertain] PUN levelReload
+};
+
+// Incoming EventData param 254. Only the special values are listed; any positive value is
+// a Photon actor number.
+// docs/protocol/vrchat-photon.md §5, retail captures
+enum class VrcSenderActor : std::int32_t {
+    Server   = 0,  // server-originated or server-relayed events (8 in, 20, 24, 33 in, 35, 51, 53, 60 in, 74 in); retail captures show it explicitly as IntZero
+    AppStats = -1, // Photon event 226 AppStats. [uncertain] reason not recorded on the source page
+};
+
+// Event 33, key 0. HIST-2021 ModNetworkEvent table plus CURRENT 25.
+// docs/protocol/vrchat-photon.md §6.7 (OptoCloud ExecutiveAction), retail capture
+enum class VrcModerationType : std::uint8_t {
+    EnforceModeration = 1,  // [uncertain] HIST-2021 name only; no CURRENT payload known
+    Alert             = 2,  // [uncertain] alert: key 5 heading, key 2 text; HIST-2021 source only
+    Warn              = 3,  // [uncertain] warning: key 5 heading, key 2 text; HIST-2021 source only
+    Kick              = 4,  // [uncertain] kick notice, key 2 text; event 2 usually carries the reason
+    VoteKick          = 5,  // [uncertain] HIST-2021 name only
+    PublicBan         = 6,  // [uncertain] HIST-2021 name only
+    Ban               = 7,  // [uncertain] HIST-2021 name only
+    MicOff            = 8,  // [uncertain] mic turned off by a moderator; HIST-2021 source only
+    MicVolumeAdjust   = 9,  // [uncertain] HIST-2021 name only
+    FriendChange      = 10, // [uncertain] HIST-2021 name only
+    WarpToInstance    = 11, // [uncertain] warp: key 8 world id, key 9 instance id; HIST-2021 source only
+    TeleportUser      = 12, // [uncertain] HIST-2021 name only (key 6 location data)
+    QueryOrMessage    = 13, // HIST-2021 "Query"; CURRENT templated message when key 2 is present (VrcModerationMessage)
+    RequestPlayerMods = 20, // server asks for the client's block/mute lists; the client answers with the same sub-type (VrcPlayerModerationsReply) (retail capture)
+    ReplyPlayerMods   = 21, // block/mute state of other viewers towards the local player (VrcPlayerModerationState) (retail capture)
+    BlockUser         = 22, // [uncertain] HIST-2021 name only
+    MuteUser          = 23, // [uncertain] HIST-2021 name only
+    Message           = 25, // CURRENT templated moderation message (VrcModerationMessage)
+};
+
+// Keys of the event-33 Dictionary<byte,object> (OptoCloud ExecutiveAction names).
+// docs/protocol/vrchat-photon.md §6.7, retail capture
+enum class VrcModerationKey : std::uint8_t {
+    Type          = 0,  // VrcModerationType
+    TargetUser    = 1,  // target / viewer actor number; 0 or absent selects the list form of 33/21
+    Message       = 2,  // text, or a template with {{name}} placeholders
+    MainProperty  = 3,  // contextual; for 33/20 the string[2][] block/mute lists (retail capture)
+    Heading       = 5,  // [uncertain] alert / warn heading; HIST-2021 source only
+    LocationData  = 6,  // [uncertain] teleport target; HIST-2021 source only
+    WorldId       = 8,  // [uncertain] warp target world; HIST-2021 source only
+    InstanceId    = 9,  // [uncertain] warp target instance; HIST-2021 source only
+    BlockedUsers  = 10, // Bool (single form) or IntArray of actors (list form)
+    MutedUsers    = 11, // Bool (single form) or IntArray of actors (list form)
+    Unknown12     = 12, // TODO meaning; IntArray [1] in the retail 33/20 reply (retail capture)
+    Substitutions = 14, // Hashtable placeholder name -> value for templated messages
+};
+
+// Bit mask. Event 40 payload (a Photon Short). HIST-2021 meaning; CURRENT listed only as
+// "avatar refresh?". All bits [uncertain]: HIST-2021 source only.
+// docs/protocol/vrchat-photon.md §6.9 (OptoCloud)
+enum class VrcUserRecordFlags : std::uint16_t {
+    AVATAR               = 0x01, // [uncertain] avatar changed
+    FALLBACK_AVATAR      = 0x02, // [uncertain] fallback avatar changed
+    USER_ICON            = 0x04, // [uncertain] user icon changed
+    STATUS               = 0x08, // [uncertain] status changed
+    ALLOW_AVATAR_COPYING = 0x10, // [uncertain] avatar-cloning setting changed
+    PROFILE_PICTURE      = 0x20, // [uncertain] profile picture changed
+    BIO                  = 0x40, // [uncertain] bio changed
+};
+
+// Event 8 param 245 form, selected by its Protocol18 value type. Values are the Protocol18
+// type codes.
+// docs/protocol/vrchat-photon.md §6.6
+enum class VrcInterestForm : std::uint8_t {
+    Flag   = 2,  // Bool (also BooleanFalse/BooleanTrue 27/28): CURRENT incoming, sender 0
+    Table  = 67, // ByteArray (0x43): CURRENT outgoing packed (networkId, state) table, optionally compressed. [uncertain] record widths TODO
+    Actors = 73, // IntArray (0x49) or all-int object[]: HIST-2021 server -> client actor list. [uncertain] HIST-2021 source only
+};
+
+// Event 74 key 0; an obfuscated enum when outgoing, serialized as its integer.
+// [uncertain] values other than Portal: from the third-party table in
+// docs/protocol/vrchat-photon.md §6.13 (Harmonyasha Event74.md), not from a repo capture.
+// docs/protocol/vrchat-photon.md §6.13
+enum class VrcWorldObjectKind : std::uint8_t {
+    Portal                  = 0,  // portal; key 2 is the owner usr_..., keys 132-135 world data
+    AvatarPedestal          = 1,  // [uncertain] avatar pedestal (key 2 = file_...)
+    GiftDrop                = 2,  // [uncertain] VRC+ gift drop; also the legacy sticker id
+    Print                   = 4,  // [uncertain] print (key 128 = prnt_...)
+    DroneBody               = 5,  // [uncertain] drone body
+    DroneControllerOrCamera = 6,  // [uncertain] drone controller / camera
+    Sticker                 = 8,  // [uncertain] sticker (key 131 short-lived token)
+    InventoryPropOld        = 9,  // [uncertain] inventory prop, old form
+    WarpEffect              = 10, // [uncertain] warp effect (key 130 token)
+    InventoryProp           = 11, // [uncertain] inventory prop, current form
+};
+
+// Event 74 key 1.
+// docs/protocol/vrchat-photon.md §6.13
+enum class VrcWorldObjectOp : std::uint8_t {
+    Create  = 0,   // create object
+    Destroy = 1,   // [uncertain] destroy object; third-party table only
+    Event   = 128, // [uncertain] event on an existing object; third-party table only
+};
+
+// Event 70, element [0]. Read by VRCX. All values [uncertain]: VRCX only; event 70 vs 74
+// for portals is unsettled.
+// docs/protocol/vrchat-photon.md:785
+enum class VrcPortalLegacySubCode : std::uint8_t {
+    Spawn        = 20, // [uncertain] portal spawn: [1] portal id, [2] user id, [5] short name, [8].name world name
+    SpawnNoWorld = 21, // [uncertain] portal spawn without world data
+    Delete       = 22, // [uncertain] portal deleted
+    PlayerCount  = 23, // [uncertain] player count in [3]
+    Error        = 24, // [uncertain] portal error
+};
+
+// Event 71, element [0]. Both values [uncertain]: VRCX only.
+// docs/protocol/vrchat-photon.md §6.14
+enum class VrcEmojiLegacyType : std::uint8_t {
+    Default = 0, // [uncertain] built-in emoji; index in [2]
+    Custom  = 1, // [uncertain] custom emoji; file id in [1]
+};
+
+// Offset added to actor * multiplier (100000) to form event-202 view ids.
+// Names: docs/protocol/vrchat-photon.md:698; multiplier and slot 1: retail capture.
+enum class VrcInstantiateViewSlot : std::int32_t {
+    VRCPlayer          = 1, // player root; also the instantiation id (key 7) (retail capture)
+    USpeak             = 2, // [uncertain] names HIST-2021. Voice component
+    PlayableController = 3, // [uncertain] names HIST-2021. Playable controller
+    BigData            = 4, // [uncertain] names HIST-2021. Large-data component
+};
+
+// Photon custom-type codes VRChat registers (photon-serialization.hpp). All [uncertain]:
+// HIST-2021 bots only; whether CURRENT still registers them is TODO.
+// docs/protocol/vrchat-photon.md §1.1
+enum class VrcCustomTypeCode : std::uint8_t {
+    Player     = 80,  // [uncertain] 'P': i32 actor number (HIST-2021)
+    Quaternion = 81,  // [uncertain] 'Q': VrcQuaternionCustom
+    Vector3    = 86,  // [uncertain] 'V': VrcVector3Custom
+    Vector2    = 100, // [uncertain] 'd': 2 x f32 (HIST-2021)
+    Vector4    = 101, // [uncertain] 'e': 4 x f32 (HIST-2021)
+};
+
+// HIST-2021 event-6 record, field event_type (SDK2 VRC_EventHandler). through HIST-2021.
+// Every value [uncertain]: historic, no CURRENT use.
+// docs/protocol/vrchat-photon.md:450
+enum class VrcEventType : std::int32_t {
+    MeshVisibility        = 0,  // [uncertain] SDK2 action
+    AnimationFloat        = 1,  // [uncertain] SDK2 action
+    AnimationBool         = 2,  // [uncertain] SDK2 action
+    AnimationTrigger      = 3,  // [uncertain] SDK2 action
+    AudioTrigger          = 4,  // [uncertain] SDK2 action
+    PlayAnimation         = 5,  // [uncertain] SDK2 action
+    SendMessage           = 6,  // [uncertain] SDK2 action
+    SetParticlePlaying    = 7,  // [uncertain] SDK2 action
+    TeleportPlayer        = 8,  // [uncertain] SDK2 action
+    RunConsoleCommand     = 9,  // [uncertain] SDK2 action
+    SetGameObjectActive   = 10, // [uncertain] SDK2 action
+    SetWebPanelURI        = 11, // [uncertain] SDK2 action
+    SetWebPanelVolume     = 12, // [uncertain] SDK2 action
+    SpawnObject           = 13, // [uncertain] SDK2 action
+    SendRPC               = 14, // [uncertain] named RPC (ChangeVisibility, PhotoCapture, SpawnEmojiRPC, ...)
+    ActivateCustomTrigger = 15, // [uncertain] SDK2 action
+    DestroyObject         = 16, // [uncertain] SDK2 action
+    SetLayer              = 17, // [uncertain] SDK2 action
+    SetMaterial           = 18, // [uncertain] SDK2 action
+    AddHealth             = 19, // [uncertain] SDK2 action
+    AddDamage             = 20, // [uncertain] SDK2 action
+    SetComponentActive    = 21, // [uncertain] SDK2 action
+    AnimationInt          = 22, // [uncertain] SDK2 action
+    AnimationIntAdd       = 23, // [uncertain] SDK2 action
+    AnimationIntSubtract  = 24, // [uncertain] SDK2 action
+    AnimationIntMultiply  = 25, // [uncertain] SDK2 action
+    AnimationIntDivide    = 26, // [uncertain] SDK2 action
+    AddVelocity           = 27, // [uncertain] SDK2 action
+    SetVelocity           = 28, // [uncertain] SDK2 action
+    AddAngularVelocity    = 29, // [uncertain] SDK2 action
+    SetAngularVelocity    = 30, // [uncertain] SDK2 action
+    AddForce              = 31, // [uncertain] SDK2 action
+    SetUIText             = 32, // [uncertain] SDK2 action
+    CallUdonMethod        = 33, // [uncertain] only in VRCX's copy; absent from XanotyPhoton's
+};
+
+// HIST-2021 event-6 record, field broadcast_type (SDK2 broadcast mode). through HIST-2021.
+// Every value [uncertain]: historic, no CURRENT use.
+// docs/protocol/vrchat-photon.md:468
+enum class VrcBroadcastType : std::int16_t {
+    Always           = 0, // [uncertain] SDK2 broadcast mode
+    Master           = 1, // [uncertain] SDK2 broadcast mode
+    Local            = 2, // [uncertain] SDK2 broadcast mode
+    Owner            = 3, // [uncertain] SDK2 broadcast mode
+    AlwaysUnbuffered = 4, // [uncertain] SDK2 broadcast mode
+    MasterUnbuffered = 5, // [uncertain] SDK2 broadcast mode
+    OwnerUnbuffered  = 6, // [uncertain] SDK2 broadcast mode
+    AlwaysBufferOne  = 7, // [uncertain] SDK2 broadcast mode
+    MasterBufferOne  = 8, // [uncertain] SDK2 broadcast mode
+    OwnerBufferOne   = 9, // [uncertain] SDK2 broadcast mode
+};
+
+// Photon parameter codes of op 226 JoinGame #2 on the GameServer, with the values VRChat
+// sends. Generic meanings: photon-messages.hpp.
+// JoinGame #1 on the MasterServer carries only 255 (room name) and 215 (JoinMode 1).
+// Leave is op 254 with no parameters.
+// docs/protocol/vrchat-photon.md §2.3, retail capture
+enum class VrcJoinGameParam : std::uint8_t {
+    RoomOptionFlags     = 191, // Int 0x23 = CheckUserOnJoin | DeleteCacheOnLeave | BroadcastPropsChangeToAll; the response echoes 0x73
+    JoinMode            = 215, // Byte 1 = CreateIfNotExists
+    CheckUserOnJoin     = 232, // Bool true
+    CleanupCacheOnLeave = 241, // Bool true
+    GameProperties      = 248, // Hashtable, VrcGameProperties
+    PlayerProperties    = 249, // Hashtable, VrcPlayerPropertiesSent
+    Broadcast           = 250, // Bool true
+    RoomName            = 255, // String, full VRChat location (wrld_...:<instance>~<tags>)
+};
+
+// Keys of op 226 param 248 as VRChat fills them; 250/253/254 are Photon GamePropertyKey.
+// docs/protocol/vrchat-photon.md §2.3, retail capture (reassembled request)
+enum class VrcGamePropertyKey : std::uint8_t {
+    JoinToken          = 2,   // String, instance travel token (compact JWE) from /travel/{loc}/token, fresh per join
+    TokenVersion       = 3,   // Int, version from the token response, fallback 2
+    Unknown4           = 4,   // TODO meaning (value confirmed): Int 225 in the reassembled retail request; captioned "enum Active" in older notes
+    Unknown5           = 5,   // TODO meaning (value confirmed): Bool false
+    Unknown6           = 6,   // TODO meaning (value confirmed): Bool true
+    Unknown7           = 7,   // TODO meaning (value confirmed): Bool false
+    PropsListedInLobby = 250, // empty ObjectArray
+    IsOpen             = 253, // Bool true
+    IsVisible          = 254, // Bool false
+};
+
+// Op 231 parameters with VRChat's values; generic meanings in photon-messages.hpp.
+// docs/protocol/vrchat-photon.md:119
+enum class VrcAuthenticateOnceParam : std::uint8_t {
+    EncryptionMode             = 193, // Byte 13 = DatagramEncryptionGCM
+    ExpectedProtocol           = 195, // Byte 0. [uncertain] meaning: that 0 is ConnectionProtocol.Udp is an inference
+    Region                     = 210, // String Photon region (eu, usw, ...)
+    ClientAuthenticationParams = 216, // String query, VrcAuthQueryString
+    ClientAuthenticationType   = 217, // Byte 0 = Custom
+    AppVersion                 = 220, // String Release_<build>_<photonVersion>. [uncertain] current exact value TODO
+    ApplicationId              = 224, // String bf0942f7-9935-4192-b359-f092fa85bef1
+};
+
+// ---------------------------------------------------------------------------------------
+// Fixed-size structs
+// ---------------------------------------------------------------------------------------
+
+#pragma pack(push, 1)
+
+// Photon custom type 86 'V'. Big-endian (Photon Protocol.Serialize). [uncertain] HIST-2021
+// registration; whether CURRENT still registers it is TODO.
+// docs/protocol/vrchat-photon.md §1.1
+struct VrcVector3Custom {        // 0x0C bytes
+    std::uint32_t x;             // 0x00 BE float
+    std::uint32_t y;             // 0x04 BE float
+    std::uint32_t z;             // 0x08 BE float
+};
+static_assert(sizeof(VrcVector3Custom) == 0x0C);
+static_assert(offsetof(VrcVector3Custom, y) == 0x04);
+static_assert(offsetof(VrcVector3Custom, z) == 0x08);
+
+// Photon custom type 81 'Q'. Big-endian (Photon Protocol.Serialize). [uncertain] HIST-2021
+// registration; whether CURRENT still registers it is TODO.
+// docs/protocol/vrchat-photon.md §1.1
+struct VrcQuaternionCustom {     // 0x10 bytes
+    std::uint32_t x;             // 0x00 BE float
+    std::uint32_t y;             // 0x04 BE float
+    std::uint32_t z;             // 0x08 BE float
+    std::uint32_t w;             // 0x0C BE float
+};
+static_assert(sizeof(VrcQuaternionCustom) == 0x10);
+static_assert(offsetof(VrcQuaternionCustom, y) == 0x04);
+static_assert(offsetof(VrcQuaternionCustom, z) == 0x08);
+static_assert(offsetof(VrcQuaternionCustom, w) == 0x0C);
+
+#pragma pack(pop)
+
+// Event 74 keys 4/5 ByteArray content: exactly 12 bytes, little-endian; any other blob length is
+// malformed. Key 4 = vrc_movement::VrcMoveVector3F32, key 5 = vrc_movement::VrcMoveEulerAnglesF32.
+// docs/protocol/vrchat-photon.md §6.13, §9.2
+namespace vec3_le_example { // docs/protocol/vrchat-photon.md §9.2 (Harmonyasha OnEvent.md), portal key 4; little-endian host
+constexpr std::array<std::uint8_t, 0x0C> bytes{0x9A, 0x8B, 0x0E, 0x42, 0x00, 0xA0, 0x0B, 0x3A,
+                                                0x11, 0x6B, 0x54, 0xC2};
+constexpr auto v = std::bit_cast<vrc_movement::VrcMoveVector3F32>(bytes);
+static_assert(std::bit_cast<std::uint32_t>(v.x) == 0x420E8B9A && v.x > 35.636f && v.x < 35.637f);      // 35.6363
+static_assert(std::bit_cast<std::uint32_t>(v.y) == 0x3A0BA000 && v.y > 0.000532f && v.y < 0.000534f); // 0.000533
+static_assert(std::bit_cast<std::uint32_t>(v.z) == 0xC2546B11 && v.z < -53.104f && v.z > -53.105f);    // -53.1046
+} // namespace vec3_le_example
+
+// ---------------------------------------------------------------------------------------
+// Envelopes
+// ---------------------------------------------------------------------------------------
+
+// Op 253 OperationRequest parameter table (photon-messages.hpp). Retail captures show only
+// 244 and 245 (or 244 alone) on most raises; parameter order on the wire follows the
+// member order.
+// docs/protocol/vrchat-photon.md §5, retail captures
+struct VrcRaiseEventRequest {
+    std::optional<std::uint8_t> cache;                  // param 247, Byte; only if not DoNotCache. EventCaching; the retail 202 raise carries none
+    std::optional<std::vector<std::int32_t>> actor_list; // param 252, IntArray; only if targeting actors (3, and 5 with [master]); sent instead of 246/240
+    std::optional<std::uint8_t> group;                  // param 240, Byte; only if non-zero and no 252. Interest group
+    std::optional<std::uint8_t> receivers;              // param 246, Byte; only if not Others (0). ReceiverGroup; retail sends 1 (All) with 23 and 25
+    VrcEventCode code;                                  // param 244, Byte
+    std::optional<std::vector<std::uint8_t>> data;      // param 245, any type, raw Protocol18 value; only if the event has a payload (absent for 3, 5, 34 request)
+};
+
+// Incoming EventData, F3 04 <code> (photon-messages.hpp).
+// docs/protocol/vrchat-photon.md §5, retail captures
+struct VrcEventDataEnvelope {
+    VrcEventCode code;                              // EventData.Code header byte, not a parameter
+    std::optional<std::vector<std::uint8_t>> data;  // param 245, any type, raw Protocol18 value; only if present (Null or absent for 20, 35)
+    VrcSenderActor sender;                          // param 254, Int; sender actor number, special values in VrcSenderActor
+};
+
+// ---------------------------------------------------------------------------------------
+// byte[] payloads (little-endian)
+// ---------------------------------------------------------------------------------------
+
+// One USpeak packet inside event 1. Little-endian.
+// docs/protocol/vrchat-photon.md §6.1
+struct VrcVoiceFrame {
+    std::uint16_t             index;  // 0x00 per-packet counter, wraps
+    std::vector<std::uint8_t> opus;   // 0x02 u16 byte length (Opus byte count), then one Opus packet; first byte is the TOC
+};
+
+// Event 1 byte[]. since CURRENT (the sender actor number was dropped in 2022+).
+// [uncertain] field widths and byte order inferred (little-endian from the ImHex pattern's default).
+// docs/protocol/vrchat-photon.md §6.1
+struct VrcVoicePacket {
+    std::int32_t               server_time; // 0x00 server time at send
+    std::vector<VrcVoiceFrame> frames;      // 0x04 until end of record
+};
+
+// Event 1 byte[], through HIST-2021. Little-endian (from the ImHex pattern's default).
+// docs/protocol/vrchat-photon.md §6.1
+struct VrcVoicePacketV1 {
+    std::int32_t               sender_actor_nr; // 0x00 sender actor number
+    std::int32_t               server_ticks;    // 0x04 server time at send
+    std::vector<VrcVoiceFrame> frames;          // 0x08 until end of record; normally 2-3
+};
+
+// Event 6 byte[], CURRENT.
+// docs/protocol/vrchat-photon.md §6.3
+struct VrcRpc {
+    std::uint8_t header[26];  // 0x00 TODO layout unknown
+    std::string  method_text; // 0x1A until end of record, UTF-8; text such as "(Camera) >> ChangeVisibility"; readers strip control characters
+};
+
+// Event 6, through HIST-2021 (XanotyPhoton RPC.Deserialize). Big-endian (Photon
+// Protocol.Serialize): every member BE. [uncertain] all unkN fields are unnamed in every source.
+// docs/protocol/vrchat-photon.md §6.3
+struct VrcRpcV1 {
+    float                     unk0;             // 0x00 BE f32; unnamed
+    std::int32_t              unk1;             // 0x04 BE i32; unnamed
+    std::string               name;             // 0x08 BE i16 byte length (negative is invalid), then UTF-8 bytes; RPC name
+    VrcEventType              event_type;       // BE i32
+    std::int16_t              unk2;             // BE i16; unnamed
+    std::int32_t              unk3;             // BE i32; unnamed
+    float                     unk4;             // BE f32; unnamed
+    std::int32_t              unk5;             // BE i32; unnamed
+    std::string               parameter_string; // BE i16 byte length, then UTF-8 bytes
+    float                     unk6;             // BE f32; unnamed
+    VrcBroadcastType          broadcast_type;   // BE i16
+    std::vector<std::uint8_t> parameter_bytes;  // BE i16 byte length, then raw parameter bytes
+};
+
+// Events 7, 14, 16, 17 (byte[]) share one header: vrc_movement::VrcMoveObjectSyncHeader
+// (view_id, server_time), then the body; the whole record is vrc_movement::VrcMoveObjectSyncPayload.
+// docs/protocol/vrchat-photon.md §6.4, §1.2; docs/protocol/photon-deep-events.md §1.3
+
+// Event 10 byte[], never chunked. Little-endian.
+// docs/protocol/vrchat-photon.md §6.5, §9.1
+struct VrcUdonSceneSync {
+    std::int32_t              network_id; // 0x00 scene object network id
+    std::int32_t              timestamp;  // 0x04 server time, ms
+    std::vector<std::uint8_t> body;       // 0x08 until end of record; synced variables, shape depends on the Udon program
+};
+
+// Event 11 byte[]. [uncertain] layout from one retail frame.
+// docs/protocol/photon-deep-events.md:147, retail capture
+struct VrcUdonPlayerSync {
+    std::int32_t              network_id;   // 0x00 retail capture: 28 00 00 00 = 40 [seen:1]
+    std::int32_t              second_field; // 0x04 TODO meaning; retail capture: same value as the concurrent event-17 server time; older notes call it message id + chunk counter
+    std::vector<std::uint8_t> flatbuffer;   // 0x08 until end of record; FlatBuffers chunk, valid only after reassembly of all chunks of a message. Schema TODO
+};
+
+// ---------------------------------------------------------------------------------------
+// Keyed and scalar payloads (Protocol18 values, decoded)
+// ---------------------------------------------------------------------------------------
+
+// Event 2 param 245.
+// docs/protocol/photon-deep-events.md §2
+struct VrcExecutiveMessage {
+    std::string text; // param 245, String; on-screen or disconnect text, e.g. "You have been kicked". Expect a disconnect after it
+};
+
+// Event 8 param 245: exactly one form, selected by the Protocol18 value type (VrcInterestForm).
+// docs/protocol/vrchat-photon.md §6.6
+struct VrcInterestPayload {
+    std::variant<std::uint8_t,               // Bool: CURRENT incoming, sender 0
+                 std::vector<std::uint8_t>,  // ByteArray: [uncertain] CURRENT outgoing; packed (networkId, state) records, first byte selects plain vs compressed. Widths TODO
+                 std::vector<std::int32_t>>  // IntArray: [uncertain] HIST-2021 incoming: actors we receive from
+        form; // param 245; tag = Protocol18 value type: Bool (2/27/28) -> [0], ByteArray (67) -> [1], IntArray (73) or all-int object[] -> [2]
+};
+
+// Event 18 Dictionary<byte,object>.
+// docs/protocol/vrchat-photon.md §6.5, §9.3
+struct VrcUdonRpc {
+    std::uint8_t  action;     // key 0, Byte; seen: 2
+    std::int32_t  entry_hash; // key 1, Int; hash of the entry-point name, unsigned value in a signed field. Hash function TODO
+    std::int32_t  network_id; // key 2, Int; view / network id of the target behaviour
+    std::optional<std::uint8_t> arg_count;              // key 3, Byte; only if the event has arguments. <= 8
+    std::optional<std::vector<std::uint8_t>> args;      // key 4, ByteArray; only if the event has arguments. FlatBuffers table, schema TODO; > 1024 B is split (wire form TODO)
+    std::optional<std::int32_t> unknown_255;            // key 255, Int; only if the event has arguments. TODO meaning
+};
+
+// Event 22 IntArray of 2 elements.
+// docs/protocol/vrchat-photon.md §6.12, §9.5
+struct VrcTakeOwnership {
+    std::int32_t view_id;   // [0], Int; object view id
+    std::int32_t new_owner; // [1], Int; new owner actor number. Last writer wins, no ack
+};
+
+// Event 24 ObjectArray of 4 elements, server -> client, sender 0, once at join.
+// docs/protocol/vrchat-photon.md §6.10, retail capture
+struct VrcSnapshotChunkIn {
+    std::int32_t              msg_id;      // [0], Int; shared by all chunks of one snapshot
+    std::int32_t              chunk_count; // [1], Int; number of chunks
+    std::int32_t              chunk_index; // [2], Int; 0-based
+    std::vector<std::uint8_t> chunk;       // [3], ByteArray; concatenated in index order; the result starts 1F 8B (gzip) in the retail capture, then a FlatBuffers snapshot (schema TODO)
+};
+
+// Event 25 ObjectArray of 3 elements, client -> server; retail sends it with 246 = 1 (All).
+// docs/protocol/vrchat-photon.md §6.10, retail capture
+struct VrcSnapshotChunkOut {
+    std::int32_t              chunk_count; // [0], Int; number of chunks
+    std::int32_t              chunk_index; // [1], Int; 0-based
+    std::vector<std::uint8_t> chunk;       // [2], ByteArray; gzip stream (first chunk starts 1F 8B); inflated: index + records keyed by object id
+};
+
+// Event 33 Dictionary<byte,object>; keys are VrcModerationKey, sub-type in key 0.
+// The sub-type-specific shapes are VrcPlayerModerationState (21),
+// VrcPlayerModerationsReply (20) and VrcModerationMessage (13, 25).
+// docs/protocol/vrchat-photon.md §6.7, retail capture
+struct VrcModerationEvent {
+    VrcModerationType type;                                // key 0, Byte
+    std::optional<std::int32_t> target_user;               // key 1, Int; only if present
+    std::optional<std::string> message;                    // key 2, String; only if present
+    std::optional<std::vector<std::uint8_t>> main_property; // key 3, any type, raw Protocol18 value; contextual (33/20: string[2][])
+    std::optional<std::string> heading;                    // key 5, String; only if present
+    std::optional<std::vector<std::uint8_t>> location_data; // key 6, raw Protocol18 value; [uncertain] teleport target, HIST-2021 only. Type TODO
+    std::optional<std::string> world_id;                   // key 8, String; only if warp
+    std::optional<std::string> instance_id;                // key 9, String; only if warp
+    std::optional<std::variant<std::uint8_t, std::vector<std::int32_t>>> blocked_users; // key 10, Bool or IntArray; only if present. Tag = value type; see VrcPlayerModerationState
+    std::optional<std::variant<std::uint8_t, std::vector<std::int32_t>>> muted_users;   // key 11, Bool or IntArray; only if present. Tag = value type; see VrcPlayerModerationState
+    std::optional<std::vector<std::int32_t>> unknown_12;   // key 12, IntArray; only in the retail 33/20 reply. TODO meaning
+    std::optional<std::vector<std::pair<std::string, std::vector<std::uint8_t>>>> substitutions; // key 14, Hashtable; only for templated messages. Placeholder name -> String or integer (raw Protocol18 value)
+};
+
+// Event 33 sub-type 21, server -> client, sender 0.
+// docs/protocol/vrchat-photon.md §6.7, retail capture
+struct VrcPlayerModerationState {
+    VrcModerationType type;                // key 0, Byte; 21
+    std::optional<std::int32_t> actor_nr;  // key 1, Int; single form: the viewer. Absent or 0 selects the list form
+    std::variant<std::uint8_t, std::vector<std::int32_t>> blocked; // key 10, Bool or IntArray; tag = value type. Single form (Bool): that viewer blocked us. List form (IntArray): actors that blocked us
+    std::variant<std::uint8_t, std::vector<std::int32_t>> muted;   // key 11, Bool or IntArray; tag = value type. Single form (Bool): that viewer muted us. List form (IntArray): actors that muted us
+};
+
+// Event 33 sub-type 20, client -> server, to Others, reliable, DoNotCache.
+// The retail client wrote the keys in the order 3, 12, 0 (retail capture).
+// docs/protocol/vrchat-photon.md §6.7, retail capture
+struct VrcPlayerModerationsReply {
+    VrcModerationType type;                             // key 0, Byte; 20
+    std::vector<std::vector<std::string>> lists;        // key 3, Array of StringArray: string[2][]: [0] blocked user ids, [1] muted user ids ([uncertain] order, both empty in the retail capture)
+    std::optional<std::vector<std::int32_t>> unknown_12; // key 12, IntArray; only if sent (retail sends [1]). TODO meaning
+};
+
+// Event 33 sub-type 13 (with key 2) or 25.
+// docs/protocol/vrchat-photon.md §6.7
+struct VrcModerationMessage {
+    VrcModerationType type;       // key 0, Byte; 13 or 25
+    std::string template_text;    // key 2, String; text with {{name}} placeholders
+    std::optional<std::vector<std::pair<std::string, std::vector<std::uint8_t>>>> substitutions; // key 14, Hashtable; only if present. String key -> String or integer (raw Protocol18 value). Fill in one pass; never rescan substituted text
+};
+
+// Event 34 Dictionary<byte,object>, CURRENT; requested by raising 34 with no param 245.
+// docs/protocol/vrchat-photon.md §6.8
+struct VrcRateLimitTable {
+    std::vector<std::pair<std::uint8_t, std::int32_t>> table; // key 0, Dictionary<Byte,Int>: event code -> value ("cooldown", unit TODO)
+    std::optional<std::uint8_t> ratelimiter_active;           // key 2, Bool; only if present. [uncertain] fan-server form
+};
+
+// Event 34 Dictionary<byte,int>, through HIST-2021.
+// docs/protocol/vrchat-photon.md §6.8
+struct VrcRateLimitTableV1 {
+    std::vector<std::pair<std::uint8_t, std::int32_t>> rates; // whole param 245, Dictionary<Byte,Int>: one entry per rate-limited event, key = event code, value = allowed events per second, e.g. {1:60, 6:400, 33:2, 202:1}
+};
+
+// Event 35 param 245: one of two forms.
+// docs/protocol/vrchat-photon.md §6.8, retail capture
+struct VrcRateLimitUpdate {
+    std::variant<std::monostate,             // Null: CURRENT, explicit Null, sender 0 (retail capture)
+                 std::vector<std::int32_t>>  // IntArray: HIST-2021, rate-limited actors
+        data; // param 245; tag = Protocol18 value type: Null -> [0], IntArray -> [1]
+};
+
+// Event 40 param 245, a Photon Short (2 bytes).
+// docs/protocol/vrchat-photon.md §6.9
+struct VrcUserRecordUpdate {
+    std::int16_t flags; // param 245, Short; bit mask VrcUserRecordFlags
+};
+
+// Event 42 Hashtable with String keys, to Others, not cached.
+// docs/protocol/vrchat-photon.md §6.9; docs/protocol/photon-deep-events.md §1.1 (retail capture)
+struct VrcUserState {
+    std::vector<std::pair<std::string, std::vector<std::uint8_t>>> changed; // whole param 245, Hashtable: one entry per changed property, key String = property name (keys of VrcActorPropertiesReceived), value = raw Protocol18 value, e.g. avatarEyeHeight Int 1700, avatarHipHeight Float, inVRMode Bool. Receivers merge into the sender's actor properties; ignore senders not in the room
+};
+
+// Event 43, to Others, DoNotCache, reliable.
+// docs/protocol/vrchat-photon.md §6.14
+struct VrcChatboxMessage {
+    std::string text; // param 245, String; message text, rate-limited by the event-34 table
+};
+
+// Event 44 param 245 (1 byte).
+// docs/protocol/vrchat-photon.md §6.14
+struct VrcTypingIndicator {
+    std::uint8_t typing; // param 245, Byte; 0 or 1
+};
+
+// Event 51 ObjectArray of 3 elements, sender 0.
+// docs/protocol/photon-deep-events.md §2
+struct VrcOnLoaded {
+    std::int32_t              view_id; // [0], Int; view id
+    std::uint8_t              flag;    // [1], Bool; TODO meaning
+    std::vector<std::uint8_t> entries; // [2], DictionaryArray, raw Protocol18 value; TODO content
+};
+
+// Event 53 ObjectArray of 3 elements.
+// docs/protocol/vrchat-photon.md §6.14
+struct VrcStorePurchase {
+    std::string              tag;        // [0], String; constant ":20F/" in the only sample [seen:1]; TODO meaning
+    std::string              product_id; // [1], String; prod_...
+    std::vector<std::string> buyers;     // [2], StringArray; buyer display names
+};
+
+// Event 60 param 245: one form, by direction and era.
+// docs/protocol/vrchat-photon.md §6.14, retail capture
+struct VrcPhysBonesPermissions {
+    std::variant<std::vector<std::int32_t>,              // IntArray: CURRENT client -> server, actor numbers allowed to interact (retail: [1])
+                 std::vector<std::vector<std::int32_t>>, // Array of IntArray: CURRENT server -> client, sender 0, i32[][] (retail: [[1, 1]]); inner meaning TODO
+                 std::vector<std::string>>               // StringArray: HIST-2021 client form, full user ids allowed to interact
+        form; // param 245; tag = Protocol18 value type: IntArray -> [0], Array of IntArray -> [1], StringArray -> [2]
+};
+
+// Event 70 ObjectArray.
+// docs/protocol/vrchat-photon.md:785
+struct VrcPortalLegacy {
+    VrcPortalLegacySubCode sub_code;                  // [0], Byte
+    std::vector<std::vector<std::uint8_t>> fields;    // [1..] until end of array, each a raw Protocol18 value; meaning per sub-code (VrcPortalLegacySubCode)
+};
+
+// Event 71 ObjectArray of up to 3 elements (or byte-keyed dictionary).
+// docs/protocol/vrchat-photon.md §6.14
+struct VrcEmojiLegacy {
+    VrcEmojiLegacyType          emoji_type; // [0], Byte
+    std::optional<std::string>  file_id;    // [1], String; custom emoji file id; Null for default
+    std::optional<std::int32_t> index;      // [2], Int; only if present (array has up to 3 elements); default emoji index
+};
+
+// Event 74 Dictionary<byte,object>; incoming sender is always 0.
+// Which keys each kind/op sends: TODO beyond the portal-create example in
+// docs/protocol/vrchat-photon.md §6.13.
+// docs/protocol/vrchat-photon.md §6.13
+struct VrcWorldObject {
+    VrcWorldObjectKind kind;                  // key 0, Byte
+    VrcWorldObjectOp   op;                    // key 1, Byte
+    std::optional<std::string>  uid;          // key 2, String; object UID, or the owner usr_... for portals
+    std::optional<std::string>  owner;        // key 3, String; owner usr_..., filled in by the server. Attribute objects by key 3 (key 2 for portals)
+    std::optional<vrc_movement::VrcMoveVector3F32>     position; // key 4, ByteArray of exactly 12 bytes, LE
+    std::optional<vrc_movement::VrcMoveEulerAnglesF32> rotation; // key 5, ByteArray of exactly 12 bytes, LE; euler degrees
+    std::optional<std::int32_t> lifetime;     // key 6, Int; seconds (30 for portals)
+    std::optional<std::uint8_t> key_7;        // key 7, Bool or Byte; TODO meaning (portal create: 7 = false)
+    std::optional<std::uint8_t> key_8;        // key 8, Bool or Byte; TODO meaning (portal create: 8 = All)
+    std::optional<std::uint8_t> key_9;        // key 9, Bool or Byte; TODO meaning
+    std::optional<std::uint8_t> key_11;       // key 11, Bool or Byte; TODO meaning
+    std::vector<std::pair<std::uint8_t, std::vector<std::uint8_t>>> kind_specific; // keys 128+, any type, raw Protocol18 values; kind-specific. Contains short-lived JWE tokens for stickers (131) and warp effects (130); do not cache or replay
+};
+
+// Event 76 Dictionary<byte,object>.
+// docs/protocol/vrchat-photon.md §6.14
+struct VrcEmoji {
+    std::string id;    // key 0, String; default_cloud or inv_...
+    std::string token; // key 1, String; single-use JWE from the API, not reusable
+};
+
+// Event 202 Hashtable with Byte keys (PUN SendInstantiate layout).
+// docs/protocol/vrchat-photon.md §6.11; docs/protocol/photon-deep-events.md §2 (retail capture)
+struct VrcInstantiate {
+    std::string                         prefab;           // key 0, String; "VRCPlayer"
+    std::optional<VrcVector3Custom>     position;         // key 1, custom type V; only if sent: not sent by the CURRENT retail client
+    std::optional<VrcQuaternionCustom>  rotation;         // key 2, custom type Q; only if sent: not sent by the CURRENT retail client
+    std::vector<std::int32_t>           view_ids;         // key 4, IntArray; actor * 100000 + slot, slots 1..4 (VrcInstantiateViewSlot)
+    std::int32_t                        time;             // key 6, Int; server time at send
+    std::int32_t                        instantiation_id; // key 7, Int; = view_ids[0]
+};
+
+// ---------------------------------------------------------------------------------------
+// Join: op 231 and op 226 #2
+// ---------------------------------------------------------------------------------------
+
+// Op 231 param 216, a URL query string: k=v pairs joined by &, in member order.
+// docs/protocol/vrchat-photon.md §2.2
+struct VrcAuthQueryString {
+    std::string token;        // query key token: VRChat API auth cookie value (authcookie_...), not a JWT
+    std::string user;         // query key user: usr_... user id
+    std::string hwid;         // query key hwid: 40 hex chars; derivation TODO
+    std::string platform;     // query key platform: standalonewindows, android, ...
+    std::string unityVersion; // query key unityVersion: engine version; 6000.0.67f1-DWR on the 2026-12-07 build
+};
+
+// Op 226 param 248 Hashtable with Byte keys, in member order. Keys: VrcGamePropertyKey.
+// docs/protocol/vrchat-photon.md §2.3, retail capture
+struct VrcGameProperties {
+    std::uint8_t is_open;                                   // key 253, Bool; true
+    std::uint8_t is_visible;                                // key 254, Bool; false (keeps rooms out of the lobby listing)
+    std::vector<std::vector<std::uint8_t>> props_listed_in_lobby; // key 250, ObjectArray, raw Protocol18 values; empty
+    std::string  join_token;                                // key 2, String; instance travel token (JWE, ~2 KB)
+    std::int32_t token_version;                             // key 3, Int; from the token response, fallback 2
+    std::int32_t unknown_4;                                 // key 4, Int; 225; TODO meaning
+    std::uint8_t unknown_5;                                 // key 5, Bool; false; TODO meaning
+    std::uint8_t unknown_6;                                 // key 6, Bool; true; TODO meaning
+    std::uint8_t unknown_7;                                 // key 7, Bool; false; TODO meaning
+};
+
+// Op 226 param 249 Hashtable with String keys, in member order.
+// 2026-12-06 retail capture (docs/protocol/vrchat-photon.md §4.1 is stale, see Open questions)
+struct VrcPlayerPropertiesSent {
+    std::int32_t faceTrackingVersion;          // key "faceTrackingVersion", Int; 1
+    std::uint8_t modTag;                       // key "modTag", Bool; false
+    std::uint8_t isInvisible;                  // key "isInvisible", Bool; false (the server rejects true from non-privileged users)
+    std::uint8_t inVRMode;                     // key "inVRMode", Bool; VR or desktop
+    std::uint8_t showSocialRank;               // key "showSocialRank", Bool; true by default
+    std::uint8_t showGroupBadgeToOthers;       // key "showGroupBadgeToOthers", Bool; true by default
+    std::string  groupOnNameplate;             // key "groupOnNameplate", String; grp_..., or "" when no group
+    std::uint8_t useImpostorAsFallback;        // key "useImpostorAsFallback", Bool; false by default
+    std::optional<std::int32_t> avatarEyeHeight; // key "avatarEyeHeight", Int; only if not the first join of a session. e.g. 880 ([uncertain] millimetres: integer, unit unstated)
+    std::optional<float> avatarHipHeight;      // key "avatarHipHeight", Float; only if not the first join of a session. e.g. 0.5976793
+};
+
+// Op 226 #2 parameter table; codes and values in VrcJoinGameParam.
+// docs/protocol/vrchat-photon.md §2.3, retail capture
+struct VrcJoinGameRequest {
+    std::string             room_name;              // param 255, String; location string
+    std::uint8_t            join_mode;              // param 215, Byte; 1
+    VrcPlayerPropertiesSent player_properties;      // param 249, Hashtable
+    std::uint8_t            broadcast;              // param 250, Bool; true
+    VrcGameProperties       game_properties;        // param 248, Hashtable
+    std::int32_t            room_option_flags;      // param 191, Int; 0x23
+    std::uint8_t            check_user_on_join;     // param 232, Bool; true
+    std::uint8_t            cleanup_cache_on_leave; // param 241, Bool; true
+};
+
+// ---------------------------------------------------------------------------------------
+// Actor properties as received
+// ---------------------------------------------------------------------------------------
+
+// The "user" actor property, Hashtable with String keys. Mirrors the VRChat API user
+// record. [uncertain] key list from VoxTrace/VRCX; value types TODO beyond id/displayName,
+// so the rest are raw Protocol18 values.
+// docs/protocol/vrchat-photon.md:247
+struct VrcUserRecord {
+    std::string               id;                             // key "id", String; usr_...
+    std::string               displayName;                    // key "displayName", String; display name
+    std::vector<std::uint8_t> developerType;                  // key "developerType", raw Protocol18 value
+    std::vector<std::uint8_t> currentAvatarImageUrl;          // key "currentAvatarImageUrl", raw Protocol18 value
+    std::vector<std::uint8_t> currentAvatarThumbnailImageUrl; // key "currentAvatarThumbnailImageUrl", raw Protocol18 value
+    std::vector<std::uint8_t> profilePicOverride;             // key "profilePicOverride", raw Protocol18 value
+    std::vector<std::uint8_t> userIcon;                       // key "userIcon", raw Protocol18 value
+    std::vector<std::uint8_t> last_platform;                  // key "last_platform", raw Protocol18 value
+    std::vector<std::uint8_t> allowAvatarCopying;             // key "allowAvatarCopying", raw Protocol18 value
+    std::vector<std::uint8_t> pronouns;                       // key "pronouns", raw Protocol18 value
+    std::vector<std::uint8_t> status;                         // key "status", raw Protocol18 value
+    std::vector<std::uint8_t> statusDescription;              // key "statusDescription", raw Protocol18 value
+    std::vector<std::uint8_t> bio;                            // key "bio", raw Protocol18 value
+    std::vector<std::uint8_t> tags;                           // key "tags", raw Protocol18 value
+    std::vector<std::uint8_t> ageVerified;                    // key "ageVerified", raw Protocol18 value
+    std::vector<std::uint8_t> ageVerificationStatus;          // key "ageVerificationStatus", raw Protocol18 value
+    std::vector<std::uint8_t> iconUrl;                        // key "iconUrl", raw Protocol18 value
+    std::vector<std::uint8_t> iconFrame;                      // key "iconFrame", raw Protocol18 value
+    std::vector<std::uint8_t> nameplateEffect;                // key "nameplateEffect", raw Protocol18 value
+    std::vector<std::uint8_t> profileEffect;                  // key "profileEffect", raw Protocol18 value
+    std::vector<std::uint8_t> bannerType;                     // key "bannerType", raw Protocol18 value
+    std::vector<std::uint8_t> bannerColor;                    // key "bannerColor", raw Protocol18 value
+    std::vector<std::uint8_t> bannerUrl;                      // key "bannerUrl", raw Protocol18 value
+};
+
+// Actor properties as peers see them (op 226 response param 249, event 255 param 249,
+// event 253, event 42); filled in by the server. Hashtable with String keys.
+// docs/protocol/vrchat-photon.md §4.2
+struct VrcActorPropertiesReceived {
+    VrcUserRecord             user;                // key "user", Hashtable; authoritative identity
+    std::vector<std::uint8_t> avatarDict;          // key "avatarDict", Hashtable, raw Protocol18 value; current avatar (trimmed API record with unityPackages[]); see vrchat-movement.hpp and unity-assetbundle.hpp
+    std::vector<std::uint8_t> favatarDict;         // key "favatarDict", Hashtable, raw Protocol18 value; fallback avatar, same shape
+    std::uint8_t              isInstanceCreator;   // key "isInstanceCreator", Bool; server-set
+    std::uint8_t              canModerateInstance; // key "canModerateInstance", Bool; server-set
+    std::string               platform;            // key "platform", String; peer platform
+    VrcPlayerPropertiesSent   sent_keys;           // the keys of VrcPlayerPropertiesSent, relayed in the same Hashtable. modTag presence is not a moderator signal on CURRENT; see Open questions
+};
+
+} // namespace vrc_events
+
+// Example: event 42 UserState, outgoing (op 253), retail capture, from
+// docs/protocol/photon-deep-events.md §1.1
+//   f3 02 fd 02                OperationRequest, op 253 RaiseEvent, 2 parameters
+//   f4 03 2a                   param 244 Code: Byte 42                VrcEventCode::UserState
+//   f5 15 …                    param 245 Data: Hashtable (count byte not recorded), 2 entries  VrcUserState
+//     07 0f 61 76 … 74           key String(15) "avatarEyeHeight"
+//     0d a4 06                   Int2 0x06a4 = 1700
+//     07 0f 61 76 … 74           key String(15) "avatarHipHeight"
+//     05 dc c1 05 3f             Float LE 0x3f05c1dc = 0.5224893
+//
+// Example: event 10 header, param 245 byte[] content, from docs/protocol/vrchat-photon.md
+// §9.1 (Harmonyasha OnEvent.md)
+//   00  1d 01 00 00            network_id   285                       VrcUdonSceneSync
+//   04  56 20 3e ed            timestamp    0xed3e2056 = -314695594 (wrapped server ms)
+//   08  …                      body         program-specific
