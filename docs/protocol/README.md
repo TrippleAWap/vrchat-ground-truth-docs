@@ -1,8 +1,9 @@
 # VRChat / Photon protocol documentation
 
-> **Looking up an enum value, struct layout or byte offset?** Use
-> [`../formats/`](../formats/README.md) — the canonical tabular reference. The
-> notes below are the research and history it was distilled from.
+> **Looking up an enum value, struct layout, endpoint or byte offset?** Use the
+> <a href="../../">reference site</a>, generated from the C++ headers in
+> `docs/formats/`, which are the source of truth. The notes below are the research
+> and history they were distilled from.
 
 How these fit together. Start at the layer you need; each doc cross-links the rest.
 Values marked `SPEC-GAP:` or `[uncertain]` are unverified — don't treat them as ground

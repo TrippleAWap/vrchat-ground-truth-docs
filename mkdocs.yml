@@ -1,10 +1,15 @@
-site_name: VRChat Ground-Truth Docs
+site_name: VRChat Ground-Truth Docs — research notes
 site_description: >-
   Capture-verified reverse-engineering notes on VRChat's network protocol,
   wire formats, and anti-cheat transport.
 site_url: ""
 use_directory_urls: true
 docs_dir: docs
+# The reference itself (headers + generated site) is published at the site root;
+# MkDocs builds only the research notes, into notes/.
+exclude_docs: |
+  formats/
+  openapi.yaml
 
 theme:
   name: material
@@ -87,39 +92,6 @@ plugins:
 
 nav:
   - Home: index.md
-  - REST API:
-      - Overview: api/index.md
-      - Interactive reference: api/interactive.md
-      - Login & join flow: protocol/vrchat-api.md
-      - Token classes: protocol/token-capability-probe-2026-12-18.md
-      - Authentication: api/authentication.md
-      - Users: api/users.md
-      - Friends: api/friends.md
-      - Worlds: api/worlds.md
-      - Avatars: api/avatars.md
-      - Instances: api/instances.md
-      - Groups: api/groups.md
-      - Favorites: api/favorites.md
-      - Invite: api/invite.md
-      - Notifications: api/notifications.md
-      - Player moderation: api/playermoderation.md
-      - Files: api/files.md
-      - Economy: api/economy.md
-      - Inventory: api/inventory.md
-      - Prints: api/prints.md
-      - Props: api/props.md
-      - Calendar: api/calendar.md
-      - Jams: api/jams.md
-      - Miscellaneous: api/miscellaneous.md
-      - Schemas:
-          - "A–C": api/schemas/a-c.md
-          - "D–F": api/schemas/d-f.md
-          - "G–I": api/schemas/g-i.md
-          - "J–L": api/schemas/j-l.md
-          - "M–O": api/schemas/m-o.md
-          - "P–R": api/schemas/p-r.md
-          - "S–U": api/schemas/s-u.md
-          - "V–Z": api/schemas/v-z.md
   - Realtime (Photon):
       - Overview: protocol/README.md
       - Join sequence: protocol/vrchat-join-sequence.md
@@ -130,18 +102,12 @@ nav:
       - Movement & avatars: protocol/vrchat-movement-avatars.md
       - Anti-cheat on the wire: protocol/vrchat-eac.md
       - Official client behaviour: protocol/client-behavior.md
-  - Wire formats:
-      - Overview: formats/README.md
-      - Photon framing & commands: formats/photon-transport.md
-      - Photon value encoding: formats/photon-serialization.md
-      - Photon messages: formats/photon-messages.md
-      - VRChat events: formats/vrchat-events.md
-      - VRChat movement: formats/vrchat-movement.md
-      - Unity AssetBundle layout: formats/unity-assetbundle.md
-      - Research notes:
-          - Photon transport: protocol/photon-transport.md
-          - Photon serialization: protocol/photon-serialization.md
-          - Unity AssetBundle: protocol/unity-assetbundle.md
+      - Photon transport: protocol/photon-transport.md
+      - Photon serialization: protocol/photon-serialization.md
+  - REST API:
+      - Login & join flow: protocol/vrchat-api.md
+      - Token classes: protocol/token-capability-probe-2026-12-18.md
+  - Unity AssetBundle: protocol/unity-assetbundle.md
   - OSC: protocol/vrchat-osc.md
   - Captures:
       - Runtime capture: protocol/runtime-capture-2026-12-04.md
