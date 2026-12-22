@@ -34,7 +34,7 @@ Pages → "GitHub Actions" in the repo settings first.
 | Section | What it covers |
 | --- | --- |
 | **Protocol** | VRChat on Photon, the REST API, auth-token classes, movement/avatars, OSC, EAC transport, and the full join state machine. |
-| **Binary formats** | Canonical tabular reference — Photon transport/serialization/messages, VRChat events, movement, Unity AssetBundle. |
+| **Binary formats** | Canonical reference as compile-checked C++20 headers (`docs/formats/*.hpp`) — Photon transport/serialization/messages, VRChat events, movement, Unity AssetBundle. |
 | **Capture provenance** | The raw runtime captures, MITM, and wire references the notes are distilled from. |
 
 ## Notable finding: the `op226` EAC gate

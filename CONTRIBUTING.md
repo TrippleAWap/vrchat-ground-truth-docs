@@ -28,7 +28,12 @@ If you can't cite where a value came from, it is at best `[uncertain]` — say s
   (`authcookie_00000000`, `usr_00000000-…`, `REDACTED_HWID`).
 - **Protocol constants** that are baked into every client (e.g. the Photon
   app id) are fine — they're ground truth, not secrets.
-- Keep the build green: `mkdocs build --strict` must pass.
+- **Wire formats live in C++ headers.** `docs/formats/*.hpp` are the source of
+  truth for every enum, struct and byte layout (see `docs/formats/README.md`). A
+  new or changed field goes into the header, with its offset, encoding,
+  provenance and status, in the same change as the notes that taught it.
+- Keep the build green: `tools/check_headers.sh` (every header compiles with
+  `-Werror` under clang++ and g++) and `mkdocs build --strict` must pass.
 
 ## Local preview
 
