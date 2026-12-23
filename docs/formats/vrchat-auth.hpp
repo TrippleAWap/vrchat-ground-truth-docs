@@ -31,8 +31,13 @@
 //          iOS UnityFramework 2026.4.1 (sha256 4005f395..., Mach-O arm64; Il2CppInspector metadata.json for
 //          names/addresses + ADA --no-anal decompile): the NativeAppAPI native-shell bridge, the integrity
 //          bridge signatures (RVAs below) and the "ios" / auth-provider string constants.
-// History: 2026-12-23 created; Quest (Oculus) and Android (Play Integrity) legs added from the 1956 and 1939
-//          builds; desktop/iOS legs consolidated from the notes; then NativeAppAPI native-shell bridge, the
+// History: 2026-12-23 ReceiveIntegrityToken semantics resolved (native passes "error" on failure, else the
+//          token; completes UniTask<(bool,string)>) and attested-handshake orchestrator identified as
+//          VRC.SDKInternal.VRChatTestProtocolClient, from a deeper iOS decompile; CORRECTED
+//          "platform-integrity" -- it is a content-moderation report category, NOT the integrity-token
+//          transport (an earlier same-day draft mislabeled it). 2026-12-23 earlier: created; Quest (Oculus)
+//          and Android (Play Integrity) legs added from the 1956 and 1939 builds; desktop/iOS legs
+//          consolidated from the notes; then NativeAppAPI native-shell bridge, the
 //          RequestIntegrityToken/ReceiveIntegrityToken signatures, the confirmed "ios" platform literal and
 //          the auth-provider set added from the iOS UnityFramework decompile.
 #pragma once
@@ -143,7 +148,8 @@ enum class AttestationProvider : std::uint8_t {
 
 // Where the minted integrity token is submitted. [uncertain] for every platform: desktop establishes EOS
 // state before Photon so the webhook reads it server-side (nothing is sent in a named field); the iOS/
-// Quest/Android submission point (a REST endpoint vs a Photon param) is not captured. TODO confirm.
+// Quest/Android submission point (a REST endpoint vs a Photon param) is not captured, though the mobile
+// token's likely field key is "integrityToken" (see IntegrityTokenBridge). TODO confirm.
 enum class IntegritySubmission : std::uint8_t {
     ServerSideWebhook,  // desktop: EOS/EAC session read by the webhook; no client field carries it
     RestEndpoint,       // [uncertain] a dedicated REST call carries the token
@@ -151,22 +157,37 @@ enum class IntegritySubmission : std::uint8_t {
     Unknown,
 };
 
-// The cross-platform managed bridge (NativeAPI.NativeAppAPI), confirmed signatures from the iOS
-// UnityFramework (rev UnityFramework 2026.4.1 sha256 4005f395...):
+// The cross-platform managed bridge (NativeAPI.NativeAppAPI), confirmed signatures AND semantics from the
+// iOS UnityFramework (rev UnityFramework 2026.4.1 sha256 4005f395..., ADA --no-anal decompile):
 //   void RequestIntegrityToken(string requestHash, UniTaskCompletionSource<(bool ok, string token)>) @ 0x02F40C44
 //   void ReceiveIntegrityToken(string integrityToken)                                                @ 0x02F42834
-// VRChat calls RequestIntegrityToken with a server challenge (requestHash); the native shell mints the
-// platform token asynchronously and calls ReceiveIntegrityToken, completing the UniTask with (ok, token).
-// requestHash binds the token to the challenge (on Android it is the Play Integrity
-// StandardIntegrityTokenRequest.requestHash; on Quest the string argument to
-// ovr_DeviceApplicationIntegrity_GetAttestationToken). The token is then carried to VRChat under the name
-// "platform-integrity" with value field "integrityToken" [confirmed: both string literals present].
-// [uncertain] transport: "platform-integrity" is NOT one of the X-* request headers (see
-// BuildIdentityHeaders), so it is most likely a bare request header or a body/query field, not an X-
-// header; the submitting call was not decompiled. Token bodies are platform-signed blobs, not decoded here.
+// RequestIntegrityToken stores the completion source on the NativeAppAPI singleton and relays requestHash to
+// the native host shell; it does NOT mint the token itself (the body is a pure native relay) [xref 0x02F40C44].
+// The shell mints the platform token asynchronously (Apple App Attest / Oculus / Play Integrity) and calls
+// back ReceiveIntegrityToken, which completes the stored UniTask: the native side passes the literal string
+// "error" to signal failure -> TrySetResult((false, "error")); any other value -> TrySetResult((true, token))
+// [confirmed: ReceiveIntegrityToken @ 0x02F42834 compares its arg to StringLiteral 0x11B7C2B0 "error" and
+// TrySetResults accordingly]. requestHash binds the token to a server challenge (on Android it is the Play
+// Integrity StandardIntegrityTokenRequest.requestHash; on Quest the string arg to
+// ovr_DeviceApplicationIntegrity_GetAttestationToken). The orchestrator that drives this bridge and awaits
+// the (bool, string) result is VRC.SDKInternal.VRChatTestProtocolClient (VRChat's name for the attested-join
+// handshake client) [confirmed: class present, methods BeeByte-obfuscated; RequestIntegrityToken is invoked
+// indirectly via MethodInfo, no direct BL].
+//
+// TODO transport: the exact request that carries the token to VRChat is NOT resolved. The token value is
+// surfaced in a ZLogger structured-log field named "integrityToken" [confirmed: StringLiteral_integrityToken
+// 0x11B7F208 passed to ZLogger...AppendFormatted<String>], which is the likely submission key, but the
+// submitting HTTP/Photon call lives in the obfuscated VRChatTestProtocolClient async code and/or the native
+// shell binary (the app's main Mach-O, not UnityFramework) and was not decompiled.
+// NOT "platform-integrity": that string (StringLiteral 0x11B83E40) is one of VRChat's content-moderation
+// REPORT CATEGORIES (adult-nudity-and-sexual-content, hate-violence-and-endangerment, minor-safety,
+// suicide-and-self-harm, platform-integrity, regulated-goods, copyright -- confirmed as a 7-entry string[]
+// built together @ 0x0E38AAE8), NOT the integrity-token transport; an earlier draft of this header mislabeled
+// it. Token bodies are platform-signed blobs, not decoded here.
 struct IntegrityTokenBridge {
     std::string request_hash;  // RequestIntegrityToken arg; the server challenge the token must cover
-    std::string token;         // ReceiveIntegrityToken arg (integrityToken); platform-signed attestation blob
+    std::string token;         // ReceiveIntegrityToken arg (integrityToken); platform-signed attestation blob;
+                               // the native shell passes the literal "error" instead to signal a mint failure
 };
 
 // Mobile native-shell bridge. On mobile (iOS, Quest, Android) the native app that hosts Unity -- not the
