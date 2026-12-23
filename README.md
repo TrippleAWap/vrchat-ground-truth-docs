@@ -33,7 +33,7 @@ mark (`vrchat-movement.hpp`, for example).
 | `vrchat-events.hpp` | 64 | 6 | 158 | 44 |
 | `vrchat-flatbuffers.hpp` | 51 | 0 | 18 | 8 |
 | `vrchat-join.hpp` | 16 | 2 | 18 | 8 |
-| `vrchat-movement.hpp` | 29 | 0 | 13 | 9 |
+| `vrchat-movement.hpp` | 37 | 0 | 14 | 8 |
 | `vrchat-osc.hpp` | 19 | 3 | 13 | 27 |
 | `vrchat-pipeline.hpp` | 33 | 0 | 12 | 6 |
 
