@@ -105,7 +105,10 @@
 //              list-form event are known only as decoded values (photon-deep-events.md §2 has the
 //              202 values); their raw bytes are not recorded under docs/protocol/, so there is no
 //              byte example for them. Record the frames (redacted) to restore those examples.
-// History: 2026-12-22 from the iOS 2026.4.1 client: event 18 keys 3 and 5 (key 3 is a component index, not an
+//          17. Event 34: keys 1, 3-10, 12, 13, 15-18 have known types but no known meaning.
+// History: 2026-12-23 event 34 carries 19 keys (were 0 and 2): limit buckets (14), face-tracking setting (19) and
+//                     others with known types only, from the iOS 2026.4.1 client
+//          2026-12-22 from the iOS 2026.4.1 client: event 18 keys 3 and 5 (key 3 is a component index, not an
 //                     argument count), name hash (Fletcher-32) and splitting; event 11 is a 10-byte header
 //                     (was 8); events 15 and 61 added; meaning of 7/9/10/11/14/16/17 by object type; user
 //                     record flags 0x80..0x1000 and 0x20 = profile banner; event 74 kinds 3, 6, 7 and ops 2, 3
@@ -175,7 +178,7 @@ enum class VrcEventCode : std::uint8_t {
     Unknown26             = 26,  // TODO seen in captures, purpose unknown (docs/protocol/vrchat-photon.md:350)
     Unknown28             = 28,  // TODO seen in captures; [uncertain] the actor number of the latest joiner, listed with a question mark in vrchat-photon.md §6.0
     Moderation            = 33,  // both. Moderation / ExecutiveAction; VrcModerationEvent, VrcModerationType
-    RateLimitTable        = 34,  // both: C->S request (no payload), S->C table; VrcRateLimitTable. [uncertain] photon-deep-events.md §2 decodes an
+    RateLimitTable        = 34,  // both: C->S request (no payload), S->C server settings; VrcRateLimitTable. [uncertain] photon-deep-events.md §2 decodes an
                                  // outgoing 34 WITH a param-245 byte[] ("type 0x7f/binary form"); Harmonyasha Operations.md: no 245
     RateLimitUpdate       = 35,  // S->C. "Ping-ish", ~1 Hz, sender 0, Null payload; VrcRateLimitUpdate
     UserRecordUpdate      = 40,  // S->C. [uncertain] CURRENT meaning only "avatar refresh?". Short bit mask VrcUserRecordFlags; VrcUserRecordUpdate
@@ -786,12 +789,49 @@ struct VrcModerationMessage {
     std::optional<std::vector<std::pair<std::string, std::vector<std::uint8_t>>>> substitutions; // key 14, Hashtable; only if present. String key -> String or integer (raw Protocol18 value). Fill in one pass; never rescan substituted text
 };
 
-// Event 34 Dictionary<byte,object>, CURRENT; requested by raising 34 with no param 245.
-// docs/protocol/vrchat-photon.md §6.8
+// One entry of VrcRateLimitTable key 14. The client logs "Received invalid bucket hash" or "invalid limit data"
+// for a bad one.
+// rev UnityFramework+0x28C936C sig FF C3 02 D1 FC 6F 05 A9 FA 67 06 A9 F8 5F 07 A9 F6 57 08 A9 F4 4F 09 A9
+struct VrcRateLimitBucket {
+    std::int32_t bucket_hash; // element 0; TODO what is hashed
+    std::int32_t unknown_1;   // element 1; limit data, TODO meaning
+    std::int32_t unknown_2;   // element 2; limit data, TODO meaning
+};
+
+// VrcRateLimitTable key 19: turns face tracking in event 12 on. Any other shape, or a value outside these
+// ranges, turns it off.
+// rev UnityFramework+0x1686DD0 sig FF C3 01 D1 FA 67 02 A9 F8 5F 03 A9 F6 57 04 A9 F4 4F 05 A9 FD 7B 06 A9 FD 83 01 91 F4 03 01 AA F3 03 00 AA
+struct VrcFaceTrackingSetting {
+    std::uint8_t enabled;          // element 0, Bool
+    std::int32_t send_interval_ms; // element 1, Int; 1..10000
+    std::int32_t max_event_bytes;  // element 2, Int; 271..384, largest event 12 the client may send
+};
+
+// Event 34 Dictionary<byte,object>, CURRENT; requested by raising 34 with no param 245. More than rate limits:
+// the server's settings for the client. Every key is optional. The client does not read key 11.
+// docs/protocol/vrchat-photon.md §6.8 (keys 0 and 2); rev UnityFramework+0x2149284 handler sig FF C3 01 D1 FC 6F 01 A9 FA 67 02 A9 F8 5F 03 A9 F6 57 04 A9 F4 4F 05 A9
 struct VrcRateLimitTable {
-    std::vector<std::pair<std::uint8_t, std::int32_t>> table; // key 0, Dictionary<Byte,Int>: event code -> value ("cooldown", unit TODO); entries for 12, 43, 74
-                                                              // and others seen, values unpublished; the client applies them itself and a client must honour them
-    std::optional<std::uint8_t> ratelimiter_active;           // key 2, Bool; only if present. [uncertain] fan-server form
+    std::vector<std::pair<std::uint8_t, std::int32_t>> table; // key 0, Dictionary<Byte,Int>: event code -> value ("cooldown", unit TODO), merged over the client's
+                                                              // defaults; entries for 12, 43, 74 and others seen, values unpublished; the client applies them
+                                                              // itself and a client must honour them
+    std::optional<std::vector<std::pair<std::uint8_t, std::int32_t>>> unknown_1; // key 1, Dictionary<Byte,Int>; TODO meaning
+    std::optional<std::uint8_t> ratelimiter_active;           // key 2, Bool
+    std::optional<std::int32_t> unknown_3;                    // key 3, Int; TODO meaning
+    std::optional<std::int32_t> unknown_4;                    // key 4, Int; TODO meaning
+    std::optional<std::int32_t> unknown_5;                    // key 5, Int; TODO meaning
+    std::optional<std::int32_t> unknown_6;                    // key 6, Int; TODO meaning
+    std::optional<std::int32_t> unknown_7;                    // key 7, Int; TODO meaning
+    std::optional<std::int32_t> unknown_8;                    // key 8, Int; TODO meaning
+    std::optional<std::int32_t> unknown_9;                    // key 9, Int; TODO meaning
+    std::optional<std::int32_t> unknown_10;                   // key 10, Int; TODO meaning
+    std::optional<std::vector<std::pair<std::uint32_t, std::int32_t>>> unknown_12; // key 12, Dictionary<UInt,Int>; TODO meaning
+    std::optional<std::vector<std::pair<std::uint8_t, std::int32_t>>> unknown_13; // key 13, Dictionary<Byte,Int>; TODO meaning
+    std::optional<std::vector<VrcRateLimitBucket>> buckets;   // key 14, int[][]: one int[3] per bucket
+    std::optional<std::int32_t> unknown_15;                   // key 15, Int; the client uses 50000001 when it is absent; TODO meaning
+    std::optional<std::int32_t> unknown_16;                   // key 16, Int; TODO meaning
+    std::optional<std::int32_t> unknown_17;                   // key 17, Int; TODO meaning
+    std::optional<std::uint8_t> unknown_18;                   // key 18, Bool; passed to the client's FlatBufferNetworkSerializer; TODO meaning
+    std::optional<VrcFaceTrackingSetting> face_tracking;      // key 19, object[3]
 };
 
 // Event 34 Dictionary<byte,int>, through HIST-2021.
@@ -957,7 +997,7 @@ struct VrcGameProperties {
 // Op 226 param 249 Hashtable with String keys, in member order.
 // 2026-12-06 retail capture (docs/protocol/vrchat-photon.md §4.1 is stale, see TODO in the top comment)
 struct VrcPlayerPropertiesSent {
-    std::int32_t faceTrackingVersion;          // key "faceTrackingVersion", Int; 1
+    std::int32_t faceTrackingVersion;          // key "faceTrackingVersion", Int; 1 = the face basis the sender uses, 1-based (vrc_movement::VrcFaceBasisHeader)
     std::uint8_t modTag;                       // key "modTag", Bool; false
     std::uint8_t isInvisible;                  // key "isInvisible", Bool; false (the server rejects true from non-privileged users)
     std::uint8_t inVRMode;                     // key "inVRMode", Bool; VR or desktop
