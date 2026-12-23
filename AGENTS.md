@@ -12,7 +12,7 @@ asset bundles. There is no application code. The data is a set of C++ headers.
 | Path | What it is | Edit it? |
 | --- | --- | --- |
 | `docs/formats/*.hpp` | **Source of truth.** Every enum, struct, message, event, channel, state machine and endpoint, as plain C++20. | Yes (except the generated API headers) |
-| `docs/formats/vrchat-api.hpp`, `docs/formats/vrchat-api/*.hpp` | REST API headers, generated from `docs/openapi.yaml` + `tools/api_overlay.yaml` + `tools/client_endpoints.yaml`. | No: edit the overlay, the client list or the generator, then regenerate |
+| `docs/formats/vrchat-api.hpp`, `docs/formats/vrchat-api/*.hpp` | REST API headers, generated from `docs/openapi.yaml` + `tools/api_overlay.yaml` + `tools/client_endpoints.yaml` + `tools/client_responses.yaml`. | No: edit an input or the generator, then regenerate |
 | `docs/protocol/*.md`, `docs/protocol/captures/` | Research notes, investigation history and dated captures that the headers cite. MkDocs site, published under `/notes/`. | Only to add new research; facts still go into a header |
 | `web/index.html` | The reference site, generated from the headers. One file, about 8,000 routes. | No: regenerate |
 | `tools/` | `check_headers.sh`, `gen_api.py`, `api_overlay.yaml`, `client_endpoints.yaml`, `site/` (site generator and template). | Yes |
@@ -114,7 +114,10 @@ version:
 4. REST API: put capture facts in `tools/api_overlay.yaml` (keyed by
    `operationId`) and requests found in a client binary in
    `tools/client_endpoints.yaml`, then run `python tools/gen_api.py`. Never hand-edit
-   `docs/formats/vrchat-api*`.
+   `docs/formats/vrchat-api*`. The response models of the client-only endpoints live
+   in `tools/client_responses.yaml`, written by `tools/trace_client_responses.py` from
+   an IL2CPP C# dump (`VRC_DECOMP_SRC=<dump>/src python tools/trace_client_responses.py`);
+   that file is generated too, so change the tracer, not it.
 5. Never commit secrets or personal data: no tokens, cookies, hardware ids,
    `usr_` ids, names or private IPs. Use the existing placeholders
    (`authcookie_00000000`, `usr_00000000-...`, `REDACTED_HWID`).

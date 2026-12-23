@@ -29,6 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC_PATH = os.path.join(ROOT, 'docs', 'openapi.yaml')
 OVERLAY_PATH = os.path.join(ROOT, 'tools', 'api_overlay.yaml')
 CLIENT_PATH = os.path.join(ROOT, 'tools', 'client_endpoints.yaml')
+CRESP_PATH = os.path.join(ROOT, 'tools', 'client_responses.yaml')
 FMT_DIR = os.path.join(ROOT, 'docs', 'formats')
 SUB = 'vrchat-api'
 SITE_OUT = os.path.join(ROOT, 'build', 'site', 'http-pages.js')
@@ -44,8 +45,70 @@ spec = yaml.safe_load(open(SPEC_PATH, encoding='utf-8'))
 overlay = yaml.safe_load(open(OVERLAY_PATH, encoding='utf-8'))
 client = yaml.safe_load(open(CLIENT_PATH, encoding='utf-8'))
 CLIENT_BUILD = f'{client["build"]["name"]} {client["build"]["module"]}'
+cresp = yaml.safe_load(open(CRESP_PATH, encoding='utf-8'))
+CLIENT_MODELS = cresp.get('models') or {}       # client response model -> {base, file, fields}
+CLIENT_RESP = cresp.get('responses') or {}      # "METHOD /path" -> {model|list|scalar|empty, from}
+CLIENT_MODEL_NAMES = set()                       # schema names injected from CLIENT_MODELS; homed to client.hpp
 COMP = spec['components']
 SCHEMAS = COMP['schemas']
+
+
+def client_prop_schema(f):
+    """One client-model field -> an OpenAPI property schema; nested models stay by name."""
+    enum = f" ({f['enum']} enum)" if f.get('enum') else ''
+    if f['t'] == 'array':
+        item = {'type': 'object'} if f.get('item', 'object') == 'object' else {'type': f['item']}
+        return {'type': 'array', 'items': item, 'description': f['cs'] + enum}
+    if f['t'] == 'object':
+        return {'type': 'object', 'description': f['cs'] + enum}
+    # plain scalar: the type column already shows it, so only note an enum
+    return dict({'type': f['t']}, **({'description': enum.strip()} if enum else {}))
+
+
+def client_model_schema(name, m):
+    """A client response model -> an OpenAPI object schema (one struct in client.hpp)."""
+    props, req = {}, []
+    for f in m['fields']:
+        props[f['k']] = client_prop_schema(f)
+        if f.get('req'):
+            req.append(f['k'])
+    base = f" : {m['base']}" if m.get('base') else ''
+    where = f"; see {m['file']}" if m.get('file') else ''
+    aliases = ('. The client also reads, under keys that collide in PascalCase with a field above: '
+               + '; '.join(m['aliases']) + '. These hold the same value') if m.get('aliases') else ''
+    sch = {'type': 'object', 'properties': props,
+           'description': (f'Client response model {name}{base}. The fields the iOS 2026.4.1 client types '
+                           f'from this endpoint\u2019s JSON via [ApiField]{where}. Not in the community spec; '
+                           f'the response may carry more keys that the client leaves untyped{aliases}.')}
+    if req:
+        sch['required'] = req
+    return sch
+
+
+def client_resp_200(key):
+    """The 200 response object for a client endpoint, from CLIENT_RESP; None to keep the default."""
+    r = CLIENT_RESP.get(key)
+    if not r:
+        return None
+    prov = r.get('from', '')
+    rev = f'rev {CLIENT_BUILD}+{prov}' if prov else ''
+    if r.get('empty'):
+        return {'description': ('No response body.' + (f' {rev}.' if rev else '')).strip()}
+
+    def ref(name):
+        return {'$ref': f'#/components/schemas/{name}'} if name in CLIENT_MODELS else {'type': 'object'}
+    if 'model' in r:
+        sch = ref(r['model'])
+    elif 'list' in r:
+        sch = {'type': 'array', 'items': ref(r['list'])}
+    elif 'list_scalar' in r:
+        sch = {'type': 'array', 'items': {'type': r['list_scalar']}}
+    elif 'scalar' in r:
+        sch = {'type': r['scalar']}
+    else:
+        sch = {}
+    desc = (f'Response body the client parses. {rev}.' if rev else 'Response body the client parses.')
+    return {'description': desc, 'content': {'application/json': {'schema': sch}}}
 SPEC_VER = spec['info']['version']
 OAS_VER = spec['openapi']
 SERVER = spec['servers'][0]['url']                       # https://api.vrchat.cloud/api/1
@@ -665,9 +728,10 @@ def keys_in_url(e):
 def client_op(method, path, e):
     """An operation for an endpoint the spec lacks, in the spec's own form."""
     keys, note = e.get('keys') or [], e.get('note', '')
-    op = dict(tags=[CLIENT_TAG], summary='not in the community spec', responses={'200': {
+    r200 = client_resp_200(f"{method} {path}") or {
         'description': 'TODO response body not traced; [uncertain] success status',
-        'content': {'application/json': {'schema': {}}}}})
+        'content': {'application/json': {'schema': {}}}}
+    op = dict(tags=[CLIENT_TAG], summary='not in the community spec', responses={'200': r200})
     if keys_in_url(e):
         op['parameters'] = [{'name': k, 'in': 'query', 'schema': {'type': 'string'},
                              'description': 'TODO value type not traced'} for k in keys]
@@ -719,12 +783,19 @@ for x in OPS:
         if r and r.startswith('#/components/schemas/') and len(REFS.get(r, [])) == 1:
             BODY_LOCAL[r.split('/')[-1]] = x['tag']
 
+# client response models: register as schemas, homed into client.hpp next to the client ops
+for _mn, _m in CLIENT_MODELS.items():
+    if _mn not in SCHEMAS:
+        SCHEMAS[_mn] = client_model_schema(_mn, _m)
+        CLIENT_MODEL_NAMES.add(_mn)
+
 # claim names: RawJson, all schema names
 NAMES.add('RawJson')
 for n in SCHEMAS:
     dn = claim(type_ident(n))
     SCHEMA_DECL[n] = dn
-    d = Decl(dn, 'alias', BODY_LOCAL.get(n, 'schemas'), f'#/components/schemas/{n}')
+    home = CLIENT_TAG if n in CLIENT_MODEL_NAMES else BODY_LOCAL.get(n, 'schemas')
+    d = Decl(dn, 'alias', home, f'#/components/schemas/{n}')
     DECLS[dn] = d
 for n, sch in SCHEMAS.items():
     build_schema(n, sch)
@@ -1440,9 +1511,10 @@ def main():
                      '(plus the inline types they nest and the inline response bodies) in one namespace. The '
                      'per-operation request structs and response variants are in the per-tag headers beside '
                      'this one; ../vrchat-api.hpp includes them all.',
-                     f'vrchatapi/specification info.version {SPEC_VER} (OpenAPI {OAS_VER}): {len(SCHEMAS)} '
+                     f'vrchatapi/specification info.version {SPEC_VER} (OpenAPI {OAS_VER}): {len(SCHEMAS) - len(CLIENT_MODEL_NAMES)} '
                      f'schemas, {len(sdecls)} types here ({len(BODY_LOCAL)} request-body schemas used by a single '
-                     'operation are defined in that operation\'s tag header instead).',
+                     'operation are defined in that operation\'s tag header instead). The client-only response models '
+                     'are in vrchat-api/client.hpp.',
                      extra_order='Definitions: enums (by name), forward declarations of every struct, then '
                                  'structs and aliases, each after the types it holds by value.')
     head.append('#pragma once')
@@ -1524,7 +1596,8 @@ def main():
                      'client.hpp for the endpoints only the client shows. The realtime '
                      'pipeline WebSocket and the Photon join are documented in their own headers.',
                      f'vrchatapi/specification info.version {SPEC_VER} (OpenAPI {OAS_VER}): all {SPEC_OPS} '
-                     f'operations and {len(SCHEMAS)} schemas, plus {len(OPS) - SPEC_OPS} operations the spec lacks. '
+                     f'operations and {len(SCHEMAS) - len(CLIENT_MODEL_NAMES)} schemas, plus {len(OPS) - SPEC_OPS} '
+                     f'operations and {len(CLIENT_MODEL_NAMES)} response models the spec lacks. '
                      f'{CLIENT_BUILD} can request {called} of the {len(OPS)} ("Client:" lines); no request for '
                      f'the rest was found in that build. {sum(1 for i in op_infos if i["ov"])} operations carry '
                      'capture evidence from tools/api_overlay.yaml. Out of scope: rate-limit numbers (none are '
@@ -1784,7 +1857,8 @@ def site_page(info, all_shapes):
         e = dict(code=int(r['code']) if r['code'].isdigit() else r['code'], text=status_text(r['code']) or r['code'],
                  shape=sh)
         st = (ov.get('status') or {}).get(int(r['code']) if r['code'].isdigit() else r['code'])
-        e['seen'] = (evidence(st.get('seen', [])) + (f'; {st["note"]}' if st.get('note') else '')) if st else 'spec'
+        default_seen = 'client binary' if info['opid'] in CLIENT_ORIGIN else 'spec'
+        e['seen'] = (evidence(st.get('seen', [])) + (f'; {st["note"]}' if st.get('note') else '')) if st else default_seen
         if not r['spec']:
             e['unc'] = True
         if nm:

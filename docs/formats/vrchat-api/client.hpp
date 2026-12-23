@@ -35,6 +35,393 @@
 
 namespace vrc_api {
 
+// Client response model APIGiftActivationResult : ApiModel. The fields the iOS 2026.4.1 client
+// types from this endpoint’s JSON via [ApiField]; see
+// VRCCore-Standalone/VRC/Core/APIGiftActivationResult.cs. Not in the community spec; the response
+// may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/APIGiftActivationResult
+struct APIGiftActivationResult {
+    std::optional<std::string>          id;                  // "id"
+    std::optional<RawJson>              dropValidationToken; // "dropValidationToken": ApiJweToken; JSON object; keys not
+                                                             //   described by the spec
+    std::optional<RawJson>              giftValidationToken; // "giftValidationToken": ApiJweToken; JSON object; keys not
+                                                             //   described by the spec
+    std::optional<std::vector<RawJson>> successfulGifts;     // "successfulGifts":
+                                                             //   List<APIActivationSuccessfulTargetResult>; items: JSON
+                                                             //   object; keys not described by the spec
+};
+
+// Client response model APIGroup : ApiModel. The fields the iOS 2026.4.1 client types from this
+// endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/APIGroup.cs. Not in the community
+// spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/APIGroup
+struct APIGroup {
+    std::optional<std::string>              id;                // "id"
+    std::optional<std::string>              nameplateUrl;      // "nameplateUrl"
+    std::optional<std::string>              nameplateAnchor;   // "nameplateAnchor"
+    std::optional<RawJson>                  myMember;          // "myMember": APIGroupMember; JSON object; keys not
+                                                               //   described by the spec
+    std::optional<std::string>              updatedAt;         // "updatedAt"
+    std::optional<std::string>              rules;             // "rules"
+    std::optional<std::vector<std::string>> initialRoleIds;    // "initialRoleIds": List<string>
+    std::optional<std::uint8_t>             isSystemGroup;     // "isSystemGroup": bool
+    std::optional<std::uint8_t>             isVerified;        // "isVerified": bool
+    std::optional<std::vector<RawJson>>     galleries;         // "galleries": List<GalleryObject>; items: JSON object; keys
+                                                               //   not described by the spec
+    std::optional<std::vector<std::string>> tags;              // "tags": List<string>
+    std::optional<std::uint8_t>             isSearchable;      // "isSearchable": bool
+    std::optional<std::int64_t>             sizeQuality;       // "sizeQuality"
+    std::optional<std::int64_t>             activityQuality;   // "activityQuality"
+    std::optional<std::int64_t>             engagementQuality; // "engagementQuality"
+    std::optional<std::int64_t>             contentQuality;    // "contentQuality"
+    std::optional<std::vector<RawJson>>     roles;             // "roles": List<APIGroupRole>; items: JSON object; keys not
+                                                               //   described by the spec
+    std::optional<std::vector<std::string>> links;             // "links": List<string>
+    std::optional<std::vector<std::string>> languages;         // "languages": List<string>
+    std::optional<std::string>              lastPostCreatedAt; // "lastPostCreatedAt"
+    std::optional<std::string>              storeId;           // "storeId"
+};
+
+// Client response model APIUser : ApiModel. The fields the iOS 2026.4.1 client types from this
+// endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/APIUser.cs. Not in the community
+// spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/APIUser
+struct APIUser {
+    std::optional<std::string>              id;                              // "id"
+    std::optional<std::string>              blob;                            // "blob"
+    std::optional<std::string>              username;                        // "username"
+    std::optional<std::string>              pronouns;                        // "pronouns"
+    std::optional<std::string>              location;                        // "location"
+    std::optional<std::string>              currentAvatar;                   // "currentAvatar"
+    std::optional<std::string>              fallbackAvatar;                  // "fallbackAvatar"
+    std::optional<std::uint8_t>             hasEmail;                        // "hasEmail": bool
+    std::optional<std::uint8_t>             isBoopingEnabled;                // "isBoopingEnabled": bool
+    std::optional<std::uint8_t>             hasBirthday;                     // "hasBirthday": bool
+    std::optional<std::uint8_t>             isFriend;                        // "isFriend": bool
+    std::optional<std::string>              friendRequestStatus;             // "friendRequestStatus"
+    std::optional<std::string>              last_login;                      // "last_login"
+    std::optional<std::string>              last_activity;                   // "last_activity"
+    std::optional<std::string>              date_joined;                     // "date_joined"
+    std::optional<std::vector<RawJson>>     events;                          // "events": List<VRCEvent>; items: JSON object; keys
+                                                                             //   not described by the spec
+    std::optional<std::int64_t>             acceptedTOSVersion;              // "acceptedTOSVersion"
+    std::optional<std::string>              queuedInstance;                  // "queuedInstance"
+    std::optional<std::int64_t>             queuedInstancePosition;          // "queuedInstancePosition"
+    std::optional<std::int64_t>             acceptedPrivacyVersion;          // "acceptedPrivacyVersion"
+    std::optional<std::string>              currentAvatarImageUrl;           // "currentAvatarImageUrl"
+    std::optional<std::string>              currentAvatarThumbnailImageUrl;  // "currentAvatarThumbnailImageUrl"
+    std::optional<std::vector<std::string>> currentAvatarTags;               // "currentAvatarTags": List<string>
+    std::optional<std::string>              authToken;                       // "authToken"
+    std::optional<std::uint8_t>             emailVerified;                   // "emailVerified": bool
+    std::optional<std::uint8_t>             hasPendingEmail;                 // "hasPendingEmail": bool
+    std::optional<std::string>              obfuscatedPendingEmail;          // "obfuscatedPendingEmail"
+    std::optional<std::vector<std::string>> friends;                         // "friends": List<string>
+    std::optional<std::string>              currentAvatarAssetUrl;           // "currentAvatarAssetUrl"
+    std::optional<RawJson>                  steamDetails;                    // "steamDetails": Dictionary<string, object>; JSON
+                                                                             //   object; keys not described by the spec
+    std::optional<std::string>              travelingToLocation;             // "travelingToLocation"
+    std::optional<std::string>              obfuscatedEmail;                 // "obfuscatedEmail"
+    std::optional<std::uint8_t>             unsubscribe;                     // "unsubscribe": bool
+    std::optional<std::uint8_t>             hasLoggedInFromClient;           // "hasLoggedInFromClient": bool
+    std::optional<std::vector<std::string>> pastDisplayNames;                // "pastDisplayNames": List<string>
+    std::optional<std::string>              homeLocation;                    // "homeLocation"
+    std::optional<std::vector<std::string>> tags;                            // "tags": List<string>
+    std::optional<std::string>              status;                          // "status"
+    std::optional<std::string>              statusDescription;               // "statusDescription"
+    std::optional<std::vector<RawJson>>     badges;                          // "badges": List<ApiBadge>; items: JSON object; keys
+                                                                             //   not described by the spec
+    std::optional<std::vector<std::string>> statusHistory;                   // "statusHistory": List<string>
+    std::optional<std::string>              state;                           // "state"
+    std::optional<std::uint8_t>             allowAvatarCopying;              // "allowAvatarCopying": bool
+    std::optional<std::uint8_t>             hasSharedConnectionsOptOut;      // "hasSharedConnectionsOptOut": bool
+    std::optional<std::uint8_t>             hasDiscordFriendsOptOut;         // "hasDiscordFriendsOptOut": bool
+    std::optional<std::string>              note;                            // "note"
+    std::optional<std::string>              iconUrl;                         // "iconUrl"
+    std::optional<std::string>              thumbnailUrl;                    // "thumbnailUrl"
+    std::optional<std::uint8_t>             hideContentFilterSettings;       // "hideContentFilterSettings": bool
+    std::optional<std::vector<std::string>> contentFilters;                  // "contentFilters": List<string>
+    std::optional<std::string>              userLanguageCode;                // "userLanguageCode"
+    std::optional<std::uint8_t>             ageVerified;                     // "ageVerified": bool
+    std::optional<std::uint8_t>             isAdult;                         // "isAdult": bool
+    std::optional<std::string>              ageVerificationStatus;           // "ageVerificationStatus"
+    std::optional<std::string>              accountStanding;                 // "accountStanding"
+    std::optional<std::string>              discordId;                       // "discordId"
+    std::optional<std::uint8_t>             hasAcceptedDiscordSocialSDKPerms; // "hasAcceptedDiscordSocialSDKPerms": bool
+    std::optional<std::vector<std::string>> completedTutorials;              // "completedTutorials": List<string>
+    std::optional<std::string>              iconFrame;                       // "iconFrame"
+    std::optional<std::string>              profileEffect;                   // "profileEffect"
+    std::optional<std::string>              nameplateEffect;                 // "nameplateEffect"
+    std::optional<std::string>              bannerType;                      // "bannerType"
+    std::optional<std::string>              bannerUrl;                       // "bannerUrl"
+    std::optional<std::string>              bannerColor;                     // "bannerColor"
+    std::optional<std::string>              last_platform;                   // "last_platform"
+    std::optional<std::string>              platform;                        // "platform"
+    std::optional<std::string>              last_mobile;                     // "last_mobile"
+    std::optional<std::uint8_t>             twoFactorAuthEnabled;            // "twoFactorAuthEnabled": bool
+    std::optional<RawJson>                  twoFactorAuthMethods;            // "twoFactorAuthMethods": Dictionary<string,
+                                                                             //   object>; JSON object; keys not described by the
+                                                                             //   spec
+};
+
+// Client response model ApiAccountUpgrade : ApiModel. The fields the iOS 2026.4.1 client types from
+// this endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiAccountUpgrade.cs. Not in
+// the community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiAccountUpgrade
+struct ApiAccountUpgrade {
+    std::optional<std::string>  id;                          // "id"
+    std::optional<std::uint8_t> isUpgrading;                 // "isUpgrading": bool
+    std::optional<std::uint8_t> subscribedToMarketingEmails; // "subscribedToMarketingEmails": bool
+    std::optional<std::uint8_t> hasEmail;                    // "hasEmail": bool
+    std::optional<std::uint8_t> emailVerified;               // "emailVerified": bool
+};
+
+// Client response model ApiAdminAssetBundle : ApiModel. The fields the iOS 2026.4.1 client types
+// from this endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiAdminAssetBundle.cs.
+// Not in the community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiAdminAssetBundle
+struct ApiAdminAssetBundle {
+    std::optional<std::string>  id;            // "id"
+    std::string                 name;          // "name"
+    std::string                 description;   // "description"
+    std::string                 imageUrl;      // "imageUrl"
+    std::vector<std::string>    tags;          // "tags": List<string>
+    std::optional<std::int64_t> assetVersion;  // "assetVersion"
+    std::vector<RawJson>        unityPackages; // "unityPackages": List<ApiAdminAssetBundleFile>; items: JSON object; keys
+                                               //   not described by the spec
+};
+
+// Client response model ApiAdminFile : ApiModel. The fields the iOS 2026.4.1 client types from this
+// endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRCCore/ApiAdminFile.cs. Not in the
+// community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiAdminFile
+struct ApiAdminFile {
+    std::optional<std::string> id;       // "id"
+    std::string                fileName; // "fileName"
+    std::string                url;      // "url"
+};
+
+// Client response model ApiDictContainer. The fields the iOS 2026.4.1 client types from this
+// endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiDictContainer.cs. Not in the
+// community spec; the response may carry more keys that the client leaves untyped.
+// JSON object; keys not described by the spec
+// https://github.com/vrchatapi/specification #/components/schemas/ApiDictContainer
+using ApiDictContainer = RawJson;
+
+// Client response model ApiInventoryItem : ApiModel. The fields the iOS 2026.4.1 client types from
+// this endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiInventoryItem.cs. Not in
+// the community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiInventoryItem
+struct ApiInventoryItem {
+    std::optional<std::string>              id;                     // "id"
+    std::optional<std::string>              templateId;             // "templateId"
+    std::optional<std::string>              name;                   // "name"
+    std::optional<std::string>              description;            // "description"
+    std::optional<std::string>              imageUrl;               // "imageUrl"
+    std::optional<RawJson>                  attribution;            // "attribution": ApiProductAttribution; JSON object;
+                                                                    //   keys not described by the spec
+    std::optional<std::vector<std::string>> flags;                  // "flags": List<string>
+    std::optional<std::vector<std::string>> tags;                   // "tags": List<string>
+    std::optional<std::vector<std::string>> collections;            // "collections": List<string>
+    std::optional<std::string>              itemType;               // "itemType"
+    std::optional<std::string>              holderId;               // "holderId"
+    std::optional<std::string>              firstAncestor;          // "firstAncestor"
+    std::optional<std::string>              firstAncestorHolderId;  // "firstAncestorHolderId"
+    std::optional<std::string>              expiryDate;             // "expiryDate"
+    std::optional<std::string>              created_at;             // "created_at"
+    std::optional<std::string>              updated_at;             // "updated_at"
+    std::optional<std::string>              template_created_at;    // "template_created_at"
+    std::optional<std::string>              template_updated_at;    // "template_updated_at"
+    std::optional<std::uint8_t>             isArchived;             // "isArchived": bool
+    std::optional<std::uint8_t>             isSeen;                 // "isSeen": bool
+    std::optional<std::string>              last_equipped_at;       // "last_equipped_at"
+    std::optional<std::vector<std::string>> equipSlots;             // "equipSlots": List<string>
+    std::optional<std::string>              equipSlot;              // "equipSlot"
+    std::optional<std::int64_t>             quantity;               // "quantity"
+    std::optional<std::uint8_t>             quantifiable;           // "quantifiable": bool
+    std::optional<RawJson>                  defaultAttributes;      // "defaultAttributes": Dictionary<string,
+                                                                    //   ItemAttribute>; JSON object; keys not described by
+                                                                    //   the spec
+    std::optional<std::uint8_t>             toggleState;            // "toggleState": bool
+    std::optional<RawJson>                  userAttributes;         // "userAttributes": Dictionary<string, object>; JSON
+                                                                    //   object; keys not described by the spec
+    std::optional<std::uint8_t>             validateUserAttributes; // "validateUserAttributes": bool
+    std::optional<RawJson>                  notificationDetails;    // "notificationDetails":
+                                                                    //   ApiInventoryBundleDrop.ApiBundleDropNotificationDetails;
+                                                                    //   JSON object; keys not described by the spec
+    std::optional<std::string>              dropStatus;             // "dropStatus"
+    std::optional<std::vector<std::string>> publishedListings;      // "publishedListings": List<string>
+};
+
+// Client response model ApiLicense : ApiModel. The fields the iOS 2026.4.1 client types from this
+// endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiLicense.cs. Not in the
+// community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiLicense
+struct ApiLicense {
+    std::optional<std::string>              id;                       // "id"
+    std::string                             licenseId;                // "licenseId"
+    std::string                             ownerId;                  // "ownerId"
+    std::string                             ownerDisplayName;         // "ownerDisplayName"
+    std::string                             licenseHolderId;          // "licenseHolderId"
+    std::string                             licenseHolderDisplayName; // "licenseHolderDisplayName"
+    std::string                             forType;                  // "forType": (LicenseType enum)
+    std::string                             forId;                    // "forId"
+    std::string                             productId;                // "productId"
+    std::string                             productType;              // "productType": (ProductType enum)
+    std::uint8_t                            isActive;                 // "isActive": bool
+    std::string                             untilDate;                // "untilDate"
+    std::uint8_t                            isCurrent;                // "isCurrent": bool
+    std::optional<std::string>              created;                  // "created"
+    std::optional<std::string>              forAction;                // "forAction"
+    std::optional<std::string>              forName;                  // "forName"
+    std::optional<std::string>              licenseHolderType;        // "licenseHolderType"
+    std::optional<std::vector<RawJson>>     notes;                    // "notes": List<ApiLicenseNote>; items: JSON object;
+                                                                      //   keys not described by the spec
+    std::optional<std::vector<std::string>> tags;                     // "tags": List<string>
+    std::optional<std::string>              updated;                  // "updated"
+};
+
+// Client response model ApiMessage : ApiModel. The fields the iOS 2026.4.1 client types from this
+// endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiMessage.cs. Not in the
+// community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiMessage
+struct ApiMessage {
+    std::optional<std::string>  id;                       // "id"
+    std::optional<std::int64_t> slot;                     // "slot"
+    std::optional<std::string>  message;                  // "message"
+    std::optional<std::string>  messageType;              // "messageType"
+    std::optional<std::string>  updatedAt;                // "updatedAt"
+    std::optional<std::int64_t> remainingCooldownMinutes; // "remainingCooldownMinutes"
+    std::optional<std::uint8_t> canBeUpdated;             // "canBeUpdated": bool
+};
+
+// Client response model ApiModeration : ApiModel. The fields the iOS 2026.4.1 client types from
+// this endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiModeration.cs. Not in the
+// community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiModeration
+struct ApiModeration {
+    std::optional<std::string>  id;                   // "id"
+    std::optional<std::string>  type;                 // "type": (ModerationType enum)
+    std::optional<std::string>  moderatorUserId;      // "moderatorUserId"
+    std::optional<std::string>  moderatorDisplayName; // "moderatorDisplayName"
+    std::optional<std::string>  targetUserId;         // "targetUserId"
+    std::optional<std::string>  targetDisplayName;    // "targetDisplayName"
+    std::optional<std::string>  reason;               // "reason"
+    std::optional<RawJson>      details;              // "details": Dictionary<string, object>; JSON object; keys not
+                                                      //   described by the spec
+    std::optional<std::string>  created;              // "created"
+    std::optional<std::string>  expires;              // "expires"
+    std::optional<std::uint8_t> isPermanent;          // "isPermanent": bool
+    std::optional<std::string>  worldId;              // "worldId"
+    std::optional<std::string>  instanceId;           // "instanceId"
+};
+
+// Client response model ApiPagedTransactions : ApiModel. The fields the iOS 2026.4.1 client types
+// from this endpoint’s JSON via [ApiField]; see
+// VRCCore-Standalone/VRC/Core/ApiPagedTransactions.cs. Not in the community spec; the response may
+// carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiPagedTransactions
+struct ApiPagedTransactions {
+    std::optional<std::string>          id;           // "id"
+    std::optional<std::vector<RawJson>> transactions; // "transactions": List<ApiTransaction>; items: JSON object; keys not
+                                                      //   described by the spec
+    std::optional<std::int64_t>         totalCount;   // "totalCount"
+};
+
+// Client response model ApiPlayerModeration : ApiModel. The fields the iOS 2026.4.1 client types
+// from this endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiPlayerModeration.cs.
+// Not in the community spec; the response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiPlayerModeration
+struct ApiPlayerModeration {
+    std::optional<std::string> id;                // "id"
+    std::optional<std::string> type;              // "type": (ModerationType enum)
+    std::optional<std::string> moderated;         // "moderated"
+    std::optional<std::string> targetDisplayName; // "targetDisplayName"
+    std::optional<std::string> sourceUserId;      // "sourceUserId"
+    std::optional<std::string> sourceDisplayName; // "sourceDisplayName"
+    std::optional<std::string> created;           // "created"
+};
+
+// Client response model ApiProductPurchaseStatus : ApiModel. The fields the iOS 2026.4.1 client
+// types from this endpoint’s JSON via [ApiField]; see
+// VRCCore-Standalone/VRC/Core/ApiProductPurchaseStatus.cs. Not in the community spec; the response
+// may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiProductPurchaseStatus
+struct ApiProductPurchaseStatus {
+    std::optional<std::string> id;        // "id"
+    std::optional<std::string> productId; // "productId"
+    std::optional<std::string> licenseId; // "licenseId"
+    std::optional<std::string> expiry;    // "expiry"
+};
+
+// Client response model ApiPurchaseCancelSubscriptionInfo : ApiModel. The fields the iOS 2026.4.1
+// client types from this endpoint’s JSON via [ApiField]; see
+// VRCCore-Standalone/VRC/Core/ApiPurchaseCancelSubscriptionInfo.cs. Not in the community spec; the
+// response may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiPurchaseCancelSubscriptionInfo
+struct ApiPurchaseCancelSubscriptionInfo {
+    std::optional<std::string>  id;                  // "id"
+    std::optional<std::int64_t> totalRefundable;     // "totalRefundable"
+    std::optional<std::int64_t> totalNonrefundable;  // "totalNonrefundable"
+    std::optional<std::int64_t> totalStacksToCancel; // "totalStacksToCancel"
+    std::optional<std::string>  newExpiryDate;       // "newExpiryDate"
+};
+
+// Client response model ApiWorld : ApiModel. The fields the iOS 2026.4.1 client types from this
+// endpoint’s JSON via [ApiField]; see VRCCore-Standalone/VRC/Core/ApiWorld.cs. Not in the community
+// spec; the response may carry more keys that the client leaves untyped. The client also reads,
+// under keys that collide in PascalCase with a field above: created_at (DateTime), same as
+// createdAt. These hold the same value.
+// https://github.com/vrchatapi/specification #/components/schemas/ApiWorld
+struct ApiWorld {
+    std::optional<std::string>              id;                     // "id"
+    std::optional<std::int64_t>             recommendedCapacity;    // "recommendedCapacity"
+    std::optional<std::int64_t>             occupants;              // "occupants"
+    std::optional<std::int64_t>             publicOccupants;        // "publicOccupants"
+    std::optional<std::int64_t>             privateOccupants;       // "privateOccupants"
+    std::optional<std::string>              authorId;               // "authorId"
+    std::optional<std::string>              createdAt;              // "createdAt"
+    std::optional<std::string>              assetUrl;               // "assetUrl"
+    std::optional<std::string>              description;            // "description"
+    std::optional<std::vector<std::string>> tags;                   // "tags": List<string>
+    std::optional<std::vector<std::string>> urlList;                // "urlList": List<string>
+    std::optional<std::string>              unityPackageUrl;        // "unityPackageUrl"
+    std::optional<std::string>              unityVersion;           // "unityVersion"
+    std::optional<std::int64_t>             assetVersion;           // "assetVersion"
+    std::optional<std::int64_t>             latestAssetVersion;     // "latestAssetVersion"
+    std::optional<std::string>              updated_at;             // "updated_at"
+    std::optional<std::string>              publicationDate;        // "publicationDate"
+    std::optional<std::string>              labsPublicationDate;    // "labsPublicationDate"
+    std::optional<std::vector<std::string>> udonProducts;           // "udonProducts": List<string>
+    std::optional<std::string>              storeId;                // "storeId"
+    std::optional<std::string>              platform;               // "platform"
+    std::optional<std::string>              organization;           // "organization"
+    std::optional<std::uint8_t>             shouldAddToAuthor;      // "shouldAddToAuthor": bool
+    std::optional<std::string>              favoriteId;             // "favoriteId"
+    std::optional<std::int64_t>             favorites;              // "favorites"
+    std::optional<std::int64_t>             visits;                 // "visits"
+    std::optional<std::int64_t>             popularity;             // "popularity"
+    std::optional<std::int64_t>             heat;                   // "heat"
+    std::optional<std::uint8_t>             detailed;               // "detailed": bool
+    std::optional<RawJson>                  defaultContentSettings; // "defaultContentSettings": Dictionary<string, bool>;
+                                                                    //   JSON object; keys not described by the spec
+    std::optional<std::vector<std::string>> disabledPropAbilities;  // "disabledPropAbilities": List<string>
+    std::optional<std::uint8_t>             isHypeTrainEligible;    // "isHypeTrainEligible": bool
+    std::optional<std::uint8_t>             featured;               // "featured": bool
+};
+
+// Client response model DiscordAccessDataObject : ApiModel. The fields the iOS 2026.4.1 client
+// types from this endpoint’s JSON via [ApiField]; see
+// VRCCore-Standalone/VRC/Core/DiscordAccessDataObject.cs. Not in the community spec; the response
+// may carry more keys that the client leaves untyped.
+// https://github.com/vrchatapi/specification #/components/schemas/DiscordAccessDataObject
+struct DiscordAccessDataObject {
+    std::optional<std::string>  id;          // "id"
+    std::optional<std::string>  accessToken; // "accessToken"
+    std::optional<std::string>  tokenType;   // "tokenType"
+    std::optional<std::int64_t> expiresIn;   // "expiresIn"
+    std::optional<std::string>  scope;       // "scope"
+};
+
 // -------------------------------------------------------------------------------------------------
 // clientGetAccountUpgrade: not in the community spec
 // GET https://api.vrchat.cloud/api/1/account/upgrade
@@ -46,9 +433,10 @@ namespace vrc_api {
 // rev iOS 2026.4.1 UnityFramework+0xea0553c (ApiAccountUpgrade.GetUpgradeStatus)
 struct ClientGetAccountUpgradeRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetAccountUpgradeResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiAccountUpgrade: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea0553c (ApiAccountUpgrade.GetUpgradeStatus)
+using ClientGetAccountUpgradeResponse = std::variant<ApiAccountUpgrade>;
+// by HTTP status: 200 -> ApiAccountUpgrade
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAccountUpgrade: not in the community spec
@@ -68,9 +456,10 @@ struct ClientPostAccountUpgradeRequest {
     std::optional<RawJson> subscribeToMarketingEmails; // "subscribeToMarketingEmails": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAccountUpgradeResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xea057f4
+//     (ApiAccountUpgrade.UpgradeWithEmail)
+using ClientPostAccountUpgradeResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAdminFile: not in the community spec
@@ -91,9 +480,10 @@ struct ClientPostAdminFileRequest {
     std::optional<std::vector<std::uint8_t>> file; // "file"
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAdminFileResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiAdminFile: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xe63e2f4 (ApiAdminFile.UploadAdminFile)
+using ClientPostAdminFileResponse = std::variant<ApiAdminFile>;
+// by HTTP status: 200 -> ApiAdminFile
 
 // -------------------------------------------------------------------------------------------------
 // clientDeleteAdminFile: not in the community spec
@@ -108,9 +498,10 @@ using ClientPostAdminFileResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xe63e630 (ApiAdminFile.DeleteAdminFile)
 struct ClientDeleteAdminFileRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientDeleteAdminFileResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xe63e630
+//     (ApiAdminFile.DeleteAdminFile)
+using ClientDeleteAdminFileResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientGetAdminassetbundles: not in the community spec
@@ -129,9 +520,10 @@ using ClientDeleteAdminFileResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea07478 (ApiAdminAssetBundle.GetAllAdminAssetBundles)
 struct ClientGetAdminassetbundlesRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetAdminassetbundlesResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiAdminAssetBundle>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea07478 (ApiAdminAssetBundle.GetAllAdminAssetBundles)
+using ClientGetAdminassetbundlesResponse = std::variant<std::vector<ApiAdminAssetBundle>>;
+// by HTTP status: 200 -> std::vector<ApiAdminAssetBundle>
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAdminassetbundles: not in the community spec
@@ -154,9 +546,10 @@ struct ClientPostAdminassetbundlesRequest {
     std::optional<RawJson> tags;        // "tags": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAdminassetbundlesResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiAdminAssetBundle: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea066ec (ApiAdminAssetBundle.CreateAdminAssetBundle)
+using ClientPostAdminassetbundlesResponse = std::variant<ApiAdminAssetBundle>;
+// by HTTP status: 200 -> ApiAdminAssetBundle
 
 // -------------------------------------------------------------------------------------------------
 // clientPutAdminassetbundles: not in the community spec
@@ -185,9 +578,10 @@ struct ClientPutAdminassetbundlesRequest {
     std::optional<RawJson> version;      // "version": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPutAdminassetbundlesResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiAdminAssetBundle: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea06c6c (ApiAdminAssetBundle.AddPackageToBundle)
+using ClientPutAdminassetbundlesResponse = std::variant<ApiAdminAssetBundle>;
+// by HTTP status: 200 -> ApiAdminAssetBundle
 
 // -------------------------------------------------------------------------------------------------
 // clientDeleteAdminassetbundles: not in the community spec
@@ -201,9 +595,10 @@ using ClientPutAdminassetbundlesResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea07a74 (ApiAdminAssetBundle.RequestDeleteBundle)
 struct ClientDeleteAdminassetbundlesRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientDeleteAdminassetbundlesResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xea07a74
+//     (ApiAdminAssetBundle.RequestDeleteBundle)
+using ClientDeleteAdminassetbundlesResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientGetAnnounce: not in the community spec
@@ -261,9 +656,10 @@ struct ClientPostAuthDiscordV2Request {
     std::optional<RawJson> provisionalId; // "provisionalId": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthDiscordV2Response = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> APIUser: Response body the client parses. rev iOS 2026.4.1 UnityFramework+0xeaa7828
+//     (APIUser.DiscordLogin)
+using ClientPostAuthDiscordV2Response = std::variant<APIUser>;
+// by HTTP status: 200 -> APIUser
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAuthDiscordV2Access: not in the community spec
@@ -276,9 +672,10 @@ using ClientPostAuthDiscordV2Response = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xeaaa78c (APIUser.DiscordAccess)
 struct ClientPostAuthDiscordV2AccessRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthDiscordV2AccessResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> DiscordAccessDataObject: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xeaaa78c (APIUser.DiscordAccess)
+using ClientPostAuthDiscordV2AccessResponse = std::variant<DiscordAccessDataObject>;
+// by HTTP status: 200 -> DiscordAccessDataObject
 
 // -------------------------------------------------------------------------------------------------
 // clientGetAuthDiscordV2Callback: not in the community spec
@@ -343,9 +740,10 @@ using ClientPostAuthDiscordV2DeviceTokenResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xeaa8ca8 (APIUser.DiscordUnlink)
 struct ClientPostAuthDiscordV2UnlinkRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthDiscordV2UnlinkResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xeaa8ca8
+//     (APIUser.DiscordUnlink)
+using ClientPostAuthDiscordV2UnlinkResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientGetAuthDiscordV2Unlinked: not in the community spec
@@ -388,9 +786,10 @@ struct ClientPostAuthDiscordV2FinalizeRequest {
     std::optional<RawJson> subscribe;              // "subscribe": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthDiscordV2FinalizeResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> APIUser: Response body the client parses. rev iOS 2026.4.1 UnityFramework+0xeaa7ccc
+//     (APIUser.DiscordFinalizeLogin)
+using ClientPostAuthDiscordV2FinalizeResponse = std::variant<APIUser>;
+// by HTTP status: 200 -> APIUser
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAuthGoogleV3: not in the community spec
@@ -410,9 +809,10 @@ struct ClientPostAuthGoogleV3Request {
     std::optional<RawJson> idToken;  // "idToken": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthGoogleV3Response = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> APIUser: Response body the client parses. rev iOS 2026.4.1 UnityFramework+0xeaa8f68
+//     (APIUser.GoogleLogin)
+using ClientPostAuthGoogleV3Response = std::variant<APIUser>;
+// by HTTP status: 200 -> APIUser
 
 // -------------------------------------------------------------------------------------------------
 // clientGetAuthGoogleV3Callback: not in the community spec
@@ -484,9 +884,10 @@ struct ClientPostAuthGoogleV3LinkRequest {
     std::optional<RawJson> idToken;  // "idToken": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthGoogleV3LinkResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiDictContainer: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xeaa9f50 (APIUser.GoogleLink)
+using ClientPostAuthGoogleV3LinkResponse = std::variant<ApiDictContainer>;
+// by HTTP status: 200 -> ApiDictContainer
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAuthGoogleV3Unlink: not in the community spec
@@ -499,9 +900,10 @@ using ClientPostAuthGoogleV3LinkResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xeaaa458 (APIUser.GoogleUnlink)
 struct ClientPostAuthGoogleV3UnlinkRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthGoogleV3UnlinkResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xeaaa458
+//     (APIUser.GoogleUnlink)
+using ClientPostAuthGoogleV3UnlinkResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientGetAuthGoogleV3Unlinked: not in the community spec
@@ -543,9 +945,10 @@ struct ClientPostAuthGoogleV3FinalizeRequest {
     std::optional<RawJson> unsubscribe;            // "unsubscribe": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthGoogleV3FinalizeResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> APIUser: Response body the client parses. rev iOS 2026.4.1 UnityFramework+0xeaa9470
+//     (APIUser.GoogleFinalizeLogin)
+using ClientPostAuthGoogleV3FinalizeResponse = std::variant<APIUser>;
+// by HTTP status: 200 -> APIUser
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAuthSteamCallback: not in the community spec
@@ -588,9 +991,10 @@ struct ClientPostAuthStepupauthVerifyRequest {
     std::optional<RawJson> ticket;      // "ticket": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthStepupauthVerifyResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiDictContainer: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xeaa65a0 (APIUser.VerifyStepUpAuthCode)
+using ClientPostAuthStepupauthVerifyResponse = std::variant<ApiDictContainer>;
+// by HTTP status: 200 -> ApiDictContainer
 
 // -------------------------------------------------------------------------------------------------
 // clientPutAuthUserMergeToken: not in the community spec
@@ -618,9 +1022,10 @@ using ClientPutAuthUserMergeTokenResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea7ca24 (ApiModeration.LocalFetchAll)
 struct ClientGetAuthUserModerationsRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetAuthUserModerationsResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiModeration>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea7ca24 (ApiModeration.LocalFetchAll)
+using ClientGetAuthUserModerationsResponse = std::variant<std::vector<ApiModeration>>;
+// by HTTP status: 200 -> std::vector<ApiModeration>
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAuthUserModerationsContest: not in the community spec
@@ -633,9 +1038,10 @@ using ClientGetAuthUserModerationsResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea7ccd4 (ApiModeration.ContestModeration)
 struct ClientPostAuthUserModerationsContestRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostAuthUserModerationsContestResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xea7ccd4
+//     (ApiModeration.ContestModeration)
+using ClientPostAuthUserModerationsContestResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAuthUserModerationsAppeal: not in the community spec
@@ -670,9 +1076,10 @@ using ClientPostAuthUserModerationsAppealResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea7f764 (ApiPlayerModeration.FetchAllAgainstMe)
 struct ClientGetAuthUserPlayermoderatedRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetAuthUserPlayermoderatedResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiPlayerModeration>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea7f764 (ApiPlayerModeration.FetchAllAgainstMe)
+using ClientGetAuthUserPlayermoderatedResponse = std::variant<std::vector<ApiPlayerModeration>>;
+// by HTTP status: 200 -> std::vector<ApiPlayerModeration>
 
 // -------------------------------------------------------------------------------------------------
 // clientPostAuthLink: not in the community spec
@@ -1151,9 +1558,10 @@ struct ClientPostEconomyProductPurchaseStatusRequest {
     std::optional<RawJson> productIds; // "productIds": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostEconomyProductPurchaseStatusResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiProductPurchaseStatus>: Response body the client parses. rev iOS
+//     2026.4.1 UnityFramework+0xea86fc0 (ApiProductPurchaseStatus.GetProductsPurchaseStatus)
+using ClientPostEconomyProductPurchaseStatusResponse = std::variant<std::vector<ApiProductPurchaseStatus>>;
+// by HTTP status: 200 -> std::vector<ApiProductPurchaseStatus>
 
 // -------------------------------------------------------------------------------------------------
 // clientPostEconomySubscriptionCancel: not in the community spec
@@ -1177,9 +1585,10 @@ struct ClientPostEconomySubscriptionCancelRequest {
     std::optional<RawJson> reason;    // "reason": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostEconomySubscriptionCancelResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiPurchaseCancelSubscriptionInfo: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea8baf4 (ApiPurchase.GetCancelInformation)
+using ClientPostEconomySubscriptionCancelResponse = std::variant<ApiPurchaseCancelSubscriptionInfo>;
+// by HTTP status: 200 -> ApiPurchaseCancelSubscriptionInfo
 
 // -------------------------------------------------------------------------------------------------
 // clientGetEconomyTransactions: not in the community spec
@@ -1203,9 +1612,10 @@ using ClientPostEconomySubscriptionCancelResponse = std::variant<RawJson>;
 // ApiTransaction.FetchList)
 struct ClientGetEconomyTransactionsRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetEconomyTransactionsResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> ApiPagedTransactions: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea991cc (ApiPagedTransactions.FetchTransactions)
+using ClientGetEconomyTransactionsResponse = std::variant<ApiPagedTransactions>;
+// by HTTP status: 200 -> ApiPagedTransactions
 
 // -------------------------------------------------------------------------------------------------
 // clientGetFileVariant: not in the community spec
@@ -1276,9 +1686,10 @@ using ClientGetGroupsDiscoverResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xeaf3390 (APIGroup.GetUsingShortCode)
 struct ClientGetGroupsShortRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetGroupsShortResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> APIGroup: Response body the client parses. rev iOS 2026.4.1 UnityFramework+0xeaf3390
+//     (APIGroup.GetUsingShortCode)
+using ClientGetGroupsShortResponse = std::variant<APIGroup>;
+// by HTTP status: 200 -> APIGroup
 
 // -------------------------------------------------------------------------------------------------
 // clientPutGroupsMemberPost: not in the community spec
@@ -1294,9 +1705,10 @@ using ClientGetGroupsShortResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xeaf7a54 (APIGroupAnnouncement.SetLastPostReadAt)
 struct ClientPutGroupsMemberPostRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPutGroupsMemberPostResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xeaf7a54
+//     (APIGroupAnnouncement.SetLastPostReadAt)
+using ClientPutGroupsMemberPostResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientGetHypetrain: not in the community spec
@@ -1387,9 +1799,10 @@ struct ClientPostInstancesPublicsByPopulationRequest {
     std::optional<RawJson> worldIds;          // "worldIds": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostInstancesPublicsByPopulationResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<std::string>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xeb2655c (InstancesService.BestPublicLocationByPopulation)
+using ClientPostInstancesPublicsByPopulationResponse = std::variant<std::vector<std::string>>;
+// by HTTP status: 200 -> std::vector<std::string>
 
 // -------------------------------------------------------------------------------------------------
 // clientPostInstancesQueue: not in the community spec
@@ -1403,9 +1816,10 @@ using ClientPostInstancesPublicsByPopulationResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea8df04 (APIQueue.JoinQueue)
 struct ClientPostInstancesQueueRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostInstancesQueueResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xea8df04
+//     (APIQueue.JoinQueue)
+using ClientPostInstancesQueueResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientDeleteInstancesQueue: not in the community spec
@@ -1419,9 +1833,10 @@ using ClientPostInstancesQueueResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea8e368 (APIQueue.LeaveQueue)
 struct ClientDeleteInstancesQueueRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientDeleteInstancesQueueResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xea8e368
+//     (APIQueue.LeaveQueue)
+using ClientDeleteInstancesQueueResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientGetInstanceVibe: not in the community spec
@@ -1456,9 +1871,10 @@ struct ClientPostInventoryCloningUseRequest {
     std::optional<RawJson> token; // "token": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostInventoryCloningUseResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xea3779c
+//     (ApiInventoryJweToken.RequestClone)
+using ClientPostInventoryCloningUseResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientPutInventoryGlobalSeen: not in the community spec
@@ -1475,9 +1891,10 @@ using ClientPostInventoryCloningUseResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xeb27a88 (InventoryService.UpdateGlobalInventoryItemsLastSeen)
 using ClientPutInventoryGlobalSeenRequest = RawJson;  // JSON body
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPutInventoryGlobalSeenResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> no body: No response body. rev iOS 2026.4.1 UnityFramework+0xeb27a88
+//     (InventoryService.UpdateGlobalInventoryItemsLastSeen)
+using ClientPutInventoryGlobalSeenResponse = std::variant<std::monostate>;
+// by HTTP status: 200 -> std::monostate
 
 // -------------------------------------------------------------------------------------------------
 // clientGetInventoryTemplate: not in the community spec
@@ -1492,9 +1909,10 @@ using ClientPutInventoryGlobalSeenResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea33e70, 0xea35a94 (ApiInventoryItem.FetchAllTemplates)
 struct ClientGetInventoryTemplateRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetInventoryTemplateResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiInventoryItem>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea33e70 (ApiInventoryItem.FetchAllTemplates)
+using ClientGetInventoryTemplateResponse = std::variant<std::vector<ApiInventoryItem>>;
+// by HTTP status: 200 -> std::vector<ApiInventoryItem>
 
 // -------------------------------------------------------------------------------------------------
 // clientPutInventoryToggle: not in the community spec
@@ -1601,9 +2019,10 @@ using ClientGetLeaderboardPreviousResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea3c0c8 (ApiLicense.FetchActiveLicenses)
 struct ClientGetLicensesRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetLicensesResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiLicense>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea3c0c8 (ApiLicense.FetchActiveLicenses)
+using ClientGetLicensesResponse = std::variant<std::vector<ApiLicense>>;
+// by HTTP status: 200 -> std::vector<ApiLicense>
 
 // -------------------------------------------------------------------------------------------------
 // clientDeleteMessage: not in the community spec
@@ -1618,9 +2037,10 @@ using ClientGetLicensesResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xea3dbb4 (ApiMessage.DeleteAllMessages)
 struct ClientDeleteMessageRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientDeleteMessageResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiMessage>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xea3dbb4 (ApiMessage.DeleteAllMessages)
+using ClientDeleteMessageResponse = std::variant<std::vector<ApiMessage>>;
+// by HTTP status: 200 -> std::vector<ApiMessage>
 
 // -------------------------------------------------------------------------------------------------
 // clientGetPing: not in the community spec
@@ -1692,9 +2112,10 @@ using ClientPostPromoRedeemResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xecd6c60 (PostOffice.Send)
 using ClientPostRequestInviteResponseRequest = RawJson;  // JSON body
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostRequestInviteResponseResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::int64_t: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xecd6c60 (PostOffice.Send)
+using ClientPostRequestInviteResponseResponse = std::variant<std::int64_t>;
+// by HTTP status: 200 -> std::int64_t
 
 // -------------------------------------------------------------------------------------------------
 // clientPostRequestInviteResponsePhoto: not in the community spec
@@ -1717,9 +2138,10 @@ struct ClientPostRequestInviteResponsePhotoRequest {
     std::optional<std::vector<std::uint8_t>> image; // "image"
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostRequestInviteResponsePhotoResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::int64_t: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xecd6c60 (PostOffice.Send)
+using ClientPostRequestInviteResponsePhotoResponse = std::variant<std::int64_t>;
+// by HTTP status: 200 -> std::int64_t
 
 // -------------------------------------------------------------------------------------------------
 // clientGetSpecialEvent: not in the community spec
@@ -1788,9 +2210,10 @@ struct ClientPostTransactionsTrialSubscriptionRequest {
     std::optional<RawJson> userId; // "userId": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostTransactionsTrialSubscriptionResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::string: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0x21b6a84 (ÌÏÌÍÍÎÍÎÍÍÎÍÏÌÏÍÎÎÌÎÌÎÌ.ÏÍÎÌÌÎÌÍÍÌÏÏÌÏÍÌÍÌÌÎÎÌÎ)
+using ClientPostTransactionsTrialSubscriptionResponse = std::variant<std::string>;
+// by HTTP status: 200 -> std::string
 
 // -------------------------------------------------------------------------------------------------
 // clientPostTravelRefresh: not in the community spec
@@ -1868,9 +2291,10 @@ struct ClientPutUserGiftDropActivateRequest {
     std::optional<RawJson> targets;                    // "targets": TODO value type not traced
 };
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPutUserGiftDropActivateResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> APIGiftActivationResult: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0x1bd4e04 (MassGiftingManager.ÍÌÏÎÏÌÎÏÎÏÍÌÍÍÍÍÏÍÍÍÍÏÍ)
+using ClientPutUserGiftDropActivateResponse = std::variant<APIGiftActivationResult>;
+// by HTTP status: 200 -> APIGiftActivationResult
 
 // -------------------------------------------------------------------------------------------------
 // clientGetUserEconomyEligibilityCredits: not in the community spec
@@ -1904,9 +2328,10 @@ using ClientGetUserEconomyEligibilityCreditsResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xecd6c60 (PostOffice.Send)
 using ClientPostUserNotificationRequest = RawJson;  // JSON body
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientPostUserNotificationResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::int64_t: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xecd6c60 (PostOffice.Send)
+using ClientPostUserNotificationResponse = std::variant<std::int64_t>;
+// by HTTP status: 200 -> std::int64_t
 
 // -------------------------------------------------------------------------------------------------
 // clientGetUsersPlatforms: not in the community spec
@@ -1935,9 +2360,10 @@ using ClientGetUsersPlatformsResponse = std::variant<RawJson>;
 // rev iOS 2026.4.1 UnityFramework+0xeac90a4 (ApiWorld.FetchList)
 struct ClientGetWorldsForYouRequest {};  // no body; the parameters above go in the URL
 
-// 200 OK -> RawJson: TODO response body not traced; [uncertain] success status; any JSON value
-using ClientGetWorldsForYouResponse = std::variant<RawJson>;
-// by HTTP status: 200 -> RawJson
+// 200 OK -> std::vector<ApiWorld>: Response body the client parses. rev iOS 2026.4.1
+//     UnityFramework+0xeac90a4 (ApiWorld.FetchList)
+using ClientGetWorldsForYouResponse = std::variant<std::vector<ApiWorld>>;
+// by HTTP status: 200 -> std::vector<ApiWorld>
 
 // -------------------------------------------------------------------------------------------------
 // clientPostWorldsAnalytics: not in the community spec

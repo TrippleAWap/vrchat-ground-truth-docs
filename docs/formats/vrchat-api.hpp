@@ -3,10 +3,11 @@
 //          and client.hpp for the endpoints only the client shows. The realtime pipeline WebSocket
 //          and the Photon join are documented in their own headers.
 // Covers:  vrchatapi/specification info.version 1.24.0 (OpenAPI 3.2.1): all 336 operations and 791
-//          schemas, plus 103 operations the spec lacks. iOS 2026.4.1 UnityFramework can request 291
-//          of the 439 ("Client:" lines); no request for the rest was found in that build. 32
-//          operations carry capture evidence from tools/api_overlay.yaml. Out of scope: rate-limit
-//          numbers (none are published; docs/protocol/vrchat-api.md section 1.5).
+//          schemas, plus 103 operations and 17 response models the spec lacks. iOS 2026.4.1
+//          UnityFramework can request 291 of the 439 ("Client:" lines); no request for the rest was
+//          found in that build. 32 operations carry capture evidence from tools/api_overlay.yaml.
+//          Out of scope: rate-limit numbers (none are published; docs/protocol/vrchat-api.md
+//          section 1.5).
 // Order:   JSON over HTTPS, UTF-8. Members hold decoded JSON values, in the spec's key order; each
 //          member comment starts with the JSON key in quotes. std::optional = the key may be
 //          absent; a key that may also be null says "may be null". Booleans are std::uint8_t (0/1,

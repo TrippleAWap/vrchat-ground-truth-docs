@@ -18,8 +18,13 @@ where a capture disagrees with the spec) live in `api_overlay.yaml`, keyed by
 `operationId`. The generator merges them in and warns about overlay entries that
 name a parameter, body key or status the spec lacks. Requests found in the game
 client's binary live in `client_endpoints.yaml`: they add a `Client:` line to the
-operation they match, or become an operation in `vrchat-api/client.hpp`. Edit these
-inputs, never the generated files. To regenerate and check:
+operation they match, or become an operation in `vrchat-api/client.hpp`. The response
+body each of those client-only operations parses into lives in `client_responses.yaml`
+(models and per-endpoint response), which `trace_client_responses.py` writes from an
+IL2CPP C# dump: `VRC_DECOMP_SRC=<dump>/src python tools/trace_client_responses.py`. It
+reads the success callback of each endpoint's send function to find the `ApiModel`, whose
+`[ApiField]` members are the response keys. Edit these inputs (or the tracer), never the
+generated files. To regenerate and check:
 
 ```sh
 pip install pyyaml

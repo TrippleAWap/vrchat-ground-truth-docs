@@ -4,7 +4,7 @@
 //          beside this one; ../vrchat-api.hpp includes them all.
 // Covers:  vrchatapi/specification info.version 1.24.0 (OpenAPI 3.2.1): 791 schemas, 726 types here
 //          (75 request-body schemas used by a single operation are defined in that operation's tag
-//          header instead).
+//          header instead). The client-only response models are in vrchat-api/client.hpp.
 // Order:   JSON over HTTPS, UTF-8. Members hold decoded JSON values, in the spec's key order; each
 //          member comment starts with the JSON key in quotes. std::optional = the key may be
 //          absent; a key that may also be null says "may be null". Booleans are std::uint8_t (0/1,
