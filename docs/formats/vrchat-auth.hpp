@@ -27,9 +27,14 @@
 //          (sha256 936db781...), native exports ovr_* (Oculus Platform SDK);
 //          Android symbols: com.vrchat.mobile.playstore 2026.4.1p3-1939 libil2cpp.so (sha256 5974a0bd...)
 //          and base.apk classes.dex (com.vrchat.app.core.common.PlayIntegrityService, Google Play
-//          Integrity StandardIntegrityManager).
-// History: 2026-12-23 created; Quest (Oculus) and Android (Play Integrity) attestation legs added from the
-//          1956 and 1939 builds; desktop/iOS legs consolidated from the notes above.
+//          Integrity StandardIntegrityManager);
+//          iOS UnityFramework 2026.4.1 (sha256 4005f395..., Mach-O arm64; Il2CppInspector metadata.json for
+//          names/addresses + ADA --no-anal decompile): the NativeAppAPI native-shell bridge, the integrity
+//          bridge signatures (RVAs below) and the "ios" / auth-provider string constants.
+// History: 2026-12-23 created; Quest (Oculus) and Android (Play Integrity) legs added from the 1956 and 1939
+//          builds; desktop/iOS legs consolidated from the notes; then NativeAppAPI native-shell bridge, the
+//          RequestIntegrityToken/ReceiveIntegrityToken signatures, the confirmed "ios" platform literal and
+//          the auth-provider set added from the iOS UnityFramework decompile.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -55,8 +60,8 @@ enum class Platform : std::uint8_t {
                         // attestation provider, not by this value. [uncertain] that Quest sends "android"
                         // and not a Quest-only literal: not caught on the wire, inferred from Quest being
                         // an Android build grouped under the android content platform.
-    IOS,                // [uncertain] literal "ios": only "standalonewindows"/"android" surface as
-                        // constants; the iOS value is near-certain but uncaptured (join-sequence.md).
+    IOS,                // "ios" [confirmed string const in the iOS UnityFramework metadata, alongside
+                        // "standalonewindows" and "android"].
 };
 
 // Which app store the build came from (REST X-Store header). Decides the store SDK used for purchases and
@@ -89,6 +94,22 @@ enum class SecondFactor : std::uint8_t {
     Totp,      // "totp"     authenticator app
     Otp,       // "otp"      one-time recovery code
     EmailOtp,  // "emailotp" code mailed to the account address
+};
+
+// The platform account provider, as the native shell reports it (NativeAppAPI.GetAuthProviderFromNativeApp)
+// and as used for the native-link endpoints POST /auth/{provider}/... . Values are the literals present in
+// the iOS UnityFramework metadata [confirmed: string constants]; which one is active is set by the build.
+// Both "oculus" and "meta" appear (legacy Oculus vs Meta branding of the Quest provider).
+enum class AuthProvider : std::uint8_t {
+    Standalone,  // "standalonewindows"
+    Steam,       // "steam"
+    Oculus,      // "oculus"
+    Meta,        // "meta"
+    Viveport,    // "viveport" (HTC)
+    Google,      // "google"
+    Apple,       // "apple"
+    Android,     // "android"
+    Ios,         // "ios"
 };
 
 // =======================================================================================
@@ -130,14 +151,47 @@ enum class IntegritySubmission : std::uint8_t {
     Unknown,
 };
 
-// The cross-platform managed bridge. NativeAppAPI.RequestIntegrityToken(requestHash) asks the platform to
-// attest; ReceiveIntegrityToken(token) returns the signed token. requestHash binds the token to a server
-// challenge (on Android it is the Play Integrity StandardIntegrityTokenRequest.requestHash). Both values
-// are opaque platform blobs. [confirmed: managed signatures present on desktop/iOS/Quest/Android; token
-// contents are platform-defined and not decoded here.]
+// The cross-platform managed bridge (NativeAPI.NativeAppAPI), confirmed signatures from the iOS
+// UnityFramework (rev UnityFramework 2026.4.1 sha256 4005f395...):
+//   void RequestIntegrityToken(string requestHash, UniTaskCompletionSource<(bool ok, string token)>) @ 0x02F40C44
+//   void ReceiveIntegrityToken(string integrityToken)                                                @ 0x02F42834
+// VRChat calls RequestIntegrityToken with a server challenge (requestHash); the native shell mints the
+// platform token asynchronously and calls ReceiveIntegrityToken, completing the UniTask with (ok, token).
+// requestHash binds the token to the challenge (on Android it is the Play Integrity
+// StandardIntegrityTokenRequest.requestHash; on Quest the string argument to
+// ovr_DeviceApplicationIntegrity_GetAttestationToken). The token is then carried to VRChat under the name
+// "platform-integrity" with value field "integrityToken" [confirmed: both string literals present].
+// [uncertain] transport: "platform-integrity" is NOT one of the X-* request headers (see
+// BuildIdentityHeaders), so it is most likely a bare request header or a body/query field, not an X-
+// header; the submitting call was not decompiled. Token bodies are platform-signed blobs, not decoded here.
 struct IntegrityTokenBridge {
-    std::string request_hash;  // argument to RequestIntegrityToken; the challenge the token must cover
-    std::string token;         // returned by ReceiveIntegrityToken; platform-signed attestation blob
+    std::string request_hash;  // RequestIntegrityToken arg; the server challenge the token must cover
+    std::string token;         // ReceiveIntegrityToken arg (integrityToken); platform-signed attestation blob
+};
+
+// Mobile native-shell bridge. On mobile (iOS, Quest, Android) the native app that hosts Unity -- not the
+// managed REST layer -- owns the session: it signs the account in and HANDS the managed layer the auth
+// cookie and the provider. VRChat's managed code pulls them through NativeAPI.NativeAppAPI; the method
+// names are un-obfuscated in the iOS UnityFramework. On desktop a null implementation logs
+// "<name>() called but no native app API implementation is available" (there is no native shell).
+enum class NativeShellCall : std::uint8_t {
+    GetAuthCookieFromNativeApp,          // -> the authcookie_<uuid> the native shell already holds
+    GetAuthProviderFromNativeApp,        // -> an AuthProvider value (the store account used to sign in)
+    GetTwoFactorAuthCookieFromNativeApp, // -> the stored 2FA (twoFactorAuth) cookie
+    RequestIntegrityToken,               // managed -> native: mint the device/app integrity token (above)
+    ReceiveIntegrityToken,               // native -> managed: deliver the minted token
+    GetAnalyticsSessionId,               // telemetry session id from the shell
+    GetDeviceModel,                      // device model string
+    GetSDKDirectConnectionIP,            // SDK direct-connection IP
+    SetClientReady,                      // managed -> native: Unity is up
+    RequestScreenOrientation,
+    SetNativeLanguage,
+    ShareFile,
+    ExitToNativeApp,
+    ClientMessage,                       // native <-> managed message channel
+    ClientDisconnected,
+    TravelStarted, TravelFinished,       // join lifecycle callbacks to the shell
+    WorldLoadStarted, WorldLoadProgress, WorldLoadFinished,
 };
 
 // Quest-only attestation chain, in call order, Oculus Platform SDK native exports confirmed in the 1956
@@ -211,6 +265,10 @@ struct BuildIdentityHeaders {
                                       // desktop observation, [uncertain] on mobile)
     std::string x_store;              // "X-Store": a Store value above [uncertain] literals
     std::string x_vrc_client_framework; // "X-VRC-Client-Framework"
+    std::string x_sdk_version;        // "X-SDK-Version"
+    std::string x_vrc_auth_allow_roaming; // "X-VRC-Auth-Allow-Roaming": relax the auth token's source-IP
+                                      // binding (a token is normally usable only from the IP that minted it;
+                                      // the pipeline WS enforces this, vrchat-pipeline.hpp). [uncertain] exact semantics.
     std::string x_mac_address;        // "X-MacAddress": per-install hwid, 40 hex. SPEC-GAP derivation;
                                       // a stable random value is accepted (NOT the op 226 gate).
 };
