@@ -1818,6 +1818,8 @@ def site_page(info, all_shapes):
         notes.append(['body', esc(b)])
     pg['notes'] = notes
     in_spec = info['opid'] not in CLIENT_ORIGIN
+    if not in_spec:
+        pg['notInSpec'] = True
     src = [[SPEC_URL, f'operationId {info["opid"]} (v{SPEC_VER}, MIT)']] if in_spec else []
     if info['opid'] in CLIENT_CALLS:
         src.append(['tools/client_endpoints.yaml', f'{CLIENT_BUILD}, sha256 {client["build"]["sha256"]}...'])

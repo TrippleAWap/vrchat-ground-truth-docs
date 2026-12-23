@@ -10,7 +10,7 @@
   --line:#22242b; --line2:#2c2f37;
   --fg:#e7e7e4; --fg2:#a9aaa6; --fg3:#8d8f97; --fg4:#4a4d57;   /* fg4: borders and line numbers only */
   --acc:#f2b45a; --acc-soft:rgba(242,180,90,.13);
-  --unc:#f2b45a; --todo:#ef7a6c; --ok:#7fd39a; --c2s:#82c4ff; --s2c:#c3a6ff;
+  --unc:#f2b45a; --nospec:#5fd4c4; --nospec-soft:rgba(95,212,196,.13); --todo:#ef7a6c; --ok:#7fd39a; --c2s:#82c4ff; --s2c:#c3a6ff;
   --c-kw:#c792ea; --c-ty:#82c4ff; --c-num:#f78c6c; --c-str:#c3e88d; --c-com:#868b98; --c-at:#89ddff;
   --shade1:#d6d6d0; --shade2:#9c9d98;
   --shadow:0 20px 60px rgba(0,0,0,.55);
@@ -20,7 +20,7 @@
   --line:#e6e6e2; --line2:#d9d9d4;
   --fg:#1c1d1f; --fg2:#4d4f55; --fg3:#64666d; --fg4:#b4b6bb;
   --acc:#935600; --acc-soft:rgba(214,138,24,.14);
-  --unc:#935600; --todo:#b5382a; --ok:#227340; --c2s:#1b66b3; --s2c:#7547c4;
+  --unc:#935600; --nospec:#0d6b62; --nospec-soft:rgba(13,107,98,.11); --todo:#b5382a; --ok:#227340; --c2s:#1b66b3; --s2c:#7547c4;
   --c-kw:#8839c4; --c-ty:#1b66b3; --c-num:#b04417; --c-str:#366f15; --c-com:#696b73; --c-at:#096f86;
   --shade1:#1c1d1f; --shade2:#64666d;
   --shadow:0 20px 60px rgba(0,0,0,.18);
@@ -94,6 +94,10 @@ h1{overflow-wrap:anywhere}
 h1{font:600 32px/1.1 var(--mono);letter-spacing:-.02em}
 h1 .meth{color:var(--acc)}
 .kind{font:500 13px var(--ui);color:var(--fg3);padding-bottom:4px}
+.nospec{font:600 11px/1 var(--ui);color:var(--nospec);background:var(--nospec-soft);border:1px solid;border-radius:999px;padding:4px 8px;white-space:nowrap}
+.titlerow .nospec{margin-bottom:3px}
+.card .nospec{display:inline-block;margin-bottom:8px}
+.grp a .dot{width:7px;height:7px;border-radius:50%;background:var(--nospec);margin-left:8px;flex:none}
 .acts{margin-left:auto;display:flex;gap:8px}
 .btn{height:30px;border:1px solid var(--line2);border-radius:7px;display:inline-flex;align-items:center;gap:7px;padding:0 11px;font-size:12.5px;color:var(--fg2);background:var(--panel)}
 .btn.still{cursor:default}
@@ -1108,10 +1112,11 @@ let LASTCODE='';
 function copyBtn(){return `<button class="btn" data-copy>${ICON.copy}<span>Copy</span></button>`}
 
 /* ===================== page shell ===================== */
-function shell({crumb,title,kind,file,line,lead,facts,body,toc}){
+const noSpec=k=>PAGES[k]&&PAGES[k].notInSpec?'<span class="nospec" title="The community OpenAPI spec does not have this endpoint">Not in spec</span>':'';
+function shell({crumb,title,badge,kind,file,line,lead,facts,body,toc}){
  return `<div class="inner"><div class="col">
  <div class="crumbs">${crumb}</div>
- <div class="titlerow"><h1>${title}</h1><span class="kind">${esc(kind)}</span><div class="acts">${SITE.src?`<a class="btn" href="${esc(SITE.src+file+'#L'+line)}" target="_blank" rel="noopener" title="Header that holds this definition, on GitHub">${ICON.code}${esc(file)}:${line}</a>`:`<span class="btn still" title="Header that holds this definition">${ICON.code}${esc(file)}:${line}</span>`}</div></div>
+ <div class="titlerow"><h1>${title}</h1>${badge||''}<span class="kind">${esc(kind)}</span><div class="acts">${SITE.src?`<a class="btn" href="${esc(SITE.src+file+'#L'+line)}" target="_blank" rel="noopener" title="Header that holds this definition, on GitHub">${ICON.code}${esc(file)}:${line}</a>`:`<span class="btn still" title="Header that holds this definition">${ICON.code}${esc(file)}:${line}</span>`}</div></div>
  <p class="lead">${lead}</p>
  <div class="facts">${facts.map(([k,x])=>`<div><small>${esc(k)}</small><b title="${esc(x)}">${esc(x)}</b></div>`).join('')}</div>
  ${body}
@@ -1440,7 +1445,7 @@ function httpPage(key,view,sub){
  }
  const auth=p.headers.find(h=>h.n==='Authorization');
  return shell({crumb:`<a href="#/">Overview</a><span>/</span><a href="${groupHref(p.group)}">${esc(groupTitle(p.group))}</a><span>/</span><b>${esc(p.method+' '+p.path)}</b>`,
-  title:`<span class="meth">${p.method}</span> ${esc(p.path)}`,kind:`endpoint · ${p.body?'JSON':'no body'}`,file:p.file,line:p.line,lead:p.lead,
+  title:`<span class="meth">${p.method}</span> ${esc(p.path)}`,badge:noSpec(key),kind:`endpoint · ${p.body?'JSON':'no body'}`,file:p.file,line:p.line,lead:p.lead,
   facts:p.facts||[['Host',p.host],['Auth',auth?auth.v.split(' ')[0]+' token':'none'],['Body',p.body?'application/json':'none'],['Called by',p.rev.replace(/^[^+]*/,'')||p.rev],['Seen in',p.seen]],
   body:panel(tabs,view,key,right,body)+tail(p,key),toc:tocOf(p,'Endpoint')});
 }
@@ -1683,7 +1688,7 @@ function pageStats(k){
  const u=(p.unknown||[]).length;return [strip(p.lead).split('. ')[0],`${p.states.length} states · ${p.trs.length} transitions${u?` · ${u} unknown`:''}`,100*p.trs.length/(p.trs.length+u)];
 }
 function overview(){
- const card=k=>{const [txt,meta,pct]=pageStats(k);const t=txt.length>70?txt.slice(0,68)+'…':txt;return `<a class="card" href="#/${k}"><b>${esc(pageTitle(k))}</b><p>${esc(t)}</p><div class="bar"><i style="width:${Math.round(pct)}%"></i></div><small>${esc(meta)}</small></a>`};
+ const card=k=>{const [txt,meta,pct]=pageStats(k);const t=txt.length>70?txt.slice(0,68)+'…':txt;return `<a class="card" href="#/${k}"><b>${esc(pageTitle(k))}</b><p>${esc(t)}</p>${noSpec(k)}<div class="bar"><i style="width:${Math.round(pct)}%"></i></div><small>${esc(meta)}</small></a>`};
  const all=[...Object.entries(TYPES),...Object.entries(PAGES)];
  const fields=Object.values(TYPES).flatMap(t=>t.fields||[]).concat(Object.values(PAGES).filter(p=>p.kind==='http').flatMap(p=>[...(p.body?p.body.fields:[]),...Object.values(p.shapes||{}).flat()]));
  const conf=fields.filter(f=>!f.st).length;
@@ -1706,7 +1711,7 @@ function index(){
   if(t.fields)for(const f of norm(t))out.push({label:`${n}.${f.n}`,sub:shortType(f.t),href:`#/${n}/table/${f.n}`,grp:n});
   if(t.values)for(const v of t.values)out.push({label:`${n}.${v.n}`,sub:hex(BigInt.asUintN(PRIM[t.base].z*8,BigInt(v.v)),PRIM[t.base].z*2),href:`#/${n}/table/${v.n}`,grp:n});}
  for(const [k,p] of Object.entries(PAGES)){
-  out.push({label:p.title,sub:{http:'endpoint',ws:'WebSocket',sm:'state machine'}[p.kind],href:`#/${k}`,grp:groupTitle(p.group)});
+  out.push({label:p.title,sub:{http:'endpoint',ws:'WebSocket',sm:'state machine'}[p.kind],mark:noSpec(k),href:`#/${k}`,grp:groupTitle(p.group)});
   if(p.kind==='http'){for(const r of p.resp)out.push({label:`${p.path} ${r.code} ${r.name||r.shape||r.text}`,sub:'response',href:`#/${k}/responses/${r.code}`,grp:p.title});
    for(const n of shapeNames(p))out.push({label:n,sub:'JSON',href:`#/${k}/${p.body&&p.body.name===n?'request':'responses/'+(p.resp.find(r=>r.shape===n)||{}).code}`,grp:p.title})}
   if(p.kind==='ws')for(const m of p.msgs)out.push({label:`${opHex(p,m.op)} ${m.todo?'unknown':m.n}`,sub:m.dir==='c'?'C → S':'S → C',href:`#/${k}/messages`,grp:p.title});
@@ -1725,7 +1730,7 @@ function revealInSidebar(){
 }
 function sidebar(cur){
  const lab=k=>TYPES[k]?[k,TYPES[k].kind==='struct'?(allFixed(TYPES[k])?hex(sizeOf(TYPES[k])):'var'):TYPES[k].base]:[PAGES[k].title,''];
- $('#side').innerHTML=`<div class="grp"><a href="#/" class="${!cur?'on':''}">Overview</a></div>`+GROUPS.map(([g,t,items])=>`<div class="grp"><h6>${esc(t)}</h6>${items.map(k=>{const [n,i]=lab(k);return `<a href="#/${k}" class="${k===cur?'on':''} ${PAGES[k]&&PAGES[k].kind==='http'?'m':''}"${k===cur?' aria-current="page"':''} title="${esc(n)}"><span>${esc(n)}</span><i>${i}</i></a>`}).join('')}</div>`).join('');
+ $('#side').innerHTML=`<div class="grp"><a href="#/" class="${!cur?'on':''}">Overview</a></div>`+GROUPS.map(([g,t,items])=>`<div class="grp"><h6>${esc(t)}</h6>${items.map(k=>{const [n,i]=lab(k);return `<a href="#/${k}" class="${k===cur?'on':''} ${PAGES[k]&&PAGES[k].kind==='http'?'m':''}"${k===cur?' aria-current="page"':''} title="${esc(n)}"><span>${esc(n)}</span>${noSpec(k)?'<i class="dot" title="Not in the community spec"></i>':`<i>${i}</i>`}</a>`}).join('')}</div>`).join('');
  const grp=cur?(TYPES[cur]||PAGES[cur]).group:null;
  $('#nav').innerHTML=NAV.map(([l,k])=>`<a href="#/${k}" class="${(k===''&&!cur)||(k&&(TYPES[k]||PAGES[k]).group===grp)?'on':''}">${esc(l)}</a>`).join('');
 }
@@ -1785,7 +1790,7 @@ function renderPal(){
  const score=e=>{const l=e.label.toLowerCase();if(!q)return 1;if(l===q)return 100;if(l.startsWith(q))return 50;const i=l.indexOf(q);if(i>=0)return 30-i/100;let j=0;for(const ch of l)if(ch===q[j])j++;return j===q.length?5:0};
  palRes=IDX.map(e=>[score(e),e]).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,40).map(x=>x[1]);
  palSel=Math.min(palSel,Math.max(0,palRes.length-1));
- $('#res').innerHTML=palRes.length?palRes.map((e,i)=>`<a role="option" id="opt-${i}" aria-selected="${i===palSel}" class="${i===palSel?'on':''}" data-i="${i}"><b>${esc(e.label)}</b><span>${esc(e.sub||'')}</span><small>${esc(e.grp)}</small></a>`).join(''):'<div class="empty">Nothing matches. Try a field name, an opcode like 0x0101, or an RVA.</div>';
+ $('#res').innerHTML=palRes.length?palRes.map((e,i)=>`<a role="option" id="opt-${i}" aria-selected="${i===palSel}" class="${i===palSel?'on':''}" data-i="${i}"><b>${esc(e.label)}</b><span>${esc(e.sub||'')}</span>${e.mark||''}<small>${esc(e.grp)}</small></a>`).join(''):'<div class="empty">Nothing matches. Try a field name, an opcode like 0x0101, or an RVA.</div>';
  $('#q').setAttribute('aria-activedescendant',palRes.length?'opt-'+palSel:'');
  $('#res').querySelectorAll('a').forEach(a=>{a.addEventListener('mousemove',()=>{palSel=+a.dataset.i;$('#res').querySelectorAll('a').forEach((b,j)=>b.classList.toggle('on',j===palSel))});a.addEventListener('click',()=>go(palRes[+a.dataset.i]))});
 }
