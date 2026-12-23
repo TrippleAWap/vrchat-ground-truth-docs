@@ -43,7 +43,8 @@ new source.
 | [`photon-transport.hpp`](photon-transport.hpp) | `photon_transport` | eNet-style reliable UDP: datagram header, commands, fragmentation, Init handshake, encryption envelope |
 | [`photon-serialization.hpp`](photon-serialization.hpp) | `photon_ser` | Protocol16 and Protocol18 value encodings, type codes, custom types |
 | [`photon-messages.hpp`](photon-messages.hpp) | `photon_msg` | OperationRequest / OperationResponse / Event bodies, every Photon code enum, per-operation parameter sets |
-| [`vrchat-movement.hpp`](vrchat-movement.hpp) | `vrc_movement` | Movement, IK and avatar-parameter bit packing; the object-sync header |
+| [`vrchat-movement.hpp`](vrchat-movement.hpp) | `vrc_movement` | Movement and IK bit packing (event 12); the headers of the serializer events |
+| [`vrchat-flatbuffers.hpp`](vrchat-flatbuffers.hpp) | `vrc_fb` | The 8-bit and 32-bit FlatBuffers schemas behind those headers: object state, Udon values, PhysBones, player data, world state |
 | [`vrchat-events.hpp`](vrchat-events.hpp) | `vrc_events` | VRChat event codes and their payloads, moderation, player properties |
 | [`unity-assetbundle.hpp`](unity-assetbundle.hpp) | `unityfs` | UnityFS bundles, SerializedFile, TypeTree, the main asset classes |
 | [`vrchat-eac.hpp`](vrchat-eac.hpp) | `vrc_eac` | EasyAntiCheat relay over Photon event 66: blob prefix, command framing, the session state machine |
@@ -54,7 +55,7 @@ new source.
 
 A higher layer `#include`s the lower one when it uses its types
 (`photon-messages.hpp` → `photon-transport.hpp`, `vrchat-events.hpp` →
-`vrchat-movement.hpp`) instead of redefining them.
+`vrchat-flatbuffers.hpp` → `vrchat-movement.hpp`) instead of redefining them.
 
 ## Status markers
 

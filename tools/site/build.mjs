@@ -27,6 +27,7 @@ const HEADERS = [
   {file: 'photon-messages.hpp', ns: 'photon_msg', group: 'photon-messages', title: 'Photon messages', anchor: 'PhotonEnvelope'},
   {file: 'vrchat-events.hpp', ns: 'vrc_events', group: 'vrchat-events', title: 'VRChat events', anchor: 'VrcEventCode'},
   {file: 'vrchat-movement.hpp', ns: 'vrc_movement', group: 'vrchat-movement', title: 'VRChat movement', anchor: 'VrcMovePayload'},
+  {file: 'vrchat-flatbuffers.hpp', ns: 'vrc_fb', group: 'vrchat-flatbuffers', title: 'VRChat FlatBuffers', anchor: 'Fb8SerializedObjects'},
   {file: 'vrchat-eac.hpp', ns: 'vrc_eac', group: 'vrchat-eac', title: 'EasyAntiCheat relay', anchor: 'eac-session'},
   {file: 'vrchat-join.hpp', ns: 'vrc_join', group: 'vrchat-join', title: 'Join sequence', anchor: 'join'},
   {file: 'vrchat-osc.hpp', ns: 'vrc_osc', group: 'vrchat-osc', title: 'OSC', anchor: 'OscMessage'},
@@ -137,7 +138,7 @@ function splitLead(lines) {
     if (!s) continue;
     if (/^https?:\/\/\S+$/.test(s)) { src.push([s, '']); continue; }
     const parts = s.split(/;\s+/);
-    if (parts.every(p => /^(docs\/|captures\/|[\w.-]+\.md\b|retail client capture|retail capture)/.test(p))) {
+    if (parts.every(p => /^(docs\/|captures\/|[\w.-]+\.md\b|retail client capture|retail capture|rev |client (enum|struct|table|union)s? )/.test(p))) {
       for (const p of parts) src.push([p.replace(/[;,.]$/, ''), '']);
       if (lead.length) lead[lead.length - 1] = lead[lead.length - 1].replace(/\s*[;,]\s*$/, '.');   // the sentence ended at the refs
       continue;
@@ -307,7 +308,7 @@ function layoutMember(f, prev, text) {
   return {raw: 'type not supported by the site model'};
 }
 
-function cppText(q) { return q.replace(/\b(std|photon_transport|photon_msg|photon_ser|vrc_events|vrc_movement|vrc_eac|vrc_join|vrc_osc|vrc_pipeline|unityfs)::/g, m => m === 'std::' ? 'std::' : ''); }
+function cppText(q) { return q.replace(/\b(std|photon_transport|photon_msg|photon_ser|vrc_events|vrc_movement|vrc_fb|vrc_eac|vrc_join|vrc_osc|vrc_pipeline|unityfs)::/g, m => m === 'std::' ? 'std::' : ''); }
 function verOf(text) {
   const V = String.raw`(?:archive v\d+|v\d+|CURRENT|HIST-\d+|R\d|Unity [\d.]+\w*|build \d+|\d{4}(?:\.\d+)*)`;
   const m = new RegExp(String.raw`\b((?:since|through) ${V}(?:,? through ${V})?)`).exec(text);
@@ -403,7 +404,10 @@ function structEntry(r, h, section) {
   let lead = leadText || `Structure in <code>${esc(h.file)}</code>.`;
   if (consts) lead += ' <b>Not a byte layout:</b> a table of constants; each description starts with the value. Offsets and generated readers only reflect the C++ member order.';
   else if (cls === 'model') lead += ' <b>Not a byte layout:</b> the members are ' + (
-    /TypeTree|Unity|class \d/.test(r.lead.join(' ') + section) ? 'TypeTree fields found by name' :
+    /TypeTree|Unity\b|class \d/.test(r.lead.join(' ') + section) ? 'TypeTree fields found by name' :
+    r.fields.some(f => /^slot \d/.test(memberText(f))) ? 'FlatBuffers table fields found by slot' :
+    r.fields.every(f => /^tag = /.test(memberText(f))) ? 'alternatives selected by a tag' :
+    /from the last byte/.test(r.lead.join(' ')) ? 'read from the last byte backwards' :
     r.fields.some(f => /^"/.test(memberText(f))) ? 'JSON keys' :
     r.fields.some(f => /^query |^Sec-|^"Host/.test(memberText(f))) ? 'request parts' : 'entries looked up by key or index') +
     ', so each is shown as raw bytes and the generated readers do not decode them.';

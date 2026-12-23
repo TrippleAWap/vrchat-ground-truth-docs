@@ -30,9 +30,10 @@ mark (`vrchat-movement.hpp`, for example).
 | `photon-transport.hpp` | 47 | 3 | 17 | 19 |
 | `unity-assetbundle.hpp` | 85 | 0 | 40 | 29 |
 | `vrchat-eac.hpp` | 8 | 7 | 4 | 3 |
-| `vrchat-events.hpp` | 63 | 5 | 174 | 51 |
+| `vrchat-events.hpp` | 64 | 6 | 158 | 44 |
+| `vrchat-flatbuffers.hpp` | 51 | 0 | 18 | 8 |
 | `vrchat-join.hpp` | 16 | 2 | 18 | 8 |
-| `vrchat-movement.hpp` | 19 | 0 | 36 | 54 |
+| `vrchat-movement.hpp` | 29 | 0 | 13 | 9 |
 | `vrchat-osc.hpp` | 19 | 3 | 13 | 27 |
 | `vrchat-pipeline.hpp` | 33 | 0 | 12 | 6 |
 
@@ -40,7 +41,8 @@ REST API: 336 operations. 14 name the capture they were seen in, 15 were listed 
 <!-- coverage:end -->
 
 Known weak spots: no retail pipeline WebSocket frame has been captured, value
-serialization has no captured example, and the movement/IK body is not decoded.
+serialization has no captured example, and most FlatBuffers tables
+(`vrchat-flatbuffers.hpp`) are known from the client's code, not from traffic.
 
 ## Related documentation
 

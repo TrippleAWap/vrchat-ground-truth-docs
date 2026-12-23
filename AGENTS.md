@@ -28,7 +28,8 @@ isn't, fix the header and cite the new source.
 | `photon-transport.hpp` | `photon_transport` | eNet-style UDP: datagrams, commands, fragmentation, Init, CRC, encryption envelopes |
 | `photon-serialization.hpp` | `photon_ser` | Protocol16 / Protocol18 value encoding, type codes, custom types |
 | `photon-messages.hpp` | `photon_msg` | Operation request/response/event bodies, every Photon code enum, per-operation parameter sets |
-| `vrchat-movement.hpp` | `vrc_movement` | Movement, IK and avatar-parameter payloads, object-sync header |
+| `vrchat-movement.hpp` | `vrc_movement` | Movement and IK (event 12), headers of the serializer events, packed pose structs |
+| `vrchat-flatbuffers.hpp` | `vrc_fb` | VRChat's 8-bit and 32-bit FlatBuffers schemas: object state, Udon values, PhysBones, player data, world state |
 | `vrchat-events.hpp` | `vrc_events` | VRChat event codes (`VrcEventCode`) and payloads, moderation, player and room properties |
 | `vrchat-eac.hpp` | `vrc_eac` | EasyAntiCheat messages carried over Photon (event 66) and the EAC session state machine |
 | `vrchat-join.hpp` | `vrc_join` | State machines: Photon connection, datagram cipher, the whole join (`kJoinTransitions`), the join-failure table |
@@ -39,7 +40,7 @@ isn't, fix the header and cite the new source.
 
 Higher layers `#include` lower ones and never redefine their types:
 `photon-messages` includes `photon-transport`; `vrchat-events` includes
-`vrchat-movement`; `vrchat-eac` and `vrchat-join` include the Photon/VRChat
+`vrchat-flatbuffers`, which includes `vrchat-movement`; `vrchat-eac` and `vrchat-join` include the Photon/VRChat
 headers they use.
 
 ## Finding a fact

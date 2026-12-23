@@ -9,8 +9,9 @@
 //          captures, Photon Realtime v5) and HIST-2021 (PUN era). `since`/`through` name an
 //          era, or a VRChat build number where one is known. Current layouts keep the base
 //          name; HIST-2021 layouts that differ are `<Name>V1` (`through HIST-2021`).
-//          Out of scope: the movement, IK and avatar-parameter layouts (events 7, 12, 13 and
-//          the bodies after the sync header of 14/16/17: vrchat-movement.hpp), avatar bundle
+//          Facts marked `rev UnityFramework+0x...` are from the iOS client 2026.4.1.
+//          Out of scope: movement and the serializer-event headers (vrchat-movement.hpp), the
+//          FlatBuffers that follow those headers (vrchat-flatbuffers.hpp), avatar bundle
 //          contents (unity-assetbundle.hpp), EasyAntiCheat (event 66, listed as opaque).
 // Order:   byte[] payloads (events 1, 6, 10, 11, the sync header of 7/14/16/17, the event-74
 //          vectors) are VRChat-defined: little-endian, two's complement, unaligned, offsets
@@ -33,19 +34,29 @@
 //          capture"), third-party readers named in vrchat-photon.md (VRCX, VoxTrace,
 //          OptoCloud, XanotyPhoton, Harmonyasha); docs/protocol/captures/op231-op226-flow-2026-12-07.md;
 //          docs/protocol/photon-wire-reference-2026-12-06.md (in-world inventory);
-//          docs/protocol/vrchat-movement-avatars.md §2 (avatarDict).
+//          docs/protocol/vrchat-movement-avatars.md §2 (avatarDict); UnityFramework of the iOS
+//          client 2026.4.1 (bundle version 2026.4.10100, sha256 4005f3950c7be108..., RVA = file offset).
 // Notes:   Layering: UDP datagram (photon-transport.hpp: eNet command, GCM datagram encryption)
 //          -> Photon message F3 <type> (photon-messages.hpp, photon-serialization.hpp) ->
 //          out: OperationRequest op 253 RaiseEvent (VrcRaiseEventRequest): 244 Code = VRChat
 //          event code (VrcEventCode), 245 Data = payload (one struct per event), 252 / 246 / 247
 //          = targets, receiver group, cache; in: EventData, Code = VRChat event code
 //          (VrcEventDataEnvelope): 245 Data = payload, 254 = sender actor (0 = server).
-//          Payload families: byte[] with LE header: 1 voice, 6 RPC, 10 Udon scene sync, 11 Udon
-//          player sync, 14/16/17 object sync (header here, body in vrchat-movement.hpp), 7/12/13
-//          (vrchat-movement.hpp). Dictionary<byte,object>: 18 Udon RPC, 33 moderation, 34 rate
+//          Payload families: byte[] with LE header: 1 voice, 6 RPC, 12 movement
+//          (vrchat-movement.hpp), 7/9/10/11/13/14/15/16/17/61 object state (headers in
+//          vrchat-movement.hpp, FlatBuffers in vrchat-flatbuffers.hpp). Dictionary<byte,object>: 18 Udon RPC, 33 moderation, 34 rate
 //          limits, 74 world objects, 76 emoji. Hashtable: 42 user state, 202 instantiate.
 //          object[]: 24/25 snapshot chunks, 51, 53, 70, 71. Scalar or none: 2 string, 3/5/20
 //          none, 8 bool, 22 int[2], 35 null, 40 short, 43 string, 44 byte.
+//          Serializer events: one client component sends the state of every networked object and picks the
+//          code from the object, not from its content (rev UnityFramework+0x16908B4):
+//            player: 12 (its own format) / 13 (32-bit FlatBuffer);
+//            object with an UdonBehaviour: 10 manual / 17 continuous sync (8-bit), 11 (32-bit);
+//            the same on a player object (PlayerObject): 61 manual / 14 continuous (8-bit), 15 (32-bit);
+//            other objects: 7 or 16 (8-bit), 9 (32-bit). 16 and one path to 7 belong to a separate
+//            mode of the serializer; [uncertain] sparse.
+//          Codes the 2026.4.1 client has constants for that no source here explains: 0, 15 (see above),
+//          27, 29, 30, 52, 61 (see above), 72, 77, 78, 197, 198, 199.
 //          Join: op 231 -> op 226 #1 -> op 226 #2 -> post-join raises 34, 202, 3. Op 231 param 216
 //          is VrcAuthQueryString; op 226 #2 is VrcJoinGameRequest, whose 248 is VrcGameProperties
 //          (VrcGamePropertyKey) and 249 VrcPlayerPropertiesSent; peers later see
@@ -62,10 +73,10 @@
 //          payload; the doc misread trailing bytes.
 //          Event 24: the retail chunk starts 1F 8B: gzip, like 25 (vrchat-photon.md §6.10 lists
 //          it as TODO).
-//          Event 11: older notes say network id, message id, chunk counter; the retail frame shows
-//          i32 networkId then a value equal to the concurrent event-17 server time
-//          (photon-deep-events.md:147).
-//          Event 23 is raised by retail with 246 = 1 and object[] { int[] [] }; listed as Unknown23.
+//          Event 11: older notes say network id, message id, chunk counter. It is network id, server
+//          time, u8 slice index, u8 slice count (vrc_movement::VrcMoveBunchHeader).
+//          Event 23 is raised by retail with 246 = 1 and object[] { int[] [] }. The client raises it just
+//          before the event-25 world state, from its list of PhotonViews.
 //          modTag: CURRENT clients send modTag = false, so the key is present for every player
 //          and its presence alone would flag everyone; the HIST-2021 VRCX heuristic does not carry
 //          over. Player properties: vrchat-photon.md §4.1 lists useImpostorAsFallback = True and
@@ -76,15 +87,14 @@
 // TODO:    open questions:
 //          1. Event 33/20 reply key 12: meaning.
 //          2. Event 60 server -> client i32[][]: inner meaning.
-//          3. Event 24 FlatBuffers schema.
-//          4. Event 11: second header field and chunking fields.
-//          5. Event 23 purpose; codes 21, 26, 28, 67.
+//          3. Event 24: whether it carries vrc_fb::Fb32WorldMetadata like event 25.
+//          4. What selects event 7 or 16 for objects without Udon.
+//          5. Event 23: which views it lists; codes 21, 26, 28, 67.
 //          6. Game properties 3-7: meaning.
 //          7. Event 1 CURRENT field widths and byte order are inferred.
 //          8. Event 6 CURRENT 26-byte header layout.
 //          9. Event 8 outgoing table: record widths, compressed/plain discriminator, compression.
-//          10. Event 18: entry-point hash function, key 255, key-4 FlatBuffers schema, and the
-//              wire form of > 1024 B splitting.
+//          10. Event 18: key 255, which the 2026.4.1 client neither sends nor reads.
 //          11. Event 34 CURRENT value unit (cooldown ms vs events/s).
 //          12. Event 4 payload type, event 51 fields 1-2, event 53 element 0, event 74 keys
 //              7/8/9/11, event 40 CURRENT meaning.
@@ -95,7 +105,11 @@
 //              list-form event are known only as decoded values (photon-deep-events.md §2 has the
 //              202 values); their raw bytes are not recorded under docs/protocol/, so there is no
 //              byte example for them. Record the frames (redacted) to restore those examples.
-// History: 2026-12-22 added UdonNetworkLimits (official Creator Docs limits, until now only in the notes)
+// History: 2026-12-22 from the iOS 2026.4.1 client: event 18 keys 3 and 5 (key 3 is a component index, not an
+//                     argument count), name hash (Fletcher-32) and splitting; event 11 is a 10-byte header
+//                     (was 8); events 15 and 61 added; meaning of 7/9/10/11/14/16/17 by object type; user
+//                     record flags 0x80..0x1000 and 0x20 = profile banner; event 74 kinds 3, 6, 7 and ops 2, 3
+//          2026-12-22 added UdonNetworkLimits (official Creator Docs limits, until now only in the notes)
 //          2026-12-21 moved the overview and open questions of vrchat-events.md into Notes and TODO
 //          (the .md page is deleted; the docs site renders this header)
 //          2026-12-21 VrcJoinGameRequest members put in wire order (255, 215, 249, 250, 248, 241, 232,
@@ -118,7 +132,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
-#include "vrchat-movement.hpp"  // lower layer: sync header, vector types
+#include "vrchat-movement.hpp"    // lower layer: sync headers, vector types
+#include "vrchat-flatbuffers.hpp" // lower layer: object-state and event-argument tables
 
 namespace vrc_events {
 
@@ -139,21 +154,22 @@ enum class VrcEventCode : std::uint8_t {
     MasterSync            = 4,   // S->C. [uncertain] "Master sync"; VRCX treats it as master changed. Payload type TODO
     DataSyncRequest       = 5,   // both: raised with param 252 = [master], received per photon-deep-events.md. Empty event aimed at the master
     Rpc                   = 6,   // both. RPC trigger, byte[]; VrcRpc. [uncertain] 26-byte header unknown
-    UnreliableObjectSync  = 7,   // both. Unreliable object sync (drones, can carry movement); layout in vrchat-movement.hpp
+    UnreliableObjectSync  = 7,   // both. State of an object without Udon, 8-bit FlatBuffer; vrc_movement::VrcMoveObjectSyncPayload. Older notes: drones, can carry movement
     Interest              = 8,   // both. Interest management; VrcInterestPayload. [uncertain] reason not recorded on the source page
-    ReliableSerialization = 9,   // [uncertain] through HIST-2021; not seen in CURRENT captures
-    UdonSceneSync         = 10,  // both. Udon sync of scene objects; VrcUdonSceneSync
-    UdonPlayerSync        = 11,  // both. Udon sync of player objects (chunked FlatBuffers); VrcUdonPlayerSync. [uncertain] layout from one retail frame
-    Movement              = 12,  // both. Player movement / IK; layout in vrchat-movement.hpp
-    AvatarParameters      = 13,  // both. Avatar parameter sync (~20 Hz); layout in vrchat-movement.hpp
-    Props                 = 14,  // both. Props (like 7); vrc_movement::VrcMoveObjectSyncPayload. [uncertain] reason not recorded on the source page
-    ObjectSync            = 16,  // both. Object sync; vrc_movement::VrcMoveObjectSyncPayload. [uncertain] reason not recorded on the source page
-    Pickup                = 17,  // both. VRCPickup sync (retail capture); vrc_movement::VrcMoveObjectSyncPayload
+    ReliableSerialization = 9,   // both. State of an object without Udon, 32-bit FlatBuffer; vrc_movement::VrcMoveBunchPayload. Not seen in CURRENT captures; the 2026.4.1 client still sends it
+    UdonSceneSync         = 10,  // both. Udon object with manual sync, 8-bit FlatBuffer; VrcUdonSceneSync
+    UdonPlayerSync        = 11,  // both. Udon object whose state needs the 32-bit FlatBuffer, in slices; VrcUdonPlayerSync. NOT player objects: those use 14, 15 and 61
+    Movement              = 12,  // both. Player movement / IK; vrc_movement::VrcMovePayload
+    AvatarParameters      = 13,  // both. Player state in a 32-bit FlatBuffer (avatar parameters, PhysBones, stations, player data), ~20 Hz; vrc_movement::VrcMoveBunchPayload
+    Props                 = 14,  // both. Udon on a player object, continuous sync, 8-bit FlatBuffer; vrc_movement::VrcMoveObjectSyncPayload. Older notes call it props
+    PlayerObjectSync32    = 15,  // both. Udon on a player object, 32-bit FlatBuffer; vrc_movement::VrcMoveBunchPayload. Name is ours; not captured
+    ObjectSync            = 16,  // both. State of an object without Udon, 8-bit FlatBuffer; vrc_movement::VrcMoveObjectSyncPayload. [uncertain] what separates it from 7
+    Pickup                = 17,  // both. Udon object with continuous sync, 8-bit FlatBuffer, such as a synced VRCPickup (retail capture); vrc_movement::VrcMoveObjectSyncPayload
     UdonRpc               = 18,  // both. Udon network event; VrcUdonRpc
     JoinWorld             = 20,  // S->C. "Join world", sender 0, no payload
     Unknown21             = 21,  // TODO seen in captures, purpose and payload unknown (docs/protocol/vrchat-photon.md:350)
     TakeOwnership         = 22,  // both. [viewId, newOwner]; VrcTakeOwnership
-    Unknown23             = 23,  // C->S. TODO purpose; seen outgoing in a retail capture: 246 = 1 (All), payload object[] { IntArray [] }
+    Unknown23             = 23,  // C->S. Raised just before the world state (25); 246 = 1 (All), payload object[] { IntArray }: [uncertain] view ids, taken from the client's PhotonView list
     SnapshotIn            = 24,  // S->C. Instance snapshot chunk; VrcSnapshotChunkIn
     SnapshotOut           = 25,  // C->S. Snapshot chunk; VrcSnapshotChunkOut
     Unknown26             = 26,  // TODO seen in captures, purpose unknown (docs/protocol/vrchat-photon.md:350)
@@ -169,6 +185,7 @@ enum class VrcEventCode : std::uint8_t {
     OnLoaded              = 51,  // S->C. "OnLoaded?" [viewId, bool, Dictionary[]], sender 0; VrcOnLoaded. [uncertain] name has a question mark in the source
     StorePurchase         = 53,  // S->C. Store purchase notice; VrcStorePurchase. [uncertain] one sample
     PhysBonesPermissions  = 60,  // both. Who may touch the sender's PhysBones (retail capture); VrcPhysBonesPermissions
+    PlayerObjectManual    = 61,  // both. Udon on a player object, manual sync, 8-bit FlatBuffer; vrc_movement::VrcMoveObjectSyncPayload. Name is ours; not captured
     AntiCheat             = 66,  // both. EAC message relay (EOS AntiCheat blob in 245): vrchat-eac.hpp. In-world only, desktop only;
                                  // S->C 168x in the wire-reference inventory, 66 x213 in a VoxTrace idle session
     Unknown67             = 67,  // TODO labelled "AppId" by one source, payload unknown (docs/protocol/vrchat-photon.md:363)
@@ -266,17 +283,23 @@ enum class VrcModerationKey : std::uint8_t {
     Substitutions = 14, // Hashtable placeholder name -> value for templated messages
 };
 
-// Bit mask. Event 40 payload (a Photon Short). HIST-2021 meaning; CURRENT listed only as
-// "avatar refresh?". All bits [uncertain]: HIST-2021 source only.
-// docs/protocol/vrchat-photon.md §6.9 (OptoCloud)
+// Bit mask. Event 40 payload (a Photon Short). The values and names are the client's own;
+// [uncertain] that CURRENT event 40 still carries them (listed only as "avatar refresh?").
+// client enum (name obfuscated), iOS 2026.4.1; docs/protocol/vrchat-photon.md §6.9 (OptoCloud, 0x01..0x40)
 enum class VrcUserRecordFlags : std::uint16_t {
-    AVATAR               = 0x01, // [uncertain] avatar changed
-    FALLBACK_AVATAR      = 0x02, // [uncertain] fallback avatar changed
-    USER_ICON            = 0x04, // [uncertain] user icon changed
-    STATUS               = 0x08, // [uncertain] status changed
-    ALLOW_AVATAR_COPYING = 0x10, // [uncertain] avatar-cloning setting changed
-    PROFILE_PICTURE      = 0x20, // [uncertain] profile picture changed
-    BIO                  = 0x40, // [uncertain] bio changed
+    AVATAR                  = 0x0001,
+    FALLBACK_AVATAR         = 0x0002,
+    USER_ICON               = 0x0004,
+    STATUS                  = 0x0008,
+    ALLOW_AVATAR_COPYING    = 0x0010,
+    PROFILE_BANNER          = 0x0020, // through HIST-2021: profile picture
+    BIO                     = 0x0040,
+    BIO_LINKS               = 0x0080,
+    TAGS                    = 0x0100,
+    PRONOUNS                = 0x0200,
+    AGE_VERIFICATION_STATUS = 0x0400,
+    AVATAR_LOOK             = 0x0800,
+    PROFILE_DECORATIONS     = 0x1000,
 };
 
 // Event 8 param 245 form, selected by its Protocol18 value type. Values are the Protocol18
@@ -289,28 +312,34 @@ enum class VrcInterestForm : std::uint8_t {
 };
 
 // Event 74 key 0; an obfuscated enum when outgoing, serialized as its integer.
-// [uncertain] values other than Portal: from the third-party table in
-// docs/protocol/vrchat-photon.md §6.13 (Harmonyasha Event74.md), not from a repo capture.
-// docs/protocol/vrchat-photon.md §6.13
+// The iOS 2026.4.1 client has 0, 3..8, 10 and 11; 1, 2 and 9 are from a third-party table
+// (Harmonyasha Event74.md).
+// client enum (name obfuscated), iOS 2026.4.1; docs/protocol/vrchat-photon.md §6.13
 enum class VrcWorldObjectKind : std::uint8_t {
     Portal                  = 0,  // portal; key 2 is the owner usr_..., keys 132-135 world data
-    AvatarPedestal          = 1,  // [uncertain] avatar pedestal (key 2 = file_...)
-    GiftDrop                = 2,  // [uncertain] VRC+ gift drop; also the legacy sticker id
-    Print                   = 4,  // [uncertain] print (key 128 = prnt_...)
-    DroneBody               = 5,  // [uncertain] drone body
-    DroneControllerOrCamera = 6,  // [uncertain] drone controller / camera
-    Sticker                 = 8,  // [uncertain] sticker (key 131 short-lived token)
-    InventoryPropOld        = 9,  // [uncertain] inventory prop, old form
-    WarpEffect              = 10, // [uncertain] warp effect (key 130 token)
-    InventoryProp           = 11, // [uncertain] inventory prop, current form
+    AvatarPedestal          = 1,  // [uncertain] avatar pedestal (key 2 = file_...); not in 2026.4.1
+    GiftDrop                = 2,  // [uncertain] VRC+ gift drop; also the legacy sticker id; not in 2026.4.1
+    GiftDisplay             = 3,  // gift display
+    Print                   = 4,  // print (key 128 = prnt_...)
+    DroneBody               = 5,  // client name Drone
+    DroneControllerOrCamera = 6,  // client name UserCameraIndicator; third-party table: drone controller / camera
+    Share                   = 7,  // [uncertain] sharing pedestal (client name Share)
+    Sticker                 = 8,  // sticker (key 131 short-lived token)
+    InventoryPropOld        = 9,  // [uncertain] inventory prop, old form; not in 2026.4.1
+    WarpEffect              = 10, // warp effect (key 130 token)
+    InventoryProp           = 11, // client name Prop
 };
 
-// Event 74 key 1.
-// docs/protocol/vrchat-photon.md §6.13
+// Event 74 key 1. 0..3 are common to all kinds; from 128 on the meaning depends on the kind.
+// client enums, one per kind (names obfuscated), iOS 2026.4.1; docs/protocol/vrchat-photon.md §6.13
 enum class VrcWorldObjectOp : std::uint8_t {
-    Create  = 0,   // create object
-    Destroy = 1,   // [uncertain] destroy object; third-party table only
-    Event   = 128, // [uncertain] event on an existing object; third-party table only
+    Create         = 0,   // create object
+    Destroy        = 1,   // destroy object
+    Update         = 2,
+    RequestFailure = 3,   // not every kind has it
+    Event          = 128, // print: Print; portal: PortalEntered; others: Consume, Direct, IndicatorAction or Unique (kind not known)
+    Event129       = 129, // print: Save; portal: CreateStaticPortal; another kind: SetupNetworkMetadata
+    Event130       = 130, // print: UpdateNote
 };
 
 // Event 70, element [0]. Read by VRCX. All values [uncertain]: VRCX only; event 70 vs 74
@@ -594,8 +623,9 @@ struct VrcRpcV1 {
     std::vector<std::uint8_t> parameter_bytes;  // BE i16 byte length, then raw parameter bytes
 };
 
-// Events 7, 14, 16, 17 (byte[]) share one header: vrc_movement::VrcMoveObjectSyncHeader
+// Events 7, 14, 16, 17, 61 (byte[]) share one header: vrc_movement::VrcMoveObjectSyncHeader
 // (view_id, server_time), then the body; the whole record is vrc_movement::VrcMoveObjectSyncPayload.
+// Events 9, 13, 15 use vrc_movement::VrcMoveBunchPayload.
 // docs/protocol/vrchat-photon.md §6.4, §1.2; docs/protocol/photon-deep-events.md §1.3
 
 // VRChat's published limits on Udon traffic (events 10, 11 and 18). The docs
@@ -619,20 +649,23 @@ struct UdonNetworkLimits {
 };
 inline constexpr UdonNetworkLimits kUdonNetworkLimits{11, 18, 280496, 200, 8, 16384, 1024, 5, 100, 100};
 
-// Event 10 byte[], never chunked. Little-endian.
-// docs/protocol/vrchat-photon.md §6.5, §9.1
+// Event 10 byte[], never split. The shape of vrc_movement::VrcMoveObjectSyncPayload.
+// docs/protocol/vrchat-photon.md §6.5, §9.1; rev UnityFramework+0x16910A8 (signature in vrchat-movement.hpp)
 struct VrcUdonSceneSync {
     std::int32_t              network_id; // 0x00 scene object network id
     std::int32_t              timestamp;  // 0x04 server time, ms
-    std::vector<std::uint8_t> body;       // 0x08 until end of record; synced variables, shape depends on the Udon program
+    std::vector<std::uint8_t> body;       // 0x08 until end of record; 8-bit FlatBuffer vrc_fb::Fb8SerializedObjects, synced variables in vrc_fb::FbUdon
 };
 
-// Event 11 byte[]. [uncertain] layout from one retail frame.
-// docs/protocol/photon-deep-events.md:147, retail capture
+// Event 11 byte[]. The shape of vrc_movement::VrcMoveBunchPayload. Retail frame:
+// 28 00 00 00 f5 83 1c 75 00 01 04 00 00 00 f0 ff ff ff ... (40 bytes).
+// docs/protocol/photon-deep-events.md:147, retail capture; rev UnityFramework+0x168F38C (signature in vrchat-movement.hpp)
 struct VrcUdonPlayerSync {
-    std::int32_t              network_id;   // 0x00 retail capture: 28 00 00 00 = 40 [seen:1]
-    std::int32_t              second_field; // 0x04 TODO meaning; retail capture: same value as the concurrent event-17 server time; older notes call it message id + chunk counter
-    std::vector<std::uint8_t> flatbuffer;   // 0x08 until end of record; FlatBuffers chunk, valid only after reassembly of all chunks of a message. Schema TODO
+    std::int32_t              network_id;  // 0x00 retail capture: 40 [seen:1]
+    std::int32_t              server_time; // 0x04 ms; equal to the concurrent event-17 time in the retail capture
+    std::uint8_t              bunch_index; // 0x08 0-based slice number
+    std::uint8_t              bunch_count; // 0x09 number of slices
+    std::vector<std::uint8_t> slice;       // 0x0A until end of record; joined slices are a 32-bit FlatBuffer, vrc_fb::Fb32SerializedObjects
 };
 
 // ---------------------------------------------------------------------------------------
@@ -654,15 +687,34 @@ struct VrcInterestPayload {
         form; // param 245; tag = Protocol18 value type: Bool (2/27/28) -> [0], ByteArray (67) -> [1], IntArray (73) or all-int object[] -> [2]
 };
 
-// Event 18 Dictionary<byte,object>.
+// Event 18 key 0. The SDK's NetworkEventTarget.
+// client enum VRC.Udon.Common.Interfaces.NetworkEventTarget, iOS 2026.4.1
+enum class VrcNetworkEventTarget : std::uint8_t {
+    All    = 0,
+    Owner  = 1,
+    Others = 2, // [seen:1]
+    Self   = 3,
+};
+
+// Event 18 Dictionary<byte,object>. More than 1024 bytes of arguments are cut into 1024-byte
+// parts, one event each: the first event has all keys, the later ones only 4 and 5.
+// entry_hash is Fletcher-32 over the UTF-16LE code units of the method name: a = b = 0; for each
+// unit a = (a + unit) % 65535, b = (b + a) % 65535; hash = b << 16 | a.
+// rev UnityFramework+0x16F256C send sig FC 6F BA A9 FA 67 01 A9 F8 5F 02 A9 F6 57 03 A9 F4 4F 04 A9 FD 7B 05 A9 FD 43 01 91 FF C3 06 D1 F9 03 02 AA FB 03 01 AA F4 03 00 AA E3 13 0B A9
+// rev UnityFramework+0xEC88E54 Fletcher32Fast sig F8 5F BC A9 F6 57 01 A9 F4 4F 02 A9 FD 7B 03 A9 FD C3 00 91 F4 03 02 AA F3 03 01 AA F5 03 00 AA ?? ?? ?? ?? C8 86 58 39
+// Not checked against a known name; the captured hashes 431490142 (0x19B8045E) and 613549406 (0x2492055E)
+// have the small halves this gives for names of about 10 to 14 characters.
 // docs/protocol/vrchat-photon.md §6.5, §9.3
 struct VrcUdonRpc {
-    std::uint8_t  action;     // key 0, Byte; seen: 2
-    std::int32_t  entry_hash; // key 1, Int; hash of the entry-point name, unsigned value in a signed field. Hash function TODO
-    std::int32_t  network_id; // key 2, Int; view / network id of the target behaviour
-    std::optional<std::uint8_t> arg_count;              // key 3, Byte; only if the event has arguments. <= 8
-    std::optional<std::vector<std::uint8_t>> args;      // key 4, ByteArray; only if the event has arguments. FlatBuffers table, schema TODO; > 1024 B is split (wire form TODO)
-    std::optional<std::int32_t> unknown_255;            // key 255, Int; only if the event has arguments. TODO meaning
+    std::optional<VrcNetworkEventTarget> target;          // key 0, Byte; only in the first part
+    std::optional<std::int32_t>          entry_hash;      // key 1, Int; only in the first part. Hash of the method name, unsigned value in a signed field
+    std::optional<std::int32_t>          network_id;      // key 2, Int; only in the first part. View / network id of the target object
+    std::optional<std::uint8_t>          component_index; // key 3, Byte; which UdonBehaviour of the object, below 256. NOT an argument count: the sender stores the
+                                                          // component's index. Captures have it (value 1) only on events that also have key 4
+    std::optional<std::vector<std::uint8_t>> args;        // key 4, ByteArray; only if the event has arguments (at most 8, 16384 bytes). 32-bit FlatBuffer with
+                                                          // vrc_fb::FbUdon as root (rev UnityFramework+0x16E56E4)
+    std::optional<std::uint32_t>         split_info;      // key 5, Int; only if split. bits 7-0 part index, bits 15-8 part count, bits 31-16 message counter
+    std::optional<std::int32_t>          unknown_255;     // key 255, Int; TODO meaning; captured only on events with arguments, absent from the 2026.4.1 client code
 };
 
 // Event 22 IntArray of 2 elements.
@@ -678,7 +730,7 @@ struct VrcSnapshotChunkIn {
     std::int32_t              msg_id;      // [0], Int; shared by all chunks of one snapshot
     std::int32_t              chunk_count; // [1], Int; number of chunks
     std::int32_t              chunk_index; // [2], Int; 0-based
-    std::vector<std::uint8_t> chunk;       // [3], ByteArray; concatenated in index order; the result starts 1F 8B (gzip) in the retail capture, then a FlatBuffers snapshot (schema TODO)
+    std::vector<std::uint8_t> chunk;       // [3], ByteArray; concatenated in index order; the result starts 1F 8B (gzip) in the retail capture, then a FlatBuffers snapshot, [uncertain] vrc_fb::Fb32WorldMetadata as in event 25
 };
 
 // Event 25 ObjectArray of 3 elements, client -> server; retail sends it with 246 = 1 (All).
@@ -686,7 +738,7 @@ struct VrcSnapshotChunkIn {
 struct VrcSnapshotChunkOut {
     std::int32_t              chunk_count; // [0], Int; number of chunks
     std::int32_t              chunk_index; // [1], Int; 0-based
-    std::vector<std::uint8_t> chunk;       // [2], ByteArray; gzip stream (first chunk starts 1F 8B); inflated: index + records keyed by object id
+    std::vector<std::uint8_t> chunk;       // [2], ByteArray; gzip stream (first chunk starts 1F 8B) of a vrc_fb::Fb32WorldMetadata FlatBuffer
 };
 
 // Event 33 Dictionary<byte,object>; keys are VrcModerationKey, sub-type in key 0.
