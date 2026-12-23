@@ -394,10 +394,147 @@ models:
       t: string
       cs: string
       req: true
-  ApiDictContainer:
-    base: ~
-    file: VRCCore-Standalone/VRC/Core/ApiDictContainer.cs
-    fields: []
+  ApiAvatarPart:
+    base: ApiContentModel
+    file: VRCCore-Standalone/VRC/Core/ApiAvatarPart.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: imageUrl
+      t: string
+      cs: string
+    - k: description
+      t: string
+      cs: string
+    - k: tags
+      t: array
+      cs: List<string>
+      item: string
+    - k: thumbnailImageUrl
+      t: string
+      cs: string
+    - k: releaseStatus
+      t: string
+      cs: string
+    - k: featured
+      t: boolean
+      cs: bool
+    - k: unityVersion
+      t: string
+      cs: string
+    - k: assetVersion
+      t: integer
+      cs: int
+    - k: platform
+      t: string
+      cs: string
+    - k: _created_at
+      t: string
+      cs: DateTime
+    - k: _updated_at
+      t: string
+      cs: DateTime
+    - k: unityPackages
+      t: array
+      cs: List<UnityPackage>
+      item: object
+      ref: UnityPackage
+  ApiAvatarStyle:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiAvatarStyle.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+  ApiCampaign:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiCampaign.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: participantCount
+      t: integer
+      cs: int
+      req: true
+    - k: friendsContributing
+      t: array
+      cs: List<string>
+      item: string
+      req: true
+    - k: endsAt
+      t: string
+      cs: DateTime
+      req: true
+    - k: raisedAmountUsd
+      t: integer
+      cs: int
+      req: true
+    - k: userGiftCount
+      t: integer
+      cs: int
+      req: true
+    - k: giftGoalUsd
+      t: integer
+      cs: int
+      req: true
+    - k: goalSuccess
+      t: boolean
+      cs: bool
+      req: true
+    - k: rewards
+      t: array
+      cs: List<ApiCampaignReward>
+      item: object
+      ref: ApiCampaignReward
+      req: true
+  ApiHypeTrainInstanceInfo:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiHypeTrainInstanceInfo.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: potentialTrain
+      t: object
+      cs: ApiPotentialHypeTrainInfo
+      ref: ApiPotentialHypeTrainInfo
+    - k: current
+      t: object
+      cs: ApiHypeTrainInfo
+      ref: ApiHypeTrainInfo
+    - k: history
+      t: array
+      cs: List<ApiHypeTrainInfo>
+      item: object
+      ref: ApiHypeTrainInfo
+  ApiInstanceCategory:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiInstanceCategory.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: iconUrl
+      t: string
+      cs: string
+    - k: order
+      t: integer
+      cs: int
+    - k: deleted
+      t: boolean
+      cs: bool
+  ApiInstanceVibe:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiInstanceVibe.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: deleted
+      t: boolean
+      cs: bool
   ApiInventoryItem:
     base: ApiModel
     file: VRCCore-Standalone/VRC/Core/ApiInventoryItem.cs
@@ -504,6 +641,38 @@ models:
       t: array
       cs: List<string>
       item: string
+  ApiLeaderboard:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiLeaderboard.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: userStats
+      t: object
+      cs: ApiLeaderboardUserStats
+      ref: ApiLeaderboardUserStats
+      req: true
+    - k: leaderboard
+      t: object
+      cs: ApiLeaderboardData
+      ref: ApiLeaderboardData
+      req: true
+  ApiLeaderboardAnonymizationStatus:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiLeaderboardAnonymizationStatus.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: state
+      t: boolean
+      cs: bool
+      req: true
+    - k: displayName
+      t: string
+      cs: string
+      req: true
   ApiLicense:
     base: ApiModel
     file: VRCCore-Standalone/VRC/Core/ApiLicense.cs
@@ -730,6 +899,41 @@ models:
     - k: newExpiryDate
       t: string
       cs: DateTime
+  ApiTelemetryEventResult:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiTelemetryEventResult.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: eventId
+      t: string
+      cs: string
+    - k: error
+      t: string
+      cs: string
+  ApiUserProfileGroupsAndWorlds:
+    base: ApiModel
+    file: VRCCore-Standalone/VRC/Core/ApiUserProfileGroupsAndWorlds.cs
+    fields:
+    - k: id
+      t: string
+      cs: string
+    - k: groups
+      t: object
+      cs: ApiUserProfile.GroupList
+    - k: publicWorlds
+      t: array
+      cs: List<ApiWorld>
+      item: object
+      ref: ApiWorld
+    - k: totalPublicWorldsCount
+      t: integer
+      cs: int
+    - k: worldFavoriteLists
+      t: array
+      cs: List<ApiUserProfile.WorldFavoriteListSummary>
+      item: object
   ApiWorld:
     base: ApiModel
     file: VRCCore-Standalone/VRC/Core/ApiWorld.cs
@@ -883,18 +1087,51 @@ responses:
   GET /auth/user/playermoderated:
     list: ApiPlayerModeration
     from: 0xea7f764 (ApiPlayerModeration.FetchAllAgainstMe)
+  GET /avatar-look/for-avatar/{avatarId}:
+    model: ApiInventoryItem
+    from: 0xea0f8b0 (ApiAvatarLook.GetLookOnAvatar)
+  GET /avatarStyle/{styleId}:
+    model: ApiAvatarStyle
+    from: 0xeb1a93c (AvatarsService.GetStyle)
+  GET /avatarparts/{partId}:
+    model: ApiAvatarPart
+    from: 0xea14340 (ApiAvatarPart.GetAccessory)
   GET /economy/transactions/:
     model: ApiPagedTransactions
     from: 0xea991cc (ApiPagedTransactions.FetchTransactions)
   GET /groups/short/{shortCode}:
     model: APIGroup
     from: 0xeaf3390 (APIGroup.GetUsingShortCode)
+  GET /hypetrain/{instanceId}:
+    model: ApiHypeTrainInstanceInfo
+    from: 0xeb23ca4 (HypeTrainService.GetHypeTrainInfoForInstance)
+  GET /instanceCategory/{categoryId}:
+    model: ApiInstanceCategory
+    from: 0xeb260d4 (InstancesService.GetInstanceCategory)
+  GET /instanceVibe/{vibeId}:
+    model: ApiInstanceVibe
+    from: 0xeb26158 (InstancesService.GetInstanceVibe)
   GET /inventory/template:
     list: ApiInventoryItem
     from: 0xea33e70 (ApiInventoryItem.FetchAllTemplates)
+  GET /leaderboard/anonymize:
+    model: ApiLeaderboardAnonymizationStatus
+    from: 0xea38ca0 (ApiLeaderboard.GetAnonymizationStateAsync)
+  GET /leaderboard/current:
+    model: ApiLeaderboard
+    from: 0xea39500 (ApiLeaderboard.GetCurrentLeaderboardAsync)
+  GET /leaderboard/previous:
+    model: ApiLeaderboard
+    from: 0xea39d60 (ApiLeaderboard.GetPreviousLeaderboardAsync)
   GET /licenses:
     list: ApiLicense
     from: 0xea3c0c8 (ApiLicense.FetchActiveLicenses)
+  GET /profile/{userId}/groupsAndWorlds:
+    model: ApiUserProfileGroupsAndWorlds
+    from: 0xeb2a40c (UserProfileService.FetchGroupsAndWorlds)
+  GET /special-event/{eventId}:
+    model: ApiCampaign
+    from: 0xea17080 (ApiCampaign.GetCampaignAsync)
   GET /worlds/for-you:
     list: ApiWorld
     from: 0xeac90a4 (ApiWorld.FetchList)
@@ -913,6 +1150,9 @@ responses:
   POST /auth/discord/v2/access:
     model: DiscordAccessDataObject
     from: 0xeaaa78c (APIUser.DiscordAccess)
+  POST /auth/discord/v2/device/code:
+    scalar: string
+    from: 0x17a7b28 (ÌÌÌÌÏÏÎÏÏÌÌÍÌÏÎÏÍÏÎÌÌÍÏ.ÏÌÎÍÌÍÎÍÎÌÌÏÌÏÍÍÍÎÏÎÌÎÍ)
   POST /auth/discord/v2/unlink:
     empty: true
     from: 0xeaa8ca8 (APIUser.DiscordUnlink)
@@ -922,21 +1162,27 @@ responses:
   POST /auth/google/v3:
     model: APIUser
     from: 0xeaa8f68 (APIUser.GoogleLogin)
-  POST /auth/google/v3/link:
-    model: ApiDictContainer
-    from: 0xeaa9f50 (APIUser.GoogleLink)
+  POST /auth/google/v3/device/code:
+    scalar: string
+    from: 0x17fc140 (ÍÏÎÎÍÌÎÍÎÍÍÍÏÍÍÌÍÏÏÎÎÎÌ.ÍÌÍÍÏÍÎÌÌÍÏÏÍÍÍÎÍÎÍÌÌÌÏ)
   POST /auth/google/v3/unlink:
     empty: true
     from: 0xeaaa458 (APIUser.GoogleUnlink)
   POST /auth/google/v3/{continueToken}/finalize:
     model: APIUser
     from: 0xeaa9470 (APIUser.GoogleFinalizeLogin)
-  POST /auth/stepupauth/{method}/verify:
-    model: ApiDictContainer
-    from: 0xeaa65a0 (APIUser.VerifyStepUpAuthCode)
   POST /auth/user/moderations/contest:
     empty: true
     from: 0xea7ccd4 (ApiModeration.ContestModeration)
+  POST /auth/user/moderations/{moderationId}/appeal:
+    empty: true
+    from: 0xeb28cf8 (SafetyCenterService.SubmitAppeal)
+  POST /auth/{provider}:
+    model: APIUser
+    from: 0xeaa6ff8 (APIUser.ThirdPartyLogin)
+  POST /avatar-look:
+    model: ApiInventoryItem
+    from: 0xea0e3a0 (ApiAvatarLook.CreateLook)
   POST /economy/productPurchaseStatus:
     list: ApiProductPurchaseStatus
     from: 0xea86fc0 (ApiProductPurchaseStatus.GetProductsPurchaseStatus)
@@ -952,12 +1198,18 @@ responses:
   POST /inventory/cloning/use:
     empty: true
     from: 0xea3779c (ApiInventoryJweToken.RequestClone)
+  POST /leaderboard/anonymize:
+    model: ApiLeaderboardAnonymizationStatus
+    from: 0xea3a5c0 (ApiLeaderboard.SetAnonymizationStateAsync)
   POST /requestInvite/{notificationId}/response:
     scalar: integer
     from: 0xecd6c60 (PostOffice.Send)
   POST /requestInvite/{notificationId}/response/photo:
     scalar: integer
     from: 0xecd6c60 (PostOffice.Send)
+  POST /telemetry:
+    list: ApiTelemetryEventResult
+    from: 0x32e1a84 (ÎÎÌÏÏÌÌÏÌÎÎÌÌÎÏÌÏÎÎÏÌÍÌ.ÏÏÏÍÍÍÎÌÍÌÍÍÎÎÏÎÌÏÏÌÎÍÍ)
   POST /transactions/trialSubscription:
     scalar: string
     from: 0x21b6a84 (ÌÏÌÍÍÎÍÎÍÍÎÍÏÌÏÍÎÎÌÎÌÎÌ.ÏÍÎÌÌÎÌÍÍÌÏÏÌÏÍÌÍÌÌÎÎÌÎ)
@@ -967,12 +1219,21 @@ responses:
   PUT /adminassetbundles/{bundleId}:
     model: ApiAdminAssetBundle
     from: 0xea06c6c (ApiAdminAssetBundle.AddPackageToBundle)
+  PUT /avatar-look/{lookId}:
+    empty: true
+    from: 0xea1011c (ApiAvatarLook.UpdateLook)
+  PUT /captcha/solve:
+    scalar: boolean
+    from: 0xeadd8cc (CaptchaArea.SolveCaptcha)
   PUT /groups/{groupId}/member/post/{postId}:
     empty: true
     from: 0xeaf7a54 (APIGroupAnnouncement.SetLastPostReadAt)
   PUT /inventory/global/seen:
     empty: true
     from: 0xeb27a88 (InventoryService.UpdateGlobalInventoryItemsLastSeen)
+  PUT /inventory/{inventoryItemId}/toggle:
+    empty: true
+    from: 0xea0c9b4 (ApiAvatarLook.SetLookOnAvatar)
   PUT /user/gift/drop/activate:
     model: APIGiftActivationResult
     from: 0x1bd4e04 (MassGiftingManager.ÍÌÏÎÏÌÎÏÎÏÍÌÍÍÍÍÏÍÍÍÍÏÍ)

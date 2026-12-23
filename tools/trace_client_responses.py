@@ -38,6 +38,8 @@ BASE = {}      # class -> base class
 RVA2SIG = {}   # RVA -> (owner class, declaration line)
 FILEOF = {}    # class -> source file
 ENUMS = set()  # every enum type name
+NEST = {}      # class -> enclosing class (the one it is declared inside)
+METHODS = {}   # (owner class, method name) -> declaration line
 
 
 def parse_dump():
@@ -59,7 +61,10 @@ def parse_dump():
                 if c and '(' not in s.split(c[1])[0] and not s.endswith(';'):
                     if re.match(r'\s*(?:public\s+)?enum\s', s):
                         ENUMS.add(c[1])
-                    stack = [x for x in stack if x[0] < ind] + [(ind, c[1])]
+                    parent = [x for x in stack if x[0] < ind]
+                    if parent:
+                        NEST[c[1]] = parent[-1][1]
+                    stack = parent + [(ind, c[1])]
                     if c[2]:
                         BASE[c[1]] = c[2]
                     FILEOF.setdefault(c[1], os.path.join(d, f))
@@ -74,9 +79,15 @@ def parse_dump():
                     continue
                 if not s or s[0] == '[':
                     continue
-                if rva is not None and '(' in s and re.search(r'\w\s*\(', s):
-                    RVA2SIG[rva] = (owner(ind), s)
-                    rva = None
+                mm = re.search(r'\w\s*\(', s)
+                if '(' in s and mm:
+                    o = owner(ind)
+                    mn = re.search(r'(\w+)\s*\($', s[:s.find('(') + 1])
+                    if mn:
+                        METHODS.setdefault((o, mn[1]), s)
+                    if rva is not None:
+                        RVA2SIG[rva] = (o, s)
+                        rva = None
                 if pend is not None:
                     dm = (re.match(r'public\s+([\w.<>?\[\],\s]+?)\s+(\w+)\s*[;{=]', s)
                           or re.match(r'public\s+([\w.<>?\[\],\s]+?)\s+(\w+)$', s))
@@ -173,6 +184,50 @@ def split_params(sig):
 
 SCALAR = {'string': 'string', 'bool': 'boolean', 'int': 'integer', 'long': 'integer',
           'float': 'number', 'double': 'number'}
+ASYNC = ('UniTask', 'Task', 'ValueTask', 'Awaitable')
+
+
+def split_generic(arg):
+    """Split one <...> argument list at the top level."""
+    out, depth, cur = [], 0, ''
+    for ch in arg:
+        if ch in '<([':
+            depth += 1
+        elif ch in '>)]':
+            depth -= 1
+        if ch == ',' and depth == 0:
+            out.append(cur.strip())
+            cur = ''
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def type_to_resp(expr):
+    """Map a C# type expression (a response payload) to (kind, arg). None = untraceable."""
+    t = bare(expr)
+    m = re.match(r'(?:System\.Collections\.Generic\.)?(?:List|IList|IReadOnlyList|IEnumerable|ICollection)<(.+)>$', t) \
+        or re.match(r'(.+)\[\]$', t)
+    if m:
+        inner = bare(m[1])
+        if inner in MODELS or inner in BASE:
+            return 'list', inner
+        if inner in SCALAR:
+            return 'list_scalar', SCALAR[inner]
+        return 'raw', t
+    mc = re.match(r'ApiModelContainer<(.+)>$', t)
+    if mc:
+        inner = bare(mc[1])
+        return ('model', inner) if inner in MODELS or inner in BASE else ('raw', t)
+    if re.match(r'(?:ApiDictContainer|ApiContainer|(?:IReadOnly)?Dictionary<|IDictionary<)', t):
+        return 'raw', t
+    if t in MODELS or t in BASE:
+        return 'model', t
+    if t in SCALAR:
+        return 'scalar', SCALAR[t]
+    return 'raw', t
 
 
 def resolve(entry):
@@ -182,38 +237,47 @@ def resolve(entry):
         if not sig:
             continue
         owner, line = sig
+        # A compiler-generated async state machine (`<Method>d__NN.MoveNext`) carries no
+        # signature; resolve through it to the enclosing method, which has the real return type.
+        sm = re.match(r'_003C(\w+)_003Ed__\d+$', owner)
+        if sm and re.search(r'\bMoveNext\s*\(', line):
+            encl = METHODS.get((NEST.get(owner, ''), sm[1]))
+            if encl:
+                owner, line = NEST[owner], encl
         prov = f'0x{rva:x} ({owner}.{line.split("(")[0].split()[-1]})'
-        # success callback = first Action-typed parameter
+        # 1) a success callback parameter?
         cb = None
         for p in split_params(line):
             pt = p.split('=')[0].strip()
-            if re.match(r'(?:System\.)?Action(<.*>)?\s+\w+$', pt) or pt.startswith('Action'):
+            if re.match(r'(?:System\.)?Action(<.*>)?\s+\w+$', pt):
                 cb = pt
                 break
-        if cb is None:
-            # No callback parameter (async state-machine MoveNext, or an obfuscated signature):
-            # the response type is not visible here. Untraced, not empty.
-            return 'unknown', None, prov
-        g = re.match(r'(?:System\.)?Action<(.+)>\s+\w+$', cb)
-        if not g:
-            return 'none', None, prov            # bare Action: success with no body
-        arg = g[1].strip()
-        if ',' in arg and re.match(r'[^<]*,', arg):   # Action<a, b>: container-style, untraced
-            return 'raw', arg, prov
-        el = re.match(r'(?:List|IList|IReadOnlyList|IEnumerable|ICollection)<(.+)>$', arg) or re.match(r'(.+)\[\]$', arg)
-        if el:
-            inner = bare(el[1])
-            if inner in MODELS or inner in BASE:
-                return 'list', inner, prov
-            if inner in SCALAR:
-                return 'list_scalar', SCALAR[inner], prov
-            return 'raw', arg, prov
-        b = bare(arg)
-        if b in MODELS or b in BASE:
-            return 'model', b, prov
-        if b in SCALAR:
-            return 'scalar', SCALAR[b], prov
-        return 'raw', arg, prov
+        if cb is not None:
+            g = re.match(r'(?:System\.)?Action<(.+)>\s+\w+$', cb)
+            if not g:
+                return 'none', None, prov            # bare Action: success with no body
+            args = split_generic(g[1])
+            if len(args) == 1:
+                k, a = type_to_resp(args[0])
+                return (k, a, prov) if k != 'raw' else ('raw', args[0], prov)
+            # multi-arg callback: the model, if any, is inside an ApiModelContainer<T>
+            for a in args:
+                mc = re.match(r'ApiModelContainer<(.+)>$', bare(a))
+                if mc and (bare(mc[1]) in MODELS or bare(mc[1]) in BASE):
+                    return 'model', bare(mc[1]), prov
+            return 'raw', g[1], prov
+        # 2) no callback: use the return type, but only when it is async-wrapped
+        #    (a plain return is a URL builder or helper, not an HTTP response body).
+        head = line[:line.find('(')].strip()        # "public UniTask<ApiAvatarStyle> GetStyle"
+        mn = re.search(r'(\w+)$', head)
+        rt = bare(head[:head.rfind(mn[1])].strip()) if mn else ''  # strip method name + modifiers
+        aw = re.match(r'(?:Cysharp\.Threading\.Tasks\.)?(%s)(?:<(.+)>)?$' % '|'.join(ASYNC), rt)
+        if aw:
+            if not aw[2]:
+                return 'none', None, prov            # bare UniTask/Task: no response body
+            k, a = type_to_resp(aw[2])
+            return (k, a, prov) if k != 'raw' else ('raw', aw[2], prov)
+        return 'unknown', None, prov
     return None, None, 'no send function located'
 
 
