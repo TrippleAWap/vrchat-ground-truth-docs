@@ -31,28 +31,30 @@ def protocol_rows():
 
 
 def rest_counts():
-    total = named = listed = 0
+    total = named = listed = client = 0
     for path in sorted((FORMATS / "vrchat-api").glob("*.hpp")):
         text = read(path)
-        total += len(re.findall(r"^// https://\S+ operationId \w+", text, re.M))
+        total += len(re.findall(r"^using \w+Response = std::variant<", text, re.M)) if path.name != "schemas.hpp" else 0
+        client += len(re.findall(r"^// Client: ", text, re.M))
         for line in re.findall(r"^// Capture: .*", text, re.M):
             if "[seen:" in line:
                 named += 1
             else:
                 listed += 1
-    return total, named, listed
+    return total, named, listed, client
 
 
 def block():
-    total, named, listed = rest_counts()
+    total, named, listed, client = rest_counts()
     out = [BEGIN,
            "| Header | Types | `[seen:N]` | `[uncertain]` | `TODO` |",
            "| --- | ---: | ---: | ---: | ---: |"]
     out += ["| `%s` | %d | %d | %d | %d |" % row for row in protocol_rows()]
     out += ["",
-            f"REST API: {total} operations. {named} name the capture they were seen in, {listed} were "
-            f"listed as observed without a surviving capture record, and the other "
-            f"{total - named - listed} come only from the community OpenAPI spec.",
+            f"REST API: {total} operations. {client} have the function that requests them in the game "
+            f"client's binary, {named} name the capture they were seen in and {listed} were listed as "
+            f"observed without a surviving capture record (these groups overlap). The rest come only from "
+            f"the community OpenAPI spec.",
             END]
     return "\n".join(out)
 

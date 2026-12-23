@@ -22,8 +22,9 @@
 #                corrections: [{what, spec, capture, ids}]  spec-vs-capture disagreements,
 #                         both values kept, rendered [uncertain]
 #              }
-#   not_in_spec: capture-confirmed endpoints the spec lacks. Listed as TODO in the index
-#              header; they get no generated struct or site page.
+#   capture_only: endpoints seen in a capture that neither the spec nor
+#              tools/client_endpoints.yaml has: {m: method, p: path, origin}. They become
+#              operations in vrchat-api/client.hpp; their facts go under ops like any other.
 
 captures:
   mitm-2026-12-06:
@@ -209,14 +210,29 @@ ops:
   downloadFileVersion:
     seen: [confirmed-list]
     summary: "listed as observed on the wire"
+  clientGetAuthUserEosToken:
+    seen: [mitm-2026-12-06, probe-2026-12-18]
+    summary: 'mints the 60 s EOS ID token, {"token": "<JWT>"}'
+    status:
+      200: {seen: [mitm-2026-12-06, probe-2026-12-18], note: '{"token": "<JWT>"}'}
+      400:
+        seen: [probe-2026-12-18]
+        spec_absent: true
+        note: 'web-mode request: "This is not a web-accessible endpoint" (trailing U+2024)'
+  clientPostTravelRequest:
+    seen: [mitm-2026-12-06]
+    summary: "Content-Length: 0"
+    status:
+      200: {seen: [mitm-2026-12-06], note: '{"success": {...}}'}
+    params:
+      location: "the full URL-encoded location descriptor"
+  clientGetTravelToken:
+    seen: [mitm-2026-12-06]
+    summary: "Content-Length: 0"
+    status:
+      200: {seen: [mitm-2026-12-06], note: "gzip JSON holding the Photon join token"}
 
-not_in_spec:
-  - what: "GET /auth/user/eos/token"
-    note: 'mints the 60 s EOS ID token {"token": "<JWT>"}; client mode only, a web-mode request gets 400 "This is not a web-accessible endpoint" (trailing U+2024)'
-    ids: [mitm-2026-12-06, probe-2026-12-18]
-  - what: "POST /travel/{location}/request"
-    note: "Content-Length: 0, answers 200 {\"success\":{...}}; {location} is the full URL-encoded location descriptor"
-    ids: [mitm-2026-12-06]
-  - what: "GET /travel/{location}/token"
-    note: "Content-Length: 0, answers 200 with gzip JSON holding the Photon join token"
-    ids: [mitm-2026-12-06]
+capture_only:
+  - m: GET
+    p: /auth/user/eos/token
+    origin: "docs/protocol/vrchat-mitm-2026-12-06.md, docs/protocol/token-capability-probe-2026-12-18.md (PC client; the iOS build does not have this path)"

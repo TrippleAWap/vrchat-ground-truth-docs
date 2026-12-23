@@ -16,12 +16,14 @@
 Capture-confirmed facts (evidence, observed headers and status codes, places
 where a capture disagrees with the spec) live in `api_overlay.yaml`, keyed by
 `operationId`. The generator merges them in and warns about overlay entries that
-name a parameter, body key or status the spec lacks. Edit the spec or the overlay,
-never the generated files. To regenerate and check:
+name a parameter, body key or status the spec lacks. Requests found in the game
+client's binary live in `client_endpoints.yaml`: they add a `Client:` line to the
+operation they match, or become an operation in `vrchat-api/client.hpp`. Edit these
+inputs, never the generated files. To regenerate and check:
 
 ```sh
 pip install pyyaml
-python tools/gen_api.py                       # reads docs/openapi.yaml + tools/api_overlay.yaml
+python tools/gen_api.py                       # reads docs/openapi.yaml + the two yaml files here
 printf '#include "vrchat-api.hpp"\n' | clang++ -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Werror -I docs/formats -x c++ -
 tools/check_headers.sh
 ```
@@ -46,7 +48,7 @@ node tools/site/build.mjs         # -> web/index.html
 git diff --exit-code -- docs/formats web
 ```
 
-Change a header (or `gen_api.py` / `api_overlay.yaml`), never `web/index.html`.
+Change a header (or `gen_api.py` and its yaml inputs), never `web/index.html`.
 Examples come only from real bytes: `std::bit_cast` arrays in a header's
 `*_examples` namespace. State-machine pages come from the `constexpr` transition
 tables in `vrchat-join.hpp` and `vrchat-eac.hpp` (and the Photon connection and

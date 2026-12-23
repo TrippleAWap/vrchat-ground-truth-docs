@@ -37,7 +37,7 @@ mark (`vrchat-movement.hpp`, for example).
 | `vrchat-osc.hpp` | 19 | 3 | 13 | 27 |
 | `vrchat-pipeline.hpp` | 33 | 0 | 12 | 6 |
 
-REST API: 336 operations. 14 name the capture they were seen in, 15 were listed as observed without a surviving capture record, and the other 307 come only from the community OpenAPI spec.
+REST API: 439 operations. 291 have the function that requests them in the game client's binary, 17 name the capture they were seen in and 15 were listed as observed without a surviving capture record (these groups overlap). The rest come only from the community OpenAPI spec.
 <!-- coverage:end -->
 
 Known weak spots: no retail pipeline WebSocket frame has been captured, value
@@ -54,7 +54,8 @@ These docs describe what is on the wire. For everything else, use:
   up and using OSC.
 - [vrchat.community](https://vrchat.community/) and the
   [OpenAPI spec](https://github.com/vrchatapi/specification): REST API guides and
-  SDKs. Our REST headers are generated from that spec.
+  SDKs. Our REST headers are generated from that spec, plus every endpoint found
+  in the game client.
 
 ## Layout
 

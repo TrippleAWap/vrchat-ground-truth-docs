@@ -4,11 +4,13 @@
 Inputs (repo-relative):
   docs/openapi.yaml       vrchatapi/specification (MIT), https://github.com/vrchatapi/specification
   tools/api_overlay.yaml  capture-confirmed facts, keyed by operationId
+  tools/client_endpoints.yaml  every endpoint the game client can request, from its binary
 
 Outputs:
   docs/formats/vrchat-api.hpp            index header, includes the ones below in order
   docs/formats/vrchat-api/schemas.hpp    every components/schemas entry (namespace vrc_api)
   docs/formats/vrchat-api/<tag>.hpp      one request struct + one response variant per operation
+  docs/formats/vrchat-api/client.hpp     the same for endpoints the spec does not have
   build/site/http-pages.js               HTTP_PAGES / HTTP_GROUPS for the docs-site template
 
 Run from anywhere:  python tools/gen_api.py
@@ -26,10 +28,13 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC_PATH = os.path.join(ROOT, 'docs', 'openapi.yaml')
 OVERLAY_PATH = os.path.join(ROOT, 'tools', 'api_overlay.yaml')
+CLIENT_PATH = os.path.join(ROOT, 'tools', 'client_endpoints.yaml')
 FMT_DIR = os.path.join(ROOT, 'docs', 'formats')
 SUB = 'vrchat-api'
 SITE_OUT = os.path.join(ROOT, 'build', 'site', 'http-pages.js')
 GEN_DATE = '2026-12-21'
+CLIENT_DATE = '2026-12-23'
+CLIENT_TAG = 'client'
 SPEC_URL = 'https://github.com/vrchatapi/specification'
 NS = 'vrc_api'
 WRAP = 100     # comment lines
@@ -37,6 +42,8 @@ WRAP_M = 124   # struct member lines (type, name and comment)
 
 spec = yaml.safe_load(open(SPEC_PATH, encoding='utf-8'))
 overlay = yaml.safe_load(open(OVERLAY_PATH, encoding='utf-8'))
+client = yaml.safe_load(open(CLIENT_PATH, encoding='utf-8'))
+CLIENT_BUILD = f'{client["build"]["name"]} {client["build"]["module"]}'
 COMP = spec['components']
 SCHEMAS = COMP['schemas']
 SPEC_VER = spec['info']['version']
@@ -357,6 +364,8 @@ def conv(sch, hint, home, ptr):
     """Schema -> (IR, nullable, notes)."""
     if sch is True or sch is None or (isinstance(sch, dict) and not sch):
         return RAW, False, ['any JSON value']
+    if sch == {'untraced': True}:
+        return RAW, False, ['TODO value type not traced']
     if sch is False:
         return RAW, False, ['never present (schema false)']
     notes = []
@@ -628,6 +637,74 @@ for p, item in spec['paths'].items():
         if m == 'parameters':
             continue
         OPS.append(dict(path=p, method=m.upper(), op=o, params=pl + o.get('parameters', []), tag=o['tags'][0]))
+
+
+def path_key(method, path):
+    """Same request, whatever the path parameters are called."""
+    return method, re.sub(r'\{[^}]*\}', '{}', path).rstrip('/').lower()
+
+
+def client_opid(method, path, taken):
+    words = [w for w in re.split(r'[^A-Za-z0-9]+', re.sub(r'\{[^}]*\}', '', path)) if w]
+    opid = CLIENT_TAG + method.capitalize() + ''.join(w[0].upper() + w[1:] for w in words)
+    if opid in taken:
+        opid += 'By' + ''.join(w[0].upper() + w[1:] for w in re.findall(r'\{(\w+)\}', path))
+    assert opid not in taken, opid
+    taken.add(opid)
+    return opid
+
+
+def client_origin(e):
+    return ', '.join(f'0x{a:x}' for a in e['at']) + (f' ({", ".join(e["fn"])})' if e.get('fn') else '')
+
+
+def keys_in_url(e):
+    return e['m'] in ('GET', 'DELETE') or e.get('in') == 'query'
+
+
+def client_op(method, path, e):
+    """An operation for an endpoint the spec lacks, in the spec's own form."""
+    keys, note = e.get('keys') or [], e.get('note', '')
+    op = dict(tags=[CLIENT_TAG], summary='not in the community spec', responses={'200': {
+        'description': 'TODO response body not traced; [uncertain] success status',
+        'content': {'application/json': {'schema': {}}}}})
+    if keys_in_url(e):
+        op['parameters'] = [{'name': k, 'in': 'query', 'schema': {'type': 'string'},
+                             'description': 'TODO value type not traced'} for k in keys]
+        keys = []
+    if method not in ('GET', 'DELETE') and e.get('body') != 'none':
+        form = 'multipart form' in note
+        props = {k: ({'type': 'string', 'format': 'binary'} if form and k in ('file', 'image') else {'untraced': True})
+                 for k in keys}
+        op['requestBody'] = {
+            'content': {'multipart/form-data' if form else 'application/json':
+                        {'schema': {'type': 'object', 'properties': props} if props else {}}},
+            'description': 'TODO value types and required keys not traced' if props else
+                           'TODO whether a body is sent, and its keys, not traced'}
+    op['parameters'] = [{'name': n, 'in': 'path', 'required': True, 'schema': {'type': 'string'}}
+                        for n in re.findall(r'\{(\w+)\}', path)] + op.get('parameters', [])
+    return op
+
+
+CLIENT_CALLS = {}    # operationId -> the client_endpoints.yaml entries that request it
+CLIENT_ORIGIN = {}   # operationId outside the spec -> where it is known from
+SPEC_OPS = len(OPS)
+_by_path = {path_key(x['method'], x['path']): x['op']['operationId'] for x in OPS}
+_taken = {x['op']['operationId'] for x in OPS}
+for e in client['endpoints'] + overlay['capture_only']:
+    known = e.get('spec') or [i for i in [_by_path.get(path_key(e['m'], e['p']))] if i]
+    if not known:
+        opid = client_opid(e['m'], e['p'], _taken)
+        op = dict(client_op(e['m'], e['p'], e), operationId=opid)
+        OPS.append(dict(path=e['p'], method=e['m'], op=op, params=op['parameters'], tag=CLIENT_TAG))
+        CLIENT_ORIGIN[f'#/paths/{e["p"]}/{e["m"].lower()}/'] = CLIENT_ORIGIN[opid] = \
+            f'rev {CLIENT_BUILD}+{client_origin(e)}' if e.get('at') else e['origin']
+        known = [opid]
+    for opid in known:
+        assert opid in _taken, opid
+        if e.get('at'):
+            CLIENT_CALLS.setdefault(opid, []).append(e)
+TAG_TITLE[CLIENT_TAG] = 'Client only (not in the spec)'
 TAGS = [t for t in TAG_ORDER if any(x['tag'] == t for x in OPS)]
 TAGS += sorted({x['tag'] for x in OPS} - set(TAGS))
 
@@ -887,7 +964,10 @@ def emit_decl(o, d, blank=True):
         o.add(*comment_block(nt))
     if d.kind == 'enum' and d.nullable:
         o.add('// The value may also be JSON null (std::optional where it is used).')
-    o.add(f'// {SPEC_URL} {spec_ptr}')
+    origin = next((v for k, v in CLIENT_ORIGIN.items() if spec_ptr.startswith(k)), None)
+    source = comment_block(origin) if origin else [f'// {SPEC_URL} {spec_ptr}']
+    if o.lines[-len(source):] != source:
+        o.add(*source)
     d.line = o.n
     if d.kind == 'enum':
         o.add(f'enum class {d.name} : {d.base} {{  // JSON string' + ('; may be null' if d.nullable else ''))
@@ -929,7 +1009,7 @@ def emit_decl(o, d, blank=True):
         o.add('};')
 
 
-def top_block(fmt, covers, extra_order=None, todo=None):
+def top_block(fmt, covers, extra_order=None, todo=None, notes=None):
     def block(label, text):
         ls = wrap(safe_comment(text), WRAP - 12)
         return [f'// {label:<8} {ls[0]}'] + [f'//          {l}' for l in ls[1:]]
@@ -949,10 +1029,15 @@ def top_block(fmt, covers, extra_order=None, todo=None):
     out += block('Sources:', f'docs/openapi.yaml = {SPEC_URL} (MIT) info.version {SPEC_VER}, OpenAPI {OAS_VER}; '
                  'third-party, so a fact without capture evidence is the spec\'s word only. '
                  'tools/api_overlay.yaml = capture-confirmed facts from docs/protocol/ (see each operation\'s '
-                 '"Capture:" line). Generated by tools/gen_api.py; edit those inputs, not this file.')
+                 '"Capture:" line). tools/client_endpoints.yaml = requests found in the game client '
+                 f'({CLIENT_BUILD}, sha256 {client["build"]["sha256"]}...; see the "Client:" lines, offsets are RVAs). '
+                 'Generated by tools/gen_api.py; edit those inputs, not this file.')
+    if notes:
+        out += block('Notes:', notes)
     if todo:
         out += block('TODO:', todo)
-    out += block('History:', f'{GEN_DATE} generated from openapi.yaml.')
+    out += block('History:', f'{CLIENT_DATE} client endpoints added from the {client["build"]["name"]} binary; '
+                 f'{GEN_DATE} generated from openapi.yaml.')
     return out
 
 
@@ -1028,7 +1113,7 @@ def build_op(x):
             body['local'] = sn in BODY_LOCAL
         else:
             T, nl, nt = conv(bs, P + 'Request', tag, f'#/paths/{x["path"]}/{x["method"].lower()}/requestBody')
-            if T[0] == 'named' and DECLS[T[1]].kind == 'struct':
+            if T[0] == 'named' and T != RAW and DECLS[T[1]].kind == 'struct':
                 body['schema'], body['local'] = T[1], True
             else:
                 body['schema'], body['local'], body['inline_ir'] = None, False, T
@@ -1145,6 +1230,21 @@ def param_line(p, ov):
     return f'{p["name"]}: ' + '; '.join(bits)
 
 
+def client_lines(opid):
+    """What the client's binary shows about an operation, one line per call path."""
+    out = []
+    for e in CLIENT_CALLS.get(opid, []):
+        s = f'{CLIENT_BUILD}+{client_origin(e)}'
+        if e.get('spec') or e['p'].endswith('/'):
+            s += f'; sent as {e["m"]} {e["p"]}'
+        if e.get('keys'):
+            s += '; ' + ('query' if keys_in_url(e) else 'body') + ' keys ' + ', '.join(e['keys'])
+        if e.get('body') == 'none':
+            s += '; no body'
+        out.append(s + (f'; {e["note"]}' if e.get('note') else ''))
+    return out
+
+
 def op_block(o, info, decl_home):
     """Write the comment block, the request struct (or alias) and the response variant."""
     op = next(x['op'] for x in OPS if x['op']['operationId'] == info['opid'])
@@ -1187,6 +1287,8 @@ def op_block(o, info, decl_home):
             line = param_line(p, ov)
             p['line_text'] = line
             o.add(*labeled(label if i == 0 else '', line, hang=2))
+    for i, line in enumerate(client_lines(opid)):
+        o.add(*labeled('Client:' if i == 0 else '', line, hang=2))
     if ov:
         seen = ov.get('seen', [])
         cap = f'{evidence(seen)}' + (f'; {ov["summary"]}' if ov.get('summary') else '')
@@ -1207,7 +1309,7 @@ def op_block(o, info, decl_home):
         info['body_notes'] = bdesc
         for i, b in enumerate(bdesc):
             o.add(*labeled('Body:' if i == 0 else '', b, hang=2))
-    o.add(f'// {SPEC_URL} operationId {opid}')
+    o.add(*(comment_block(CLIENT_ORIGIN[opid]) if opid in CLIENT_ORIGIN else [f'// {SPEC_URL} operationId {opid}']))
     req_name = None
     if body is None:
         req_name = claim_op(P, 'Request')
@@ -1268,6 +1370,10 @@ def correction_text(c):
 
 
 def auth_and_headers(op):
+    if CLIENT_TAG in op['tags']:
+        return ('the client adds its auth and twoFactorAuth cookies to every API request once it is logged in '
+                '(API.AuthenticateHTTPRequest, UnityFramework+0xea02110); TODO whether the server needs them here'), \
+            [('User-Agent', 'VRC.Core.BestHTTP', evidence(['mitm-2026-12-06']))]
     sec = op.get('security')
     if sec is None:
         sec = spec.get('security', [])
@@ -1365,13 +1471,22 @@ def main():
         infos = [i for i in op_infos if i['tag'] == tag]
         tdecls = [d for d in DECLS.values() if d.home == tag]
         title = TAG_TITLE.get(tag, tag)
-        head = top_block(f'VRChat REST API, {title} operations (spec tag "{tag}"). Per operation: method, URL, '
+        scope = (f'spec tag "{tag}"' if tag != CLIENT_TAG else
+                 'endpoints of the game client that the community spec does not have')
+        covers = (f'vrchatapi/specification info.version {SPEC_VER} (OpenAPI {OAS_VER}): {len(infos)} '
+                  f'operations, in spec order; {sum(1 for i in infos if i["ov"])} with capture evidence '
+                  f'(their "Capture:" lines), {sum(1 for i in infos if i["opid"] in CLIENT_CALLS)} that the client '
+                  f'can request (their "Client:" lines).'
+                  if tag != CLIENT_TAG else
+                  f'{CLIENT_BUILD} (sha256 {client["build"]["sha256"]}...): {len(infos)} operations, by path, '
+                  f'of which {sum(1 for i in infos if i["opid"] not in CLIENT_CALLS)} is known from captures only. '
+                  'Names, parameter names and body keys are from the binary; operation names are ours. TODO '
+                  'value types and response bodies. Code being present does not show that the retail UI reaches it.')
+        head = top_block(f'VRChat REST API, {title} operations ({scope}). Per operation: method, URL, '
                          'auth, headers and parameters on the comment lines, then the request struct (the JSON '
                          'body; an empty struct when there is none) and a std::variant of the response shapes '
                          'by HTTP status. Shared types: schemas.hpp.',
-                         f'vrchatapi/specification info.version {SPEC_VER} (OpenAPI {OAS_VER}): {len(infos)} '
-                         f'operations, in spec order; {sum(1 for i in infos if i["ov"])} with capture evidence '
-                         '(their "Capture:" lines).',
+                         covers,
                          extra_order='Paths are relative to https://' + HOST + BASE_PATH + '.')
         head.append('#pragma once')
         local_structs = {i['body']['schema'] for i in infos if i['body'] and i['body']['local'] and i['body'].get('schema')}
@@ -1403,16 +1518,22 @@ def main():
             info['file'] = f'{SUB}/{tag}.hpp'
 
     # index header
-    todo = '; '.join(f'{x["what"]} ({ov_files(x["ids"])}): {x["note"]}' for x in overlay.get('not_in_spec') or [])
+    called = sum(1 for x in OPS if x['op']['operationId'] in CLIENT_CALLS)
     head = top_block('VRChat REST API (JSON over HTTPS at ' + SERVER + '), as the game client and web tools use '
-                     'it. Index: includes the shared schemas, then one header per spec tag. The realtime '
+                     'it. Index: includes the shared schemas, then one header per spec tag and '
+                     'client.hpp for the endpoints only the client shows. The realtime '
                      'pipeline WebSocket and the Photon join are documented in their own headers.',
-                     f'vrchatapi/specification info.version {SPEC_VER} (OpenAPI {OAS_VER}): all {len(OPS)} '
-                     f'operations and {len(SCHEMAS)} schemas; {sum(1 for i in op_infos if i["ov"])} operations carry '
+                     f'vrchatapi/specification info.version {SPEC_VER} (OpenAPI {OAS_VER}): all {SPEC_OPS} '
+                     f'operations and {len(SCHEMAS)} schemas, plus {len(OPS) - SPEC_OPS} operations the spec lacks. '
+                     f'{CLIENT_BUILD} can request {called} of the {len(OPS)} ("Client:" lines); no request for '
+                     f'the rest was found in that build. {sum(1 for i in op_infos if i["ov"])} operations carry '
                      'capture evidence from tools/api_overlay.yaml. Out of scope: rate-limit numbers (none are '
                      'published; docs/protocol/vrchat-api.md section 1.5).',
-                     todo=('capture-confirmed endpoints the spec does not have, so nothing is generated for them: '
-                           + todo) if todo else None)
+                     notes='the client also requests these outside this API: '
+                           + '; '.join(f'{u["url"]} ({u["note"]})' for u in client['other_urls']) + '.',
+                     todo='endpoints only PC or Android builds request; one request whose path comes from the server '
+                          '(an info-push recipe, POST, UnityFramework+0x1e729d0); value types and responses of the '
+                          'operations in client.hpp.')
     head.append('#pragma once')
     o = Out()
     o.add(f'#include "{SUB}/schemas.hpp"')
@@ -1559,7 +1680,7 @@ def write_site(op_infos):
         groups.append([f'api-{tag}', TAG_TITLE.get(tag, tag), keys])
     rename_colliding_shapes(pages, all_shapes)
     os.makedirs(os.path.dirname(SITE_OUT), exist_ok=True)
-    L = ['// Generated by tools/gen_api.py from docs/openapi.yaml + tools/api_overlay.yaml; do not edit.',
+    L = ['// Generated by tools/gen_api.py from docs/openapi.yaml, tools/api_overlay.yaml and tools/client_endpoints.yaml; do not edit.',
          '// HTTP pages for the docs-site template (PAGES entries of kind "http"). Shapes are shared',
          '// objects so the file stays small; SH holds every JSON shape once.',
          'const SH = {']
@@ -1614,8 +1735,9 @@ def site_page(info, all_shapes):
     need = set()
     pg = dict(kind='http', group=f'api-{info["tag"]}', title=f'{info["method"]} {full_path}', file=info['file'],
               line=info['req_line'], method=info['method'], host=HOST, path=full_path, op=info['opid'],
-              rev='caller not located (from the OpenAPI spec)')
-    pg['seen'] = (evidence(ov.get('seen', [])) if ov else 'not captured; spec only')
+              rev=f'{CLIENT_BUILD}+' + '; '.join(client_origin(e) for e in CLIENT_CALLS[info['opid']])
+              if info['opid'] in CLIENT_CALLS else f'no request in {CLIENT_BUILD}')
+    pg['seen'] = (evidence(ov.get('seen', [])) if ov else 'not captured; ' + ('in the client binary' if info['opid'] in CLIENT_CALLS else 'spec only'))
     lead = esc(info['summary'] + '.') + (' ' + esc(info['desc']) if info['desc'] else '')
     pg['lead'] = lead
     # the template adds Content-Type: application/json itself when there is a body
@@ -1683,7 +1805,7 @@ def site_page(info, all_shapes):
                 not (r['T'][0] == 'vec'):
             e['ex'] = redact(r['ex'])
     pg['resp'] = resp
-    notes = []
+    notes = [['client', esc(line)] for line in client_lines(info['opid'])]
     if ov:
         for n in ov.get('notes') or []:
             notes.append(['capture', esc(n)])
@@ -1695,12 +1817,16 @@ def site_page(info, all_shapes):
     for b in info.get('body_notes', []):
         notes.append(['body', esc(b)])
     pg['notes'] = notes
-    src = [[SPEC_URL, f'operationId {info["opid"]} (v{SPEC_VER}, MIT)']]
+    in_spec = info['opid'] not in CLIENT_ORIGIN
+    src = [[SPEC_URL, f'operationId {info["opid"]} (v{SPEC_VER}, MIT)']] if in_spec else []
+    if info['opid'] in CLIENT_CALLS:
+        src.append(['tools/client_endpoints.yaml', f'{CLIENT_BUILD}, sha256 {client["build"]["sha256"]}...'])
     for cid in (ov.get('seen') or []):
         src.append([CAPS[cid]['file'], CAPS[cid]['what']])
     pg['sources'] = src
     pg['refs'] = []
-    pg['history'] = [[GEN_DATE, 'Generated from openapi.yaml' + (' with capture facts from tools/api_overlay.yaml' if ov else '')]]
+    pg['history'] = [[GEN_DATE, 'Generated from openapi.yaml' + (' with capture facts from tools/api_overlay.yaml' if ov else '')]] if in_spec else \
+        [[CLIENT_DATE, 'Added; the community spec does not have it']]
     for n, F in shapes.items():
         all_shapes[n] = F
     return pg, sorted(shapes)

@@ -1,0 +1,328 @@
+# Every VRChat REST endpoint the game client can request, read out of the client binary.
+# tools/gen_api.py merges this into docs/formats/vrchat-api*.hpp: an endpoint the community
+# spec has gets a "Client:" line, any other becomes an operation in vrchat-api/client.hpp.
+#
+# Build:   iOS VRChat 2026.4.1, UnityFramework (Mach-O arm64, IL2CPP), sha256 4005f3950c7be108...
+# Method:  every call to the client's API send functions (API.Send*Request, HttpClient.*, the
+#          model layer) and every direct reader of the API base URL was traced back to the path
+#          it sends; then every path-like string literal in the binary was checked against this
+#          list. Obfuscator decoy methods are left out.
+# Limits:  one build of one platform, so PC-only or Android-only endpoints can be missing. An
+#          endpoint being here shows the code exists, not that the retail UI reaches it.
+#          One request has no fixed path: an info-push recipe makes the client POST to a path
+#          the server supplies (0x1e729d0). The model bases products, messages and
+#          user/{id}/moderations, and the constants user/palettes and user/palettes/equipped,
+#          exist in the binary, but no request that uses them was located.
+#
+#   m, p    method and path below /api/1. A {name} may stand for several path segments where
+#           the note says so.
+#   keys    parameter names set in code: query keys for GET and DELETE, JSON body keys for POST
+#           and PUT (API.SendRequestInternal, 0xe9ff920). No keys = none located.
+#   in      query = the keys are in the URL although the method is POST or PUT.
+#   body    none = the send call passes no parameters.
+#   at      RVA of the function that sends it.
+#   fn      its IL2CPP name, when it is not obfuscated. It finds the function in other builds.
+#   spec    operationIds it corresponds to when the paths are written differently.
+
+build: {name: "iOS 2026.4.1", module: UnityFramework, sha256: 4005f3950c7be108}
+endpoints:
+  - {m: GET, p: "/account/upgrade", at: [0xea0553c], fn: ["ApiAccountUpgrade.GetUpgradeStatus"]}
+  - {m: POST, p: "/account/upgrade", keys: [email, subscribeToMarketingEmails], at: [0xea057f4], fn: ["ApiAccountUpgrade.UpgradeWithEmail"]}
+  - {m: POST, p: "/admin/file", keys: [file], at: [0xe63e2f4], fn: ["ApiAdminFile.UploadAdminFile"], note: "multipart form"}
+  - {m: DELETE, p: "/admin/file", keys: [fileName], at: [0xe63e630], fn: ["ApiAdminFile.DeleteAdminFile"]}
+  - {m: GET, p: "/adminassetbundles", keys: [authorId, n, name, offset, tags], at: [0xea07478], fn: ["ApiAdminAssetBundle.GetAllAdminAssetBundles"]}
+  - {m: POST, p: "/adminassetbundles", keys: [assetType, description, imageUrl, name, tags], at: [0xea066ec], fn: ["ApiAdminAssetBundle.CreateAdminAssetBundle"]}
+  - {m: GET, p: "/adminassetbundles/{bundleId}", at: [0xea071a0], fn: ["ApiAdminAssetBundle.GetAdminAssetBundle"]}
+  - {m: PUT, p: "/adminassetbundles/{bundleId}", keys: [assetUrl, description, imageUrl, name, platform, tags, unityVersion, version], at: [0xea06c6c, 0xea07d40], fn: ["ApiAdminAssetBundle.AddPackageToBundle", "ApiAdminAssetBundle.SendPropertyUpdate"]}
+  - {m: DELETE, p: "/adminassetbundles/{bundleId}", at: [0xea07a74], fn: ["ApiAdminAssetBundle.RequestDeleteBundle"]}
+  - {m: GET, p: "/analysis/{fileId}/{version}/{variant}", at: [0x27351cc], spec: [getFileAnalysis, getFileAnalysisSecurity, getFileAnalysisStandard], note: "[uncertain] which variants the client asks for; the caller passes it in"}
+  - {m: GET, p: "/announce", keys: [plaintext], at: [0x2e93158], note: "built as \"<api base>/announce?plaintext=true\", so the URL has a double slash; fetched outside the API request layer"}
+  - {m: POST, p: "/auth/discord/users", keys: [discordIds, n, offset], at: [0x17bce40]}
+  - {m: POST, p: "/auth/discord/v2", keys: [provisionalId], at: [0xeaa7828], fn: ["APIUser.DiscordLogin"]}
+  - {m: POST, p: "/auth/discord/v2/access", at: [0xeaaa78c], fn: ["APIUser.DiscordAccess"], body: none}
+  - {m: GET, p: "/auth/discord/v2/callback", keys: [code, state], at: [0x17b49b0]}
+  - {m: POST, p: "/auth/discord/v2/device/code", at: [0x17a7b28], body: none}
+  - {m: POST, p: "/auth/discord/v2/device/token", keys: [deviceCode], at: [0x17e2360]}
+  - {m: POST, p: "/auth/discord/v2/unlink", at: [0xeaa8ca8], fn: ["APIUser.DiscordUnlink"], body: none}
+  - {m: GET, p: "/auth/discord/v2/unlinked", keys: [provisionalId], at: [0xeaa8334], fn: ["APIUser.DiscordLinkStatus"]}
+  - {m: POST, p: "/auth/discord/v2/{continueToken}/finalize", keys: [acceptedPrivacyVersion, acceptedTOSVersion, birthday, continueToken, displayName, subscribe], at: [0xeaa7ccc], fn: ["APIUser.DiscordFinalizeLogin"]}
+  - {m: POST, p: "/auth/google/v3", keys: [authType, idToken], at: [0xeaa8f68], fn: ["APIUser.GoogleLogin"]}
+  - {m: GET, p: "/auth/google/v3/callback", keys: [code, state], at: [0x1827bec]}
+  - {m: POST, p: "/auth/google/v3/device/code", at: [0x17fc140], body: none}
+  - {m: POST, p: "/auth/google/v3/device/token", keys: [deviceCode], at: [0x1840afc]}
+  - {m: POST, p: "/auth/google/v3/link", keys: [authType, idToken], at: [0xeaa9f50], fn: ["APIUser.GoogleLink"]}
+  - {m: POST, p: "/auth/google/v3/unlink", at: [0xeaaa458], fn: ["APIUser.GoogleUnlink"], body: none}
+  - {m: GET, p: "/auth/google/v3/unlinked", keys: [authType, idToken], at: [0xeaa9a80], fn: ["APIUser.GoogleLinkStatus"]}
+  - {m: POST, p: "/auth/google/v3/{continueToken}/finalize", keys: [acceptedPrivacyVersion, acceptedTOSVersion, birthday, displayName, unsubscribe], at: [0xeaa9470], fn: ["APIUser.GoogleFinalizeLogin"]}
+  - {m: GET, p: "/auth/permissions", at: [0xeabd6b4], fn: ["ApiUserPermissions.FetchPermissions"]}
+  - {m: POST, p: "/auth/register", keys: [acceptedPrivacyVersion, acceptedTOSVersion, birthday, captchaCode, email, emailVerificationMethod, password, subscribe, username], at: [0xeaa3dc0], fn: ["APIUser.Register"]}
+  - {m: POST, p: "/auth/steam/callback", at: [0x18939d4], note: "verifies a Steam OpenID assertion; the keys are the openid.* parameters Steam returned"}
+  - {m: POST, p: "/auth/stepupauth/{method}/verify", keys: [code, password, scope, stepUpToken, ticket], at: [0xeaa65a0], fn: ["APIUser.VerifyStepUpAuthCode"], note: "{method} is lower-cased"}
+  - {m: POST, p: "/auth/twofactorauth/{method}/verify", keys: [code], at: [0xeaa5d7c], fn: ["APIUser.VerifyTwoFactorAuthCode"], spec: [verify2FA, verify2FAEmailCode, verifyRecoveryCode], note: "{method} is totp, otp or emailOtp (literals passed by the login UI)"}
+  - {m: GET, p: "/auth/user", at: [0xeaa35b4, 0xeaa4d6c], fn: ["APIUser.InitialFetchCurrentUser", "APIUser.Login"]}
+  - {m: GET, p: "/auth/user/accountStanding", at: [0xeb289dc], fn: ["SafetyCenterService.FetchAccountStanding"]}
+  - {m: GET, p: "/auth/user/avatarmoderations", at: [0xea129f0], fn: ["ApiAvatarModeration.FetchAllMine"]}
+  - {m: POST, p: "/auth/user/avatarmoderations", keys: [avatarModerationType, targetAvatarId], at: [0xea12488], fn: ["ApiAvatarModeration.SendModeration"], note: "sent through the model layer (ApiModel.Save)"}
+  - {m: DELETE, p: "/auth/user/avatarmoderations", keys: [avatarModerationType, targetAvatarId], at: [0xea1268c], fn: ["ApiAvatarModeration.DeleteModeration"], note: "sent through the model layer (ApiModel.Delete)"}
+  - {m: GET, p: "/auth/user/friends", keys: [n, offline, offset, v], at: [0xeaac95c], fn: ["APIUser.FetchFriends"]}
+  - {m: DELETE, p: "/auth/user/friends/{userId}", at: [0xeaaefdc], fn: ["APIUser.UnfriendUser"]}
+  - {m: GET, p: "/auth/user/interestsAndPreferences", at: [0xeab0864], fn: ["APIUser.GetUserInterests"]}
+  - {m: PUT, p: "/auth/user/interestsAndPreferences", at: [0xeab05c8], fn: ["APIUser.SetUserInterests"]}
+  - {m: PUT, p: "/auth/user/mergeToken", at: [0xea0406c], fn: ["API.GenerateMergeCode"], body: none}
+  - {m: GET, p: "/auth/user/moderations", at: [0xea7ca24], fn: ["ApiModeration.LocalFetchAll"]}
+  - {m: POST, p: "/auth/user/moderations/contest", at: [0xea7ccd4], fn: ["ApiModeration.ContestModeration"], body: none}
+  - {m: POST, p: "/auth/user/moderations/{moderationId}/appeal", keys: [appeal], at: [0xeb28cf8], fn: ["SafetyCenterService.SubmitAppeal"]}
+  - {m: GET, p: "/auth/user/notifications", keys: [n, offset, type], at: [0xecd585c], fn: ["PostOffice.FetchFriendRequests"], note: "type is always friendRequest"}
+  - {m: PUT, p: "/auth/user/notifications/{notificationId}/accept", at: [0xecd8600], fn: ["PostOffice.AcceptFriendRequest"]}
+  - {m: PUT, p: "/auth/user/notifications/{notificationId}/hide", at: [0xecd7e60], fn: ["PostOffice.Hide"]}
+  - {m: PUT, p: "/auth/user/notifications/{notificationId}/see", at: [0xecd77b4], fn: ["PostOffice.MarkAsSeen"]}
+  - {m: GET, p: "/auth/user/playermoderated", at: [0xea7f764], fn: ["ApiPlayerModeration.FetchAllAgainstMe"]}
+  - {m: GET, p: "/auth/user/playermoderations", at: [0xea7fa64], fn: ["ApiPlayerModeration.FetchAllMine"]}
+  - {m: POST, p: "/auth/user/resendEmail", keys: [emailVerificationMethod], at: [0xeaad284, 0xeaad34c], fn: ["APIUser.AttemptVerification", "APIUser.ResendEmailOtp"]}
+  - {m: GET, p: "/auth/user/subscription", at: [0x21b9d18]}
+  - {m: PUT, p: "/auth/user/unplayermoderate", keys: [moderated, type], at: [0xea7f420], fn: ["ApiPlayerModeration.DeleteModeration"]}
+  - {m: POST, p: "/auth/{providerName}/link", at: [0xeaa5960], fn: ["APIUser.LinkNativeAccount"], note: "links the native platform login; {providerName} is steam, oculus or pico (getter 0x1926870)"}
+  - {m: POST, p: "/auth/{providerName}/user", at: [0xeaa5544], fn: ["APIUser.GetNativeLinkedUser"], note: "looks up the account linked to the native platform login; {providerName} is steam, oculus or pico (getter 0x19267e4); keys are the platform credentials"}
+  - {m: GET, p: "/auth/{providerName}/v{version}/callback", keys: [code, state], at: [0x196f804], note: "generic OAuth class; providers are discord v2 and google v3 (steam overrides it with POST /auth/steam/callback)"}
+  - {m: POST, p: "/auth/{providerName}/v{version}/device/code", at: [0x1979f88], body: none, note: "generic OAuth class: discord v2, google v3, apple v1, oculus v2, steam v2"}
+  - {m: POST, p: "/auth/{providerName}/v{version}/device/token", keys: [deviceCode], at: [0x195fa8c], note: "generic OAuth class: same providers as device/code"}
+  - {m: GET, p: "/auth/{providerName}/v{version}/unlinked", keys: [displayName], at: [0xeaa87a0, 0x1955140], fn: ["APIUser.ThirdPartyLinkStatus"], note: "generic OAuth class: discord v2, google v3, apple v1, oculus v2; the key is the provider's token key"}
+  - {m: POST, p: "/auth/{provider}", at: [0xeaa6ff8, 0xeabb630], fn: ["APIUser.ThirdPartyLogin"], note: "{provider} is one of pico, apple, steam/openid, oculus/web, steam/v2, oculus/v2, discord/v2, google/v3 (class getters 0x1879314, 0x179a864, 0x188fe3c, 0x186fdb0, 0x1926714, 0x19514bc); the keys are the provider's login token"}
+  - {m: POST, p: "/auth/{provider}/{continueToken}/finalize", keys: [acceptedPrivacyVersion, acceptedTOSVersion, birthday, displayName, email, marketingOptIn], at: [0xeab9be8], fn: ["APIUser.ThirdPartyFinalize"], note: "same {provider} values as POST /auth/{provider}"}
+  - {m: POST, p: "/avatar-look", keys: [imageUrl, metadata, name], at: [0xea0e3a0], fn: ["ApiAvatarLook.CreateLook"]}
+  - {m: GET, p: "/avatar-look/for-avatar/{avatarId}", at: [0xea0f8b0], fn: ["ApiAvatarLook.GetLookOnAvatar"]}
+  - {m: PUT, p: "/avatar-look/{lookId}", keys: [imageUrl, metadata, name], at: [0xea1011c, 0xea10cc4], fn: ["ApiAvatarLook.UpdateLook", "ApiAvatarLook.UpdateThumbnail"]}
+  - {m: GET, p: "/avatarparts", keys: [authorId, featured, maxAssetVersion, maxUnityVersion, minAssetVersion, minUnityVersion, n, noplatform, offset, order, platform, releaseStatus, search, sort, tag, user, userId], at: [0x5e881ec], fn: ["ApiContentModel.FetchList"]}
+  - {m: GET, p: "/avatarparts/favorites", keys: [authorId, featured, maxAssetVersion, maxUnityVersion, minAssetVersion, minUnityVersion, n, noplatform, offset, order, platform, releaseStatus, search, sort, tag, user, userId], at: [0x5e881ec], fn: ["ApiContentModel.FetchList"]}
+  - {m: GET, p: "/avatarparts/licensed", keys: [n, offset], at: [0x5e881ec], fn: ["ApiContentModel.FetchList"]}
+  - {m: GET, p: "/avatarparts/{partId}", at: [0xea14340], fn: ["ApiAvatarPart.GetAccessory"]}
+  - {m: GET, p: "/avatars", keys: [featured, marketplace, maxAssetVersion, maxUnityVersion, metadata, minAssetVersion, minPrice, minUnityVersion, n, noplatform, offset, order, performance, performanceAtLeast, platform, releaseStatus, search, sort, style, tag, userId], at: [0xeb18594], fn: ["AvatarsService.GetAvatars"]}
+  - {m: GET, p: "/avatars/favorites", keys: [featured, maxAssetVersion, maxUnityVersion, minAssetVersion, minUnityVersion, n, noplatform, offset, order, platform, releaseStatus, search, sort, tag, userId], at: [0xeb19770], fn: ["AvatarsService.GetFavoriteAvatars"]}
+  - {m: GET, p: "/avatars/licensed", keys: [n, offset], at: [0xeb1a480], fn: ["AvatarsService.GetLicensedAvatars"]}
+  - {m: GET, p: "/avatars/{avatarId}", at: [0xea09c64], fn: ["ApiAvatar.Get"]}
+  - {m: PUT, p: "/avatars/{avatarId}", keys: [id, releaseStatus], at: [0x5e89888], fn: ["ApiContentModel.SaveReleaseStatus"], note: "sent through the model layer (ApiContentModel.SaveReleaseStatus)"}
+  - {m: PUT, p: "/avatars/{avatarId}/select", at: [0xea0c580, 0xea09de0], fn: ["ApiAvatarLook.WearLook", "ApiAvatar.AssignToThisUser"], body: none}
+  - {m: PUT, p: "/avatars/{avatarId}/selectFallback", at: [0xea0a1bc], fn: ["ApiAvatar.AssignToThisUserAsFallback"], body: none, note: "the client writes \"selectfallback\" in lower case"}
+  - {m: GET, p: "/avatarStyle/{styleId}", at: [0xeb1a93c], fn: ["AvatarsService.GetStyle"], note: "singular, unlike the list path; the model's base path (0xea14cf4) plus \"/\" and the id"}
+  - {m: GET, p: "/avatarStyles", at: [0xeb1ac10], fn: ["AvatarsService.GetStyles"]}
+  - {m: GET, p: "/calendar", keys: [date, nextCursor], at: [0xeb1e778], fn: ["EventsService.GetEventsForMonth"]}
+  - {m: GET, p: "/calendar/discover", keys: [n, nextCursor], at: [0xeb2035c], fn: ["EventsService.DiscoverEvents"]}
+  - {m: GET, p: "/calendar/featured", keys: [date, nextCursor], at: [0xeb1e778], fn: ["EventsService.GetEventsForMonth"]}
+  - {m: GET, p: "/calendar/following", keys: [date, nextCursor], at: [0xeb1e778], fn: ["EventsService.GetEventsForMonth"]}
+  - {m: GET, p: "/calendar/search", keys: [categories, includeUnsearchable, languages, n, offset, platforms, searchTerm, utcOffset, weekDay], at: [0xeb1f2b4], fn: ["EventsService.SearchEvents"]}
+  - {m: GET, p: "/calendar/{groupId}", keys: [after, before, date, nextCursor], at: [0xeb1ded0, 0xeb208f8], fn: ["EventsService.GetAllOwnersEvents", "EventsService.GetEventsForOwnerWithinDates"]}
+  - {m: GET, p: "/calendar/{groupId}/next", at: [0xeb1e464], fn: ["EventsService.GetOwnersNextEvent"]}
+  - {m: GET, p: "/calendar/{groupId}/{calendarId}", at: [0xeb1dbb4], fn: ["EventsService.GetEntry"]}
+  - {m: POST, p: "/calendar/{groupId}/{calendarId}/follow", keys: [isFollowing], at: [0xeb1ecbc], fn: ["EventsService.FollowEvent"]}
+  - {m: POST, p: "/canny/bugReport", at: [0x3110188], note: "raw JSON body"}
+  - {m: POST, p: "/canny/bugReport/uploadIntent", keys: [byteLength, contentType, fileName], at: [0x31069a8]}
+  - {m: GET, p: "/captcha/generate", at: [0xeadccd4], fn: ["CaptchaArea.GenerateCaptcha"]}
+  - {m: PUT, p: "/captcha/solve", keys: [captchaId, solution], at: [0xeadd8cc], fn: ["CaptchaArea.SolveCaptcha"]}
+  - {m: GET, p: "/config", at: [0xeb07370], fn: ["RemoteConfig.FetchConfig"]}
+  - {m: GET, p: "/cosmetics/index/{type}", at: [0xea34748], fn: ["ApiInventoryItem.FetchCosmeticsIndex"]}
+  - {m: POST, p: "/economy/gift/check", keys: [instanceId, listingId, receiverId, worldId], at: [0xea86720], fn: ["APIProductGiftingCheck.Check"]}
+  - {m: GET, p: "/economy/licenses/active", at: [0xea3be10], fn: ["ApiLicense.FetchLicenses"]}
+  - {m: POST, p: "/economy/productPurchaseStatus", keys: [productIds], at: [0xea86fc0], fn: ["ApiProductPurchaseStatus.GetProductsPurchaseStatus"]}
+  - {m: POST, p: "/economy/purchase/listing", keys: [creatorId, discountType, groupId, instanceId, isGift, isUnityLocalTest, listingId, listingVariantId, locationType, quantity, receiverId, storeId, totalPrice, worldId], at: [0xea83b50], fn: ["ApiProduct.Purchase"]}
+  - {m: GET, p: "/economy/purchases", keys: [active, buyerId, listingId, listingType, mostRecent, n, offset, order, receiverId, sort], at: [0xea8c694, 0xea8d058], fn: ["ApiPurchase.FetchList", "ApiPurchase.FetchMostRecentActivePurchase"]}
+  - {m: GET, p: "/economy/status", at: [0x21bba68, 0xeb1c090], fn: ["EconomyService.GetEconomyStatus"]}
+  - {m: GET, p: "/economy/store", keys: [storeId], at: [0xea19b4c, 0xeaf22c8], fn: ["ApiEconomyStore.FetchStore", "APIGroup.GetGroupProducts"]}
+  - {m: GET, p: "/economy/store/shelves", keys: [fetch, hydrateListings, storeId], at: [0xeb29314], fn: ["StoresService.GetStoreShelves"]}
+  - {m: POST, p: "/economy/subscription/cancel", keys: [buyerId, execute, immediate, listingId, reason], at: [0xea8baf4, 0xea8c09c], fn: ["ApiPurchase.GetCancelInformation", "ApiPurchase.Cancel"]}
+  - {m: GET, p: "/economy/transactions/", keys: [fromUserId, n, offset, order, sort, toUserId, type], at: [0xea991cc, 0xea9a6bc], fn: ["ApiPagedTransactions.FetchTransactions", "ApiTransaction.FetchList"], note: "with the trailing slash"}
+  - {m: PUT, p: "/favorite/group/{favoriteGroupType}/{favoriteGroupName}/{userId}", at: [0xeafc4c4], fn: ["FavoriteListModel.MakeRequestEndpoint"], note: "path from FavoriteListModel.MakeRequestEndpoint; [uncertain] PUT comes from the model layer and the spec, no direct call site"}
+  - {m: DELETE, p: "/favorite/group/{favoriteGroupType}/{favoriteGroupName}/{userId}", at: [0xeafcc24], fn: ["FavoriteListModel.Delete"]}
+  - {m: GET, p: "/favorite/groups", keys: [n, ownerId, type], at: [0xeae3e14], fn: ["FavoriteArea.FetchLists"]}
+  - {m: GET, p: "/favorites", keys: [n, offset], at: [0xeafd23c], fn: ["FavoriteListModel.FetchMembersInternal"]}
+  - {m: POST, p: "/favorites", keys: [favoriteId, tags, type], at: [0xeafd7ec], fn: ["FavoriteListModel.Add"]}
+  - {m: DELETE, p: "/favorites/{favoriteId}", at: [0xeaff0b0], fn: ["FavoriteModel.Delete"]}
+  - {m: POST, p: "/file", at: [0xea1c8d8], fn: ["ApiFile.Create"], note: "model layer (ApiFile.Create)"}
+  - {m: POST, p: "/file/image", keys: [animationStyle, file, frames, framesOverTime, loopStyle, maskTag, tag], at: [0xea11544, 0xea1a4c4, 0xea1a8c8, 0xea281d8, 0xea979c0, 0xea97d88, 0xeabcbe8], fn: ["ApiAvatarLook.UploadThumbnail", "APIEmoji.UploadEmoji", "ApiImage.UploadImage", "APISticker.UploadSticker", "ApiUserIcon.UploadIcon"], note: "multipart form: emoji, sticker, icon, gallery image and avatar-look thumbnail uploads"}
+  - {m: GET, p: "/file/{fileId}", at: [0xea1ae58], fn: ["APIEmoji.Fetch"]}
+  - {m: POST, p: "/file/{fileId}", keys: [deltaSizeInBytes, fileSizeInBytes, signatureSizeInBytes], at: [0xea20940], fn: ["ApiFile.CreateNewVersion"]}
+  - {m: DELETE, p: "/file/{fileId}", at: [0x3a5813c], fn: ["API.Delete"], note: "API.Delete<ApiFile>"}
+  - {m: GET, p: "/file/{fileId}/{versionId}", at: [0xea220c8], fn: ["ApiFile.GetFileApiURL"], note: "built with a trailing slash; used as the image or bundle URL"}
+  - {m: DELETE, p: "/file/{fileId}/{versionId}", at: [0xea212c0], fn: ["ApiFile.DeleteVersion"]}
+  - {m: GET, p: "/file/{fileId}/{versionId}/variant/{variant}", keys: [v], at: [0xea221e8], fn: ["ApiFile.GetFileVariantApiURL"]}
+  - {m: GET, p: "/file/{fileId}/{versionId}/{fileType}", at: [0xea21ab0], fn: ["ApiFile.GetFileApiURL"], note: "{fileType} is file, delta or signature"}
+  - {m: PUT, p: "/file/{fileId}/{versionId}/{fileType}/finish", at: [0xea237f4], fn: ["ApiFile.FinishUpload"]}
+  - {m: PUT, p: "/file/{fileId}/{versionId}/{fileType}/start", keys: [partNumber], in: query, body: none, at: [0xea22c2c, 0xea233fc], fn: ["ApiFile.StartSimpleUpload", "ApiFile.StartMultipartUpload"]}
+  - {m: GET, p: "/file/{fileId}/{versionId}/{fileType}/status", at: [0xea23a5c], fn: ["ApiFile.GetUploadStatus"]}
+  - {m: GET, p: "/files", keys: [galleryId, n, offset, order, sort, tag], at: [0xea27ae0, 0xea87724, 0xeabc508], fn: ["ApiImage.FetchList", "ApiProfileBanner.FetchList", "ApiUserIcon.FetchList"]}
+  - {m: GET, p: "/groups", keys: [includeUnsearchable, metadata, n, offset, order, query, sortBy], at: [0xeb21fb8, 0xeb22764], fn: ["GroupsService.ExecuteSearch"]}
+  - {m: GET, p: "/groups/discover", keys: [n, nextCursor, tags], at: [0xeb22f74], fn: ["GroupsService.DiscoverGroups"]}
+  - {m: GET, p: "/groups/short/{shortCode}", at: [0xeaf3390], fn: ["APIGroup.GetUsingShortCode"]}
+  - {m: GET, p: "/groups/strictsearch", keys: [query], at: [0xeaf3670], fn: ["APIGroup.StrictSearch"]}
+  - {m: GET, p: "/groups/{groupId}", keys: [includeRoles], at: [0xeaef864, 0xeafa0c8], fn: ["APIGroup.FetchAllData", "APIGroupMember.FetchGroup"]}
+  - {m: POST, p: "/groups/{groupId}/bans", keys: [userId], at: [0xeaf0b3c], fn: ["APIGroup.BanUser"]}
+  - {m: GET, p: "/groups/{groupId}/galleries/{groupGalleryId}", keys: [approved, n, offset, order, sort, v], at: [0xeaf1b64], fn: ["APIGroup.GetGroupGalleryImages"]}
+  - {m: POST, p: "/groups/{groupId}/invites", keys: [userId], at: [0xeaf0734], fn: ["APIGroup.InviteUser"]}
+  - {m: POST, p: "/groups/{groupId}/join", at: [0xeaefc68], fn: ["APIGroup.RequestToJoin"], body: none}
+  - {m: POST, p: "/groups/{groupId}/leave", at: [0xeaefff0], fn: ["APIGroup.LeaveGroup"], body: none}
+  - {m: PUT, p: "/groups/{groupId}/member/post/{postId}", at: [0xeaf7a54], fn: ["APIGroupAnnouncement.SetLastPostReadAt"], body: none}
+  - {m: GET, p: "/groups/{groupId}/members", keys: [n, offset], at: [0xeaf0f44], fn: ["APIGroup.GetMembers"]}
+  - {m: PUT, p: "/groups/{groupId}/members/{userId}", keys: [isSubscribedToAnnouncements, isSubscribedToEventAnnouncements, visibility], at: [0xeaf2b30, 0xeaf2f60, 0xeaf9c50], fn: ["APIGroup.SetAnnouncementSubscription", "APIGroup.SetEventAnnouncementSubscription", "APIGroupMember.SetVisibility"]}
+  - {m: GET, p: "/groups/{groupId}/posts", keys: [n, offset], at: [0xeaf266c], fn: ["APIGroup.GetGroupAnnouncements"]}
+  - {m: PUT, p: "/groups/{groupId}/representation", keys: [isRepresenting], at: [0xeaf16c0], fn: ["APIGroup.SetRepresentation"]}
+  - {m: DELETE, p: "/groups/{groupId}/requests", at: [0xeaf73ac], fn: ["APIGroupInvite.CancelRequest"]}
+  - {m: GET, p: "/groups/{groupId}/roles", at: [0xeaf3e8c], fn: ["APIGroup.GetRoles"]}
+  - {m: GET, p: "/hypetrain/{instanceId}", at: [0xeb23ca4], fn: ["HypeTrainService.GetHypeTrainInfoForInstance"]}
+  - {m: GET, p: "/image/{fileId}/{versionId}/{size}", at: [0x329c094, 0xea1d880], fn: ["ApiFile.TryGetImageAPIUrlFromFileAPIUrl"]}
+  - {m: GET, p: "/image/{fileId}/{versionId}/{size}/{variantSuffix}", at: [0xea1d880], fn: ["ApiFile.TryGetImageAPIUrlFromFileAPIUrl"]}
+  - {m: GET, p: "/infoPush", keys: [discover, include, require], at: [0xeb28140], fn: ["IPSService.FetchList"]}
+  - {m: GET, p: "/infoPush/{entryId}/content", at: [0x41c6154], fn: ["ContentSourceService.Fetch"], note: "{entryId} comes from an infoPush entry; that entry's parameter list supplies the query"}
+  - {m: GET, p: "/instanceCategories", at: [0xeb25fec], fn: ["InstancesService.GetInstanceCategories"]}
+  - {m: GET, p: "/instanceCategory/{categoryId}", at: [0xeb260d4], fn: ["InstancesService.GetInstanceCategory"]}
+  - {m: GET, p: "/instanceOptions", at: [0xeb259b4], fn: ["InstancesService.GetInstanceOptions"]}
+  - {m: POST, p: "/instances", keys: [calendarEntryId, id, minimumAvatarPerformance, playerPersistenceEnabled], at: [0xead80c8]}
+  - {m: GET, p: "/instances/count", at: [0xeb25cd0], fn: ["InstancesService.GetLiveNowStats"]}
+  - {m: GET, p: "/instances/discover", at: [0xeb25600], fn: ["InstancesService.DiscoverInstances"]}
+  - {m: POST, p: "/instances/publicsByPopulation", keys: [populationBracket, worldIds], at: [0xeb2655c], fn: ["InstancesService.BestPublicLocationByPopulation"]}
+  - {m: GET, p: "/instances/s/{shortName}", at: [0xeb261e0], fn: ["InstancesService.GetLocationFromShortName"]}
+  - {m: POST, p: "/instances/{location}/announce", keys: [imageId, imageVersion, message, title], at: [0xeaedc70], fn: ["ApiGroupInstanceAnnouncement.SendAnnouncement"], spec: [createInstanceAnnouncement]}
+  - {m: POST, p: "/instances/{location}/queue", at: [0xea8df04], fn: ["APIQueue.JoinQueue"], body: none}
+  - {m: DELETE, p: "/instances/{location}/queue", at: [0xea8e368], fn: ["APIQueue.LeaveQueue"]}
+  - {m: GET, p: "/instances/{worldId}:{instanceId}", at: [0xead7fe8], fn: ["ApiWorldInstance._003C_003Ec__DisplayClass219_0._003CCreateOrFetchAsyncInternal_003Eb__4"]}
+  - {m: PUT, p: "/instances/{worldId}:{instanceId}", keys: [calendarEntryId, displayName], at: [0xeb24868, 0xeb24c78], fn: ["InstancesService.EditInstanceDisplayName", "InstancesService.SetLinkedEvent"]}
+  - {m: DELETE, p: "/instances/{worldId}:{instanceId}", keys: [closedAt, hardClose], at: [0xeb2438c], fn: ["InstancesService.CloseInstance"], note: "built with a trailing slash"}
+  - {m: GET, p: "/instances/{worldId}:{instanceId}/shortName", at: [0xead5690], fn: ["ApiWorldInstance.GetShortName"]}
+  - {m: GET, p: "/instanceVibe/{vibeId}", at: [0xeb26158], fn: ["InstancesService.GetInstanceVibe"]}
+  - {m: GET, p: "/instanceVibes", at: [0xeb26060], fn: ["InstancesService.GetInstanceVibes"]}
+  - {m: GET, p: "/inventory", keys: [collections, equipSlot, flags, holderId, n, notCollections, notFlags, notTypes, offset, order, sort, types], at: [0xea30778, 0xea33560], fn: ["ApiInventoryItem.FetchList", "ApiInventoryItem.FetchEquipped"]}
+  - {m: POST, p: "/inventory/cloning/direct", keys: [itemId, users], at: [0xea36dd0], fn: ["ApiInventoryJweToken.RequestDirectShareToken"]}
+  - {m: GET, p: "/inventory/cloning/pedestal", keys: [duration, itemId], at: [0xea3722c], fn: ["ApiInventoryJweToken.RequestPedestalShareToken"]}
+  - {m: POST, p: "/inventory/cloning/use", keys: [token], at: [0xea3779c], fn: ["ApiInventoryJweToken.RequestClone"]}
+  - {m: GET, p: "/inventory/drops", keys: [active], at: [0xea2e974], fn: ["ApiInventoryBundleDrop.FetchCurrentlyActiveBundleDrops"]}
+  - {m: GET, p: "/inventory/global", at: [0xeb276f0], fn: ["InventoryService.GetGlobalInventoryItems"]}
+  - {m: PUT, p: "/inventory/global/seen", at: [0xeb27a88], fn: ["InventoryService.UpdateGlobalInventoryItemsLastSeen"]}
+  - {m: GET, p: "/inventory/spawn", keys: [id], at: [0xea367dc], fn: ["ApiInventoryJweToken.RequestSpawnToken"]}
+  - {m: GET, p: "/inventory/template", keys: [offset], at: [0xea33e70, 0xea35a94], fn: ["ApiInventoryItem.FetchAllTemplates"]}
+  - {m: GET, p: "/inventory/template/{inventoryTemplateId}", at: [0xea31ff0], fn: ["ApiInventoryItem.FetchInventoryTemplate"]}
+  - {m: GET, p: "/inventory/{inventoryItemId}", at: [0xea311d0, 0xea0f044], fn: ["ApiInventoryItem.Fetch", "ApiAvatarLook.GetLook"]}
+  - {m: PUT, p: "/inventory/{inventoryItemId}", keys: [isArchived, isSeen, userAttributes], at: [0xea314b4, 0xea318cc, 0xea330f0], fn: ["ApiInventoryItem.SetIsArchived", "ApiInventoryItem.SetIsSeen", "ApiInventoryItem.SaveUserAttributes"]}
+  - {m: PUT, p: "/inventory/{inventoryItemId}/consume", at: [0x3a7ce78, 0xea31ce4], fn: ["ApiInventoryItem.Consume"], body: none}
+  - {m: PUT, p: "/inventory/{inventoryItemId}/equip", keys: [equipSlot], at: [0xea32728], fn: ["ApiInventoryItem.Equip"]}
+  - {m: DELETE, p: "/inventory/{inventoryItemId}/equip", at: [0xea32e34], fn: ["ApiInventoryItem.ClearEquipSlot"], note: "the client puts the equip slot name here, not an item id"}
+  - {m: PUT, p: "/inventory/{inventoryItemId}/toggle", keys: [toggleState], at: [0xea0c9b4], fn: ["ApiAvatarLook.SetLookOnAvatar"], note: "used for avatar looks"}
+  - {m: POST, p: "/invite/{notificationId}/response", at: [0xecd6c60], fn: ["PostOffice.Send"]}
+  - {m: POST, p: "/invite/{notificationId}/response/photo", keys: [data, image], at: [0xecd6c60], fn: ["PostOffice.Send"], note: "multipart form"}
+  - {m: POST, p: "/invite/{userId}", at: [0xecd6c60], fn: ["PostOffice.Send"]}
+  - {m: POST, p: "/invite/{userId}/photo", keys: [data, image], at: [0xecd6c60], fn: ["PostOffice.Send"], note: "multipart form"}
+  - {m: GET, p: "/leaderboard/anonymize", at: [0xea38ca0], fn: ["ApiLeaderboard.GetAnonymizationStateAsync"]}
+  - {m: POST, p: "/leaderboard/anonymize", keys: [state], at: [0xea3a5c0], fn: ["ApiLeaderboard.SetAnonymizationStateAsync"]}
+  - {m: GET, p: "/leaderboard/current", at: [0xea39500], fn: ["ApiLeaderboard.GetCurrentLeaderboardAsync"]}
+  - {m: GET, p: "/leaderboard/previous", at: [0xea39d60], fn: ["ApiLeaderboard.GetPreviousLeaderboardAsync"]}
+  - {m: GET, p: "/licenses", keys: [forAction, forId, forType, isActive, licenseHolderId], at: [0xea3c0c8], fn: ["ApiLicense.FetchActiveLicenses"]}
+  - {m: GET, p: "/listing/{productId}", keys: [hydrate, hydrateProducts, worldId], at: [0xea84acc, 0xea84f84], fn: ["ApiProduct.FetchListing", "ApiProduct.FetchFullListing"]}
+  - {m: PUT, p: "/logout", at: [0xeaaacb4], fn: ["APIUser.Logout"], body: none}
+  - {m: GET, p: "/message/{userId}/{messageType}", at: [0xea3d764], fn: ["ApiMessage.FetchMessages"]}
+  - {m: DELETE, p: "/message/{userId}/{messageType}", at: [0xea3dbb4], fn: ["ApiMessage.DeleteAllMessages"]}
+  - {m: PUT, p: "/message/{userId}/{messageType}/{slot}", keys: [message], at: [0xea3e664], fn: ["ApiMessage.SetMessageInSlot"]}
+  - {m: DELETE, p: "/message/{userId}/{messageType}/{slot}", at: [0xea3e000], fn: ["ApiMessage.DeleteMessageInSlot"]}
+  - {m: GET, p: "/moderationReports", keys: [offset, reportingUserId, status, type], at: [0xea8ebf8], fn: ["ApiReport.FetchReports"]}
+  - {m: POST, p: "/moderationReports", keys: [category, contentId, description, details, reason, type], at: [0xea8e918], fn: ["ApiReport.AddReport"], note: "keys are the ApiReport model properties; [uncertain] contentName and contentThumbnailImageUrl are also properties, so they may be sent"}
+  - {m: DELETE, p: "/moderationReports/{moderationReportId}", at: [0xea8f1e8], fn: ["ApiReport.DeleteReport"]}
+  - {m: GET, p: "/notifications", keys: [createdAtMarker, idMarker, limit], at: [0xecd59f8], fn: ["PostOffice.FetchNotifications"]}
+  - {m: DELETE, p: "/notifications/{notificationId}", at: [0xecd7ab0], fn: ["PostOffice.Delete"]}
+  - {m: POST, p: "/notifications/{notificationId}/reply", at: [0xecd8444], fn: ["PostOffice.ReplyNotification"], note: "JSON body: a map of string maps built by the caller"}
+  - {m: POST, p: "/notifications/{notificationId}/respond", keys: [responseData, responseType], at: [0xecd80f8], fn: ["PostOffice.AnswerNotification"]}
+  - {m: POST, p: "/notifications/{notificationId}/see", at: [0xecd77b4], fn: ["PostOffice.MarkAsSeen"]}
+  - {m: GET, p: "/ping", at: [0x143e448], note: "connection test from the diagnostics log, next to GET https://files.vrchat.cloud/ping; the answer is logged as \"API Status\""}
+  - {m: POST, p: "/prints", keys: [image, note, timestamp, worldId], at: [0xea81588], fn: ["ApiPrint.Upload"], note: "multipart form"}
+  - {m: GET, p: "/prints/user/{userId}", keys: [n, offset], at: [0xea81dcc], fn: ["ApiPrint.GetPrints"]}
+  - {m: GET, p: "/prints/{printId}", at: [0xea82260], fn: ["ApiPrint.GetPrint"]}
+  - {m: POST, p: "/prints/{printId}", keys: [image, note], at: [0xea819f4], fn: ["ApiPrint.UpdatePrint"], note: "multipart form"}
+  - {m: POST, p: "/profile/theme", keys: [buttonColor, iconColor, name, subtextColor], at: [0xea88880], fn: ["ApiProfileTheme.Save"]}
+  - {m: PUT, p: "/profile/theme/{themeId}", keys: [buttonColor, iconColor, name, subtextColor], at: [0xea88254], fn: ["ApiProfileTheme.Save"]}
+  - {m: DELETE, p: "/profile/theme/{themeId}", at: [0xea88e7c], fn: ["ApiProfileTheme.Delete"], body: none}
+  - {m: GET, p: "/profile/{userId}", at: [0xeb29c4c, 0xeb2a0c0], fn: ["UserProfileService.Fetch"]}
+  - {m: PUT, p: "/profile/{userId}", at: [0xeb2aabc], fn: ["UserProfileService.Save"]}
+  - {m: GET, p: "/profile/{userId}/groupsAndWorlds", at: [0xeb2a40c], fn: ["UserProfileService.FetchGroupsAndWorlds"]}
+  - {m: GET, p: "/profile/{userId}/private", at: [0xeb2a764], fn: ["UserProfileService.FetchPrivate"]}
+  - {m: POST, p: "/promo/{code}/redeem", keys: [code, picoUserId], at: [0xeaaaa4c], fn: ["APIUser.RedeemPromo"]}
+  - {m: GET, p: "/props", keys: [n, offset, order, releaseStatus, search, sort, tag], at: [0x5e881ec], fn: ["ApiContentModel.FetchList"]}
+  - {m: GET, p: "/props/{propId}", at: [0xea8a100], fn: ["ApiProp.GetProp"]}
+  - {m: POST, p: "/requestInvite/{notificationId}/response", at: [0xecd6c60], fn: ["PostOffice.Send"]}
+  - {m: POST, p: "/requestInvite/{notificationId}/response/photo", keys: [data, image], at: [0xecd6c60], fn: ["PostOffice.Send"], note: "multipart form"}
+  - {m: POST, p: "/requestInvite/{userId}", at: [0xecd6c60], fn: ["PostOffice.Send"], note: "asks another user for an invite"}
+  - {m: POST, p: "/requestInvite/{userId}/photo", keys: [data, image], at: [0xecd6c60], fn: ["PostOffice.Send"], note: "multipart form"}
+  - {m: GET, p: "/special-event/{eventId}", at: [0xea17080], fn: ["ApiCampaign.GetCampaignAsync"]}
+  - {m: GET, p: "/sso/canny", at: [0x310a3bc], spec: [getSsoToken]}
+  - {m: GET, p: "/subsAndTokens", at: [0x16451dc]}
+  - {m: GET, p: "/subscriptions", keys: [bulkGifts], at: [0x1bd92f4]}
+  - {m: POST, p: "/telemetry", keys: [source], in: query, at: [0x32e1a84], note: "source=client in the query; raw JSON body"}
+  - {m: GET, p: "/tokenBundles", at: [0xea98cbc], fn: ["ApiTokenBundle.Fetch"]}
+  - {m: POST, p: "/transactions/trialSubscription", keys: [userId], at: [0x21b6a84]}
+  - {m: POST, p: "/travel/{location}/refresh", at: [0x1902b74], body: none}
+  - {m: POST, p: "/travel/{location}/request", keys: [shortName], in: query, body: none, at: [0x1906300]}
+  - {m: GET, p: "/travel/{location}/token", keys: [shortName], at: [0x18b0ab4]}
+  - {m: GET, p: "/user/bulk/gift/purchases", keys: [mostRecent], at: [0x1bd5ed8]}
+  - {m: PUT, p: "/user/gift/drop/activate", keys: [algorithm, distances, includeDropValidationToken, prioritizeNonSubs, targets], at: [0x1bd4e04]}
+  - {m: GET, p: "/user/subscription/recent", at: [0x21b819c]}
+  - {m: GET, p: "/user/{userId}/balance", at: [0xea9fd78], fn: ["APIUser.FetchBalance"]}
+  - {m: GET, p: "/user/{userId}/cosmetics", keys: [type], at: [0xea34408], fn: ["ApiInventoryItem.FetchOwnedCosmeticsInfo"]}
+  - {m: GET, p: "/user/{userId}/economy/account", at: [0xeb1c3c4], fn: ["EconomyService.IsUsersEconomyAccountBlocked"]}
+  - {m: GET, p: "/user/{userId}/economy/balance", at: [0xeb1c724], fn: ["EconomyService.GetWalletBalance"]}
+  - {m: GET, p: "/user/{userId}/economy/eligibility/credits", keys: [subscriptionId], at: [0x21bde28]}
+  - {m: GET, p: "/user/{userId}/economy/transactions", keys: [dateMax, dateMin], at: [0xeb1cb28], fn: ["EconomyService.GetLedgerTransactions"]}
+  - {m: POST, p: "/user/{userId}/friendRequest", at: [0xecd6c60], fn: ["PostOffice.Send"]}
+  - {m: DELETE, p: "/user/{userId}/friendRequest", at: [0x2f654c8, 0x2f657ec], note: "built with a trailing slash"}
+  - {m: GET, p: "/user/{userId}/inventory/{inventoryItemId}", at: [0xea32420], fn: ["ApiInventoryItem.FetchUserInventoryItem"]}
+  - {m: GET, p: "/user/{userId}/listings", keys: [hydrate], at: [0xea8543c], fn: ["ApiProduct.FetchOwnListings"]}
+  - {m: POST, p: "/user/{userId}/notification", at: [0xecd6c60], fn: ["PostOffice.Send"]}
+  - {m: GET, p: "/user/{userId}/products", at: [0xea8596c], fn: ["ApiProduct.FetchOwnProducts"]}
+  - {m: POST, p: "/userNotes", keys: [note, targetUserId], at: [0xeab0138], fn: ["APIUser.UpdateNote"]}
+  - {m: GET, p: "/users", keys: [customFields, metadata, n, notag, offset, order, search, sort, tag], at: [0xeaab348, 0xeaabb34, 0xeaac5fc], fn: ["APIUser.FetchUsers", "APIUser.FetchUsersSearchResults"]}
+  - {m: GET, p: "/users/{userId}", at: [0xeaab7e8], fn: ["APIUser.FetchUser"]}
+  - {m: PUT, p: "/users/{userId}", keys: [acceptedPrivacyVersion, acceptedTOSVersion, birthday, contentFilters, email, isBoopingEnabled, userLanguageCode], at: [0xeaa46a8, 0xeaad84c, 0xeaae590, 0xeaae980], fn: ["APIUser.UpdateAccountInfo", "APIUser.SetIsBoopingEnabled", "APIUser.UpdateContentFilters", "APIUser.UpdateUserLanguageCode"]}
+  - {m: POST, p: "/users/{userId}/addTags", keys: [tags], at: [0xeaadc38], fn: ["APIUser.AddLanguage"]}
+  - {m: PUT, p: "/users/{userId}/badges/{badgeId}", keys: [badgeId, hidden, showcased, userId], at: [0xeab17bc], fn: ["APIUser.UpdateBadge"]}
+  - {m: POST, p: "/users/{userId}/boop", keys: [emojiId, inventoryItemId], at: [0x20dbc08]}
+  - {m: GET, p: "/users/{userId}/clientConfig", at: [0xeb04620], fn: ["ClientConfig.FetchConfig"]}
+  - {m: PUT, p: "/users/{userId}/clientConfig", at: [0xeb04a68, 0xeb0515c], fn: ["ClientConfig.Save", "ClientConfig.SaveField"]}
+  - {m: GET, p: "/users/{userId}/groups", at: [0xeaf9898], fn: ["APIGroupMember.GetMemberships"]}
+  - {m: GET, p: "/users/{userId}/groups/permissions", keys: [groupIds], at: [0xeaf4264, 0xeaf45d4], fn: ["APIGroup.GetAllGroupPermissions", "APIGroup.GetGroupPermissions"]}
+  - {m: GET, p: "/users/{userId}/groups/represented", at: [0xeafa3cc], fn: ["APIGroupMember.GetRepresentation"]}
+  - {m: GET, p: "/users/{userId}/groups/{membershipStatus}", at: [0xeaf0348], fn: ["APIGroup.GetGroupInvites"], spec: [getInvitedGroups, getUserGroupRequests], note: "[uncertain] {membershipStatus} is invited or requested; the caller passes it in"}
+  - {m: GET, p: "/users/{userId}/instances/groups", at: [0xeaf88a4], fn: ["APIGroupLocations.GetLocations"]}
+  - {m: GET, p: "/users/{userId}/instances/groups/{groupId}", at: [0xeaf3a94], fn: ["APIGroup.GetActiveGroupInstances"]}
+  - {m: GET, p: "/users/{userId}/mutuals", at: [0xeb02398], fn: ["ApiSharedConnectionCounts.FetchSharedConnectionCountsAsync"]}
+  - {m: GET, p: "/users/{userId}/mutuals/friends", keys: [n, offset], at: [0xeaffd54], fn: ["ApiMutualFriend.FetchMutualFriendsAsync"]}
+  - {m: GET, p: "/users/{userId}/mutuals/groups", keys: [n, offset], at: [0xeb01178], fn: ["ApiMutualGroup.FetchMutualGroupsAsync"]}
+  - {m: DELETE, p: "/users/{userId}/persist", at: [0xeab14f0], fn: ["APIUser.ResetAllPersistenceDataForWorlds"]}
+  - {m: GET, p: "/users/{userId}/platforms", at: [0xeabe1fc], fn: ["ApiUserPlatforms.Fetch"]}
+  - {m: POST, p: "/users/{userId}/removeTags", keys: [tags], at: [0xeaae128], fn: ["APIUser.RemoveLanguage"]}
+  - {m: GET, p: "/users/{userId}/subscription/eligible", keys: [subscriptionId], at: [0x21b3d80]}
+  - {m: GET, p: "/users/{userId}/tutorial", at: [0xea9b700, 0x150344c], fn: ["APITutorial.LoadTutorial"]}
+  - {m: POST, p: "/users/{userId}/tutorial/", keys: [tutorialKey], at: [0x2a2aa58, 0x150742c], note: "with the trailing slash"}
+  - {m: DELETE, p: "/users/{userId}/{worldId}/persist", at: [0xeab1050], fn: ["APIUser.ResetPersistenceDataForWorld"]}
+  - {m: GET, p: "/users/{userId}/{worldId}/persist/exists", at: [0xeab0b9c], fn: ["APIUser.CheckIfPersistenceDataExistsForWorld"]}
+  - {m: GET, p: "/worlds", keys: [customFields, featured, includeInstances, metadata, n, noplatform, notag, offset, order, platform, releaseStatus, search, sort, tag, user, userId], at: [0xeac90a4, 0xeac9484, 0xeacb08c], fn: ["ApiWorld.FetchList", "ApiWorld.FetchSearchResults", "ApiWorld.FetchUploadedWorlds"]}
+  - {m: POST, p: "/worlds", at: [0xeac87d0], fn: ["ApiWorld.Save"], note: "ApiWorld.Save when the model has no id"}
+  - {m: GET, p: "/worlds/active", at: [0xeac90a4], fn: ["ApiWorld.FetchList"]}
+  - {m: GET, p: "/worlds/favorites", at: [0xeac90a4], fn: ["ApiWorld.FetchList"]}
+  - {m: GET, p: "/worlds/for-you", at: [0xeac90a4], fn: ["ApiWorld.FetchList"]}
+  - {m: GET, p: "/worlds/recent", at: [0xeac90a4], fn: ["ApiWorld.FetchList"]}
+  - {m: GET, p: "/worlds/{worldId}", keys: [maxAssetVersion, maxUnityVersion, minAssetVersion, minUnityVersion, platform], at: [0xeac8978], fn: ["ApiWorld.Fetch"]}
+  - {m: PUT, p: "/worlds/{worldId}", at: [0xeac87d0], fn: ["ApiWorld.Save"], note: "ApiWorld.Save when the model has an id"}
+  - {m: POST, p: "/worlds/{worldId}/analytics", at: [0xeb15cb4], fn: ["UdonAnalyticsCache.SendBatch"]}
+  - {m: GET, p: "/worlds/{worldId}/publish", at: [0xeaaaf64], fn: ["APIUser.FetchPublishWorldsInformation"], note: "APIUser.FetchPublishWorldsInformation puts the user id where the spec has the world id"}
+  - {m: PUT, p: "/worlds/{worldId}/publish", at: [0xeacb474], fn: ["ApiWorld.PublishWorldToCommunityLabs"], body: none}
+  - {m: GET, p: "/{vendor}/transactions/pending", keys: [userId], at: [0x1642b24], note: "{vendor} is fake, gplay, pico or vendor/apple (table built at 0x162d388)"}
+  - {m: POST, p: "/{vendor}/transactions/{productId}", at: [0x165d9c8], note: "stores a pending purchase; same {vendor} values"}
+  - {m: PUT, p: "/{vendor}/transactions/{productId}", at: [0x1660ef0], note: "validates a store receipt; same {vendor} values"}
+  - {m: DELETE, p: "/{vendor}/transactions/{transactionId}", keys: [userId], at: [0x16386a0], note: "consumes a pending purchase; same {vendor} values"}
+
+# Requests and pages outside https://api.vrchat.cloud/api/1, from the same binary.
+other_urls:
+  - {url: "wss://pipeline.vrchat.cloud", note: "vrchat-pipeline.hpp; wss://dev-pipeline.vrchat.cloud for the dev servers"}
+  - {url: "https://dev-api.vrchat.cloud/api/1/ and https://dev-ce-api.vrchat.cloud/api/1/", note: "the same API on the dev servers"}
+  - {url: "https://files.vrchat.cloud/ping", note: "connection test, 0x143e448"}
+  - {url: "https://api.vrchat.cloud/cdn-cgi/trace", note: "Cloudflare trace"}
+  - {url: "https://hello.vrchat.com/s/tos.txt and /s/privacy.txt", note: "terms and privacy text"}
+  - {url: "https://assets.vrchat.com/adminfiles/", note: "admin files; dev-assets.vrchat.cloud/adminfiles/ for the dev servers"}
+  - {url: "https://canny.io/api/redirects/sso", note: "opens the feedback board with the token from GET /sso/canny"}
+  - {url: "http://api.vrchat.cloud/public/blank.html", note: "TODO use not traced"}
+  - {url: "https://vrch.at/c/{shortCode}", note: "short link"}
+  - {url: "https://steamcommunity.com/openid/login, https://accounts.google.com/o/oauth2/v2/auth, https://vrchat.com/home/{apple|meta}/auth/desktop?returnUrl=", note: "login pages opened in the browser"}
+  - {url: "https://api2.amplitude.com/2/httpapi and https://api.lab.amplitude.com/sdk/v2/vardata", note: "Amplitude analytics and experiments"}
