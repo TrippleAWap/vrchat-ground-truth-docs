@@ -30,8 +30,15 @@
 //          Integrity StandardIntegrityManager);
 //          iOS UnityFramework 2026.4.1 (sha256 4005f395..., Mach-O arm64; Il2CppInspector metadata.json for
 //          names/addresses + ADA --no-anal decompile): the NativeAppAPI native-shell bridge, the integrity
-//          bridge signatures (RVAs below) and the "ios" / auth-provider string constants.
-// History: 2026-12-23 ReceiveIntegrityToken semantics resolved (native passes "error" on failure, else the
+//          bridge signatures + semantics (RVAs below), the op 231 auth-query builder VRCFlowNetworkManager
+//          @ 0x028670B8, and the "ios" / auth-provider string constants;
+//          iOS native shell VRChat.app/VRChat (25 MB Mach-O arm64): the Apple App Attest / Firebase App Check
+//          symbols (FIRAppCheck, GACAppAttestProvider, GACAppCheckToken, DeviceCheck) and the REST path table.
+// History: 2026-12-23 integrity-token transport narrowed to the op 231 webhook: ruled out the op 231 query
+//          (param 216, VRCFlowNetworkManager @ 0x028670B8 = token/user/hwid/platform/unityVersion) and the
+//          travel-token REST body, leaving op 231 AuthPostData (param 217) as best-supported; iOS attestation
+//          CONFIRMED as Apple App Attest via Firebase App Check from the native-shell binary. 2026-12-23
+//          earlier: ReceiveIntegrityToken semantics resolved (native passes "error" on failure, else the
 //          token; completes UniTask<(bool,string)>) and attested-handshake orchestrator identified as
 //          VRC.SDKInternal.VRChatTestProtocolClient, from a deeper iOS decompile; CORRECTED
 //          "platform-integrity" -- it is a content-moderation report category, NOT the integrity-token
@@ -134,9 +141,12 @@ enum class AttestationProvider : std::uint8_t {
                           // EOS_Connect_Login (Type 9) -> EOS_AntiCheatClient_BeginSession, driven by the
                           // EAC-protected launcher; later the in-world event-66 loop. [confirmed: notes,
                           // vrchat-eac.md]
-    AppleAppAttest,       // iOS. Native Apple device attestation bridged from Obj-C. [uncertain] exact API,
-                          // most likely DCAppAttestService (App Attest) and/or DeviceCheck: not in the
-                          // managed decompile (join-sequence.md "iOS join flow"). No EOS, no event-66.
+    AppleAppAttest,       // iOS. Apple App Attest (DCAppAttestService) routed through Firebase App Check, run
+                          // in the native shell: the app main binary links FIRAppCheck and the App Attest
+                          // provider GACAppAttestProvider (generateKey / attestKey:clientDataHash: /
+                          // generateAssertion:clientDataHash:) plus DeviceCheck, and mints a GACAppCheckToken.
+                          // The value handed to managed (ReceiveIntegrityToken) is that Firebase App Check
+                          // token. [confirmed: native-shell symbols, VRChat.app/VRChat Mach-O] No EOS, no event-66.
     OculusDeviceIntegrity,// Quest. ovr_DeviceApplicationIntegrity_GetAttestationToken (Oculus Platform SDK),
                           // preceded by the entitlement + user-proof chain below. [confirmed: 1956 native
                           // exports] [uncertain] whether it also replaces the desktop event-66 loop.
@@ -146,14 +156,16 @@ enum class AttestationProvider : std::uint8_t {
                           // [confirmed: 1939 base.apk classes.dex]
 };
 
-// Where the minted integrity token is submitted. [uncertain] for every platform: desktop establishes EOS
-// state before Photon so the webhook reads it server-side (nothing is sent in a named field); the iOS/
-// Quest/Android submission point (a REST endpoint vs a Photon param) is not captured, though the mobile
-// token's likely field key is "integrityToken" (see IntegrityTokenBridge). TODO confirm.
+// Where the minted integrity token reaches VRChat. On every platform the integrity signal is consumed
+// SERVER-SIDE by the Photon op 231 custom-auth webhook, not sent as a client-visible named field: desktop
+// establishes the EOS/EAC session before Photon; mobile carries the native-minted token in the op 231
+// custom-auth channel. It is NOT in the op 231 query (param 216) and NOT a travel-token REST field (see
+// IntegrityTokenBridge for the ruling-out), so the best-supported carrier is op 231 AuthPostData (param 217).
 enum class IntegritySubmission : std::uint8_t {
-    ServerSideWebhook,  // desktop: EOS/EAC session read by the webhook; no client field carries it
-    RestEndpoint,       // [uncertain] a dedicated REST call carries the token
-    PhotonParam,        // [uncertain] carried in an op 231 auth param
+    ServerSideWebhook,  // the op 231 custom-auth webhook reads it server-side; no client-visible named field.
+                        // Desktop: via the EOS/EAC session. Mobile: the native-minted token in op 231 auth data.
+    RestEndpoint,       // [uncertain] ruled out for mobile: not a field of the travel-token REST body
+    PhotonParam,        // [uncertain] the op 231 QUERY (param 216) -- ruled out: no integrity key there
     Unknown,
 };
 
@@ -174,11 +186,19 @@ enum class IntegritySubmission : std::uint8_t {
 // handshake client) [confirmed: class present, methods BeeByte-obfuscated; RequestIntegrityToken is invoked
 // indirectly via MethodInfo, no direct BL].
 //
-// TODO transport: the exact request that carries the token to VRChat is NOT resolved. The token value is
-// surfaced in a ZLogger structured-log field named "integrityToken" [confirmed: StringLiteral_integrityToken
-// 0x11B7F208 passed to ZLogger...AppendFormatted<String>], which is the likely submission key, but the
-// submitting HTTP/Photon call lives in the obfuscated VRChatTestProtocolClient async code and/or the native
-// shell binary (the app's main Mach-O, not UnityFramework) and was not decompiled.
+// Transport (narrowed to the op 231 webhook): the token is consumed SERVER-SIDE by VRChat's Photon custom-
+// auth webhook, not sent to VRChat under a client-visible named field. Ruled out from static analysis:
+//   - NOT the op 231 custom-auth QUERY (param 216): that query is exactly token/user/hwid/platform/
+//     unityVersion with no integrity key [confirmed: the query is built by VRCFlowNetworkManager @ 0x028670B8,
+//     which references only those five key literals; see PhotonCustomAuthQuery];
+//   - NOT a field of the travel-token REST body (token/shortName/version only) [confirmed: built @ 0x018B0AB4];
+//   - NOT serialized under the name "integrityToken": that literal (StringLiteral 0x11B7F208) has exactly two
+//     code refs -- a ZLogger structured-log line and a class-init preload -- and no [JsonProperty]-attribute
+//     generator reference, so it is a human-readable LOG field, not a wire key.
+// Best-supported carrier: the op 231 custom-authentication POST DATA (ClientAuthenticationData, param 217) as
+// an opaque value, which matches the desktop model (the integrity bit is established server-side via the EOS
+// session and read by the webhook to gate op 226 with 32752). [uncertain] param 217 vs a runtime-named field:
+// not disambiguated from static literals. TODO: a live mobile op 231 capture would settle param 216 vs 217.
 // NOT "platform-integrity": that string (StringLiteral 0x11B83E40) is one of VRChat's content-moderation
 // REPORT CATEGORIES (adult-nudity-and-sexual-content, hate-violence-and-endangerment, minor-safety,
 // suicide-and-self-harm, platform-integrity, regulated-goods, copyright -- confirmed as a 7-entry string[]
@@ -260,13 +280,13 @@ inline constexpr std::array<PlatformProfile, 4> kPlatformProfiles{{
      AttestationProvider::EasyAntiCheatEos,    IntegritySubmission::ServerSideWebhook,
      "GET /auth/user/eos/token + EOS_AntiCheatClient_BeginSession"},                       // desktop [confirmed]
     {Platform::IOS,               Store::AppleAppStore, LoginCredential::UsernamePassword,
-     AttestationProvider::AppleAppAttest,      IntegritySubmission::Unknown,
-     "NativeAppAPI.RequestIntegrityToken (native Apple attestation; API uncaptured)"},     // iOS [uncertain]
+     AttestationProvider::AppleAppAttest,      IntegritySubmission::ServerSideWebhook,
+     "Apple App Attest via Firebase App Check (GACAppAttestProvider/FIRAppCheck, native shell)"}, // iOS [confirmed sym]
     {Platform::Android,           Store::MetaHorizon,   LoginCredential::UsernamePassword,
-     AttestationProvider::OculusDeviceIntegrity, IntegritySubmission::Unknown,
+     AttestationProvider::OculusDeviceIntegrity, IntegritySubmission::ServerSideWebhook,
      "ovr_DeviceApplicationIntegrity_GetAttestationToken (Quest, 1956)"},                  // Quest [confirmed sym]
     {Platform::Android,           Store::GooglePlay,    LoginCredential::UsernamePassword,
-     AttestationProvider::GooglePlayIntegrity, IntegritySubmission::Unknown,
+     AttestationProvider::GooglePlayIntegrity, IntegritySubmission::ServerSideWebhook,
      "com.vrchat.app.core.common.PlayIntegrityService (Play Integrity, 1939)"},            // Android phone [confirmed sym]
 }};
 
@@ -311,9 +331,12 @@ struct LoginResponse {
 };
 
 // The attestation query VRChat hands to Photon's custom-auth webhook as op 231 ClientAuthenticationParams
-// (param 216). A GET-style URL query, five fields in this exact order; NO EAC/EOS/nonce field travels here
-// (the integrity bit is read server-side, not sent). [confirmed: capture 2026-12-07, desktop.] Kept here
-// because it is the auth payload; the op 231 params as a whole are in vrchat-join.hpp.
+// (param 216). A GET-style URL query, five fields in this exact order; NO EAC/EOS/nonce/integrity field
+// travels here (the integrity bit is read server-side, not sent). [confirmed: desktop capture 2026-12-07,
+// AND the mobile builder VRCFlowNetworkManager @ 0x028670B8 references exactly these five key literals
+// (token/user/hwid/platform/unityVersion) and no integrity key -- so the mobile integrity token rides a
+// separate op 231 channel (AuthPostData/param 217), see IntegrityTokenBridge]. Kept here because it is the
+// auth payload; the op 231 params as a whole are in vrchat-join.hpp.
 struct PhotonCustomAuthQuery {
     std::string token;         // "token=authcookie_<uuid>" — the Phase-0 auth cookie
     std::string user;          // "user=usr_<id>"
