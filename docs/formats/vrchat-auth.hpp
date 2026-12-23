@@ -34,7 +34,12 @@
 //          @ 0x028670B8, and the "ios" / auth-provider string constants;
 //          iOS native shell VRChat.app/VRChat (25 MB Mach-O arm64): the Apple App Attest / Firebase App Check
 //          symbols (FIRAppCheck, GACAppAttestProvider, GACAppCheckToken, DeviceCheck) and the REST path table.
-// History: 2026-12-23 integrity-token transport narrowed to the op 231 webhook: ruled out the op 231 query
+// History: 2026-12-23 all four platforms confirmed to parity: Quest = Oculus device integrity from managed
+//          Oculus.Platform (libovrplatformloader.so, no Java shell); Android = Google Play Integrity Standard
+//          API in a Kotlin native shell (PlayIntegrityService.kt) bridged via UnitySendMessage; iOS = Apple
+//          App Attest via Firebase App Check in the Swift shell; desktop = EAC/EOS. The native-shell bridge
+//          (getAuthCookie/getAuthProvider/getIntegrityToken/getTwoFactorAuthCookie/ReceiveIntegrityToken)
+//          exists on iOS+Android only. 2026-12-23 earlier: integrity-token transport narrowed to the op 231 webhook: ruled out the op 231 query
 //          (param 216, VRCFlowNetworkManager @ 0x028670B8 = token/user/hwid/platform/unityVersion) and the
 //          travel-token REST body, leaving op 231 AuthPostData (param 217) as best-supported; iOS attestation
 //          CONFIRMED as Apple App Attest via Firebase App Check from the native-shell binary. 2026-12-23
@@ -147,13 +152,22 @@ enum class AttestationProvider : std::uint8_t {
                           // generateAssertion:clientDataHash:) plus DeviceCheck, and mints a GACAppCheckToken.
                           // The value handed to managed (ReceiveIntegrityToken) is that Firebase App Check
                           // token. [confirmed: native-shell symbols, VRChat.app/VRChat Mach-O] No EOS, no event-66.
-    OculusDeviceIntegrity,// Quest. ovr_DeviceApplicationIntegrity_GetAttestationToken (Oculus Platform SDK),
-                          // preceded by the entitlement + user-proof chain below. [confirmed: 1956 native
-                          // exports] [uncertain] whether it also replaces the desktop event-66 loop.
-    GooglePlayIntegrity,  // Android phone. com.vrchat.app.core.common.PlayIntegrityService wrapping Google
-                          // Play Integrity StandardIntegrityManager (StandardIntegrityTokenRequest with a
-                          // requestHash; PrepareIntegrityTokenRequest carries a cloudProjectNumber).
-                          // [confirmed: 1939 base.apk classes.dex]
+    OculusDeviceIntegrity,// Quest. ovr_DeviceApplicationIntegrity_GetAttestationToken (Oculus Platform SDK,
+                          // libovrplatformloader.so), preceded by the entitlement + user-proof chain below.
+                          // Unlike iOS/Android, Quest has NO Java/native attestation shell: the token is
+                          // minted from MANAGED Oculus.Platform P/Invoke, not via the NativeAppAPI bridge.
+                          // [confirmed: 1956 libil2cpp.so ovr_* exports + VRChat.apk bundles
+                          // libovrplatformloader.so, no Play Integrity / Firebase] [uncertain] whether it also
+                          // replaces the desktop event-66 loop.
+    GooglePlayIntegrity,  // Android phone. Google Play Integrity STANDARD API, run in the native shell: Kotlin
+                          // com.vrchat.app.core.common.PlayIntegrityService (PlayIntegrityService.kt) calls
+                          // StandardIntegrityManager#prepareIntegrityToken (PrepareIntegrityTokenRequest with a
+                          // cloudProjectNumber) to get a StandardIntegrityTokenProvider, warms it up, then
+                          // request(StandardIntegrityTokenRequest{requestHash}) -> the integrity token (a JWS);
+                          // both standard and express token paths are present (requestExpressIntegrityToken).
+                          // The shell bridges it to Unity via ReceiveIntegrityToken. Server reads it as the
+                          // Moderation_PlayIntegrityVerdict. NOT Firebase App Check (no App Check classes in the
+                          // dex, unlike iOS). [confirmed: 1939 base.apk classes.dex]
 };
 
 // Where the minted integrity token reaches VRChat. On every platform the integrity signal is consumed
@@ -210,11 +224,15 @@ struct IntegrityTokenBridge {
                                // the native shell passes the literal "error" instead to signal a mint failure
 };
 
-// Mobile native-shell bridge. On mobile (iOS, Quest, Android) the native app that hosts Unity -- not the
-// managed REST layer -- owns the session: it signs the account in and HANDS the managed layer the auth
-// cookie and the provider. VRChat's managed code pulls them through NativeAPI.NativeAppAPI; the method
-// names are un-obfuscated in the iOS UnityFramework. On desktop a null implementation logs
-// "<name>() called but no native app API implementation is available" (there is no native shell).
+// Mobile native-shell bridge. On iOS and Android (NOT Quest, NOT desktop) the native app that hosts Unity --
+// not the managed REST layer -- owns the session: it signs the account in and HANDS the managed layer the
+// auth cookie, provider and integrity token. VRChat's managed code pulls them through NativeAPI.NativeAppAPI
+// (method names un-obfuscated in the iOS UnityFramework). The native side exposes the matching methods and
+// pushes results back with Unity's UnitySendMessage; the Android shell (Kotlin) confirms the concrete native
+// names: getAuthCookie, getAuthProvider, getIntegrityToken, getTwoFactorAuthCookie, getTwoFactorAuthEnabled,
+// getTwoFactorAuthEnabledDate, nativeApplicationUnload, ReceiveIntegrityToken [confirmed: 1939 classes.dex].
+// Quest has no such shell -- it mints integrity from managed Oculus.Platform (ovr_*) directly. On desktop a
+// null implementation logs "<name>() called but no native app API implementation is available".
 enum class NativeShellCall : std::uint8_t {
     GetAuthCookieFromNativeApp,          // -> the authcookie_<uuid> the native shell already holds
     GetAuthProviderFromNativeApp,        // -> an AuthProvider value (the store account used to sign in)
