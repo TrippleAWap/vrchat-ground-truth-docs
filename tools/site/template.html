@@ -1718,6 +1718,11 @@ function index(){
 }
 
 /* ===================== router ===================== */
+function revealInSidebar(){
+ const side=$('#side'),link=side.querySelector('a.on');if(!link)return;
+ const view=side.getBoundingClientRect(),item=link.getBoundingClientRect();
+ if(item.top<view.top||item.bottom>view.bottom)side.scrollTop+=item.top-view.top-(side.clientHeight-item.height)/2;
+}
 function sidebar(cur){
  const lab=k=>TYPES[k]?[k,TYPES[k].kind==='struct'?(allFixed(TYPES[k])?hex(sizeOf(TYPES[k])):'var'):TYPES[k].base]:[PAGES[k].title,''];
  $('#side').innerHTML=`<div class="grp"><a href="#/" class="${!cur?'on':''}">Overview</a></div>`+GROUPS.map(([g,t,items])=>`<div class="grp"><h6>${esc(t)}</h6>${items.map(k=>{const [n,i]=lab(k);return `<a href="#/${k}" class="${k===cur?'on':''} ${PAGES[k]&&PAGES[k].kind==='http'?'m':''}"${k===cur?' aria-current="page"':''} title="${esc(n)}"><span>${esc(n)}</span><i>${i}</i></a>`}).join('')}</div>`).join('');
@@ -1741,6 +1746,7 @@ function route(){
  const y=main.scrollTop;
  main.innerHTML=html;main.dataset.page=name||'';
  sidebar(name&&(TYPES[name]||PAGES[name])?name:null);
+ revealInSidebar();
  document.title=(name?(TYPES[name]?name:PAGES[name]?PAGES[name].title:'Not found')+' · ':'')+SITE.name+' '+SITE.tag;
  main.scrollTop=keep?y:0;
  wire();
@@ -1788,6 +1794,7 @@ $('#q').addEventListener('input',()=>{palSel=0;renderPal()});
 $('#q').addEventListener('keydown',e=>{if(e.key==='ArrowDown'){palSel=Math.min(palSel+1,palRes.length-1);renderPal();e.preventDefault()}else if(e.key==='ArrowUp'){palSel=Math.max(palSel-1,0);renderPal();e.preventDefault()}else if(e.key==='Enter'){go(palRes[palSel])}else if(e.key==='Escape')closePal();else if(e.key==='Tab')e.preventDefault();
  const on=$('#res a.on');if(on)on.scrollIntoView({block:'nearest'})});
 $('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closePal()});
+$('header.top').addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.getAttribute('href')===(location.hash||'#/'))revealInSidebar()});
 $('#openSearch').addEventListener('click',openPal);
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPal()}else if(e.key==='/'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();openPal()}else if(e.key==='Escape')closePal()});
 
