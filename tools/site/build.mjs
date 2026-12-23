@@ -30,6 +30,7 @@ const HEADERS = [
   {file: 'vrchat-flatbuffers.hpp', ns: 'vrc_fb', group: 'vrchat-flatbuffers', title: 'VRChat FlatBuffers', anchor: 'Fb8SerializedObjects'},
   {file: 'vrchat-eac.hpp', ns: 'vrc_eac', group: 'vrchat-eac', title: 'EasyAntiCheat relay', anchor: 'eac-session'},
   {file: 'vrchat-join.hpp', ns: 'vrc_join', group: 'vrchat-join', title: 'Join sequence', anchor: 'join'},
+  {file: 'vrchat-auth.hpp', ns: 'vrc_auth', group: 'vrchat-auth', title: 'Auth & attestation', anchor: 'auth-login'},
   {file: 'vrchat-osc.hpp', ns: 'vrc_osc', group: 'vrchat-osc', title: 'OSC', anchor: 'OscMessage'},
   {file: 'vrchat-pipeline.hpp', ns: 'vrc_pipeline', group: 'vrchat-pipeline', title: 'Pipeline WebSocket', anchor: 'pipeline'},
   {file: 'unity-assetbundle.hpp', ns: 'unityfs', group: 'unity', title: 'Unity AssetBundle', anchor: 'BundleHeader'},
@@ -39,6 +40,7 @@ const MACHINES = {
   kPhotonConnectionTransitions: {key: 'photon-connection', title: 'Photon peer connection'},
   kDatagramCipherTransitions: {key: 'datagram-cipher', title: 'Datagram encryption latch'},
   kJoinTransitions: {key: 'join', title: 'Join: launch to in room'},
+  kAuthTransitions: {key: 'auth-login', title: 'Login & attestation: launch to join'},
   kEacSessionTransitions: {key: 'eac-session', title: 'EOS AntiCheat session'},
 };
 
@@ -548,7 +550,7 @@ function machine(h, v) {
   for (let changed = true; changed;) { changed = false; for (const r of rows) if (reach.has(r.f) && !reach.has(r.t)) { reach.add(r.t); changed = true; } }
   const initial = se.values[0].n;
   const valued = se.values.some((x, i) => Number(x.v) !== i) || TYPES[SE];
-  const states = se.values.filter(x => reach.has(x.n)).map(x => ({n: x.n, c: firstClause(joinLines(x.c)), ...(valued ? {v: Number(x.v)} : {})}));
+  const states = se.values.filter(x => reach.has(x.n)).map(x => ({n: x.n, c: firstClause(joinLines(x.c)), ...(valued ? {v: Number(x.v)} : {}), ...(rows.some(r => r.f === x.n) ? {} : {final: true})}));
   const events = ee.values.map(x => ({n: x.n, c: firstClause(joinLines(x.c)), ...(TYPES[EE] ? {v: Number(x.v)} : {})}));
   const trs = rows.map(r => {
     const unc = /\[uncertain\]\s*([^.]*)/.exec(r.c);

@@ -33,6 +33,7 @@ isn't, fix the header and cite the new source.
 | `vrchat-events.hpp` | `vrc_events` | VRChat event codes (`VrcEventCode`) and payloads, moderation, player and room properties |
 | `vrchat-eac.hpp` | `vrc_eac` | EasyAntiCheat messages carried over Photon (event 66) and the EAC session state machine |
 | `vrchat-join.hpp` | `vrc_join` | State machines: Photon connection, datagram cipher, the whole join (`kJoinTransitions`), the join-failure table |
+| `vrchat-auth.hpp` | `vrc_auth` | Pre-join login and per-platform token attestation (`kPlatformProfiles`, `kAuthTransitions`): Steam/EAC-EOS (desktop), Apple App Attest (iOS), Oculus device integrity (Quest), Google Play Integrity (Android) |
 | `vrchat-osc.hpp` | `vrc_osc` | OSC wire format, addresses, avatar OSC config, OSCQuery |
 | `vrchat-pipeline.hpp` | `vrc_pipeline` | Pipeline WebSocket (`wss://pipeline.vrchat.cloud`): message types and content shapes |
 | `unity-assetbundle.hpp` | `unityfs` | UnityFS, SerializedFile, TypeTree, asset classes, VRChat avatar and scene components |

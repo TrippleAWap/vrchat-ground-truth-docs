@@ -1,0 +1,331 @@
+// Format:  VRChat login / token-attestation flow, every platform, from launch to the point where the
+//          Photon join begins. Three transports take part before a world is entered: HTTPS to
+//          api.vrchat.cloud (account login, 2FA, config, instance + travel token, per-platform
+//          attestation-token endpoints), the pipeline WebSocket wss://pipeline.vrchat.cloud (realtime
+//          events, opened with the same auth cookie), and the Photon NameServer op 231 custom-auth that
+//          hands the account's integrity state to VRChat's webhook. The through-line is how each platform
+//          ATTESTS: it proves account ownership, device/app integrity and (on store builds) entitlement,
+//          all of which fold into one server-side AuthCookie integrity bit that gates Photon op 226.
+// Covers:  the pre-join auth state machine and, per platform, which credential logs in and which provider
+//          mints the integrity token. Desktop (standalone Windows, Steam) build 1936; iOS 2026.4.1
+//          (com.vrchat.mobile_v2026.4.10100); Quest 2026.4.2p3-1956 (com.vrchat.oculus.quest); Android /
+//          Google Play 2026.4.1p3-1939 (com.vrchat.mobile.playstore). Out of scope: the Photon connection
+//          and in-room join states (vrchat-join.hpp, which this continues into at NameServerAuthenticating),
+//          the Photon wire format (photon-transport.hpp, photon-messages.hpp), the pipeline message bodies
+//          (vrchat-pipeline.hpp), the REST request/response schemas (vrchat-api.hpp), and EAC transport
+//          internals (vrchat-eac.hpp). The account-credential half (username/password, Steam ticket) is
+//          well attested; the device-integrity half is native per platform and is marked where inferred.
+// Order:   no wire bytes of its own. State/event/provider enums are std::uint8_t with no wire meaning
+//          (identifiers, like vrchat-join.hpp). Payload structs hold decoded values in the order sent;
+//          each member comment gives the HTTP header name, query key or native call it maps to.
+// Sources: docs/protocol/vrchat-join-sequence.md (Phase 0-2, iOS flow), docs/protocol/client-behavior.md
+//          §1 (startup call sequence, headers), §2.4 (travel-token JWE), docs/protocol/vrchat-api.md §1-§3,
+//          docs/protocol/vrchat-eac.md (EOS/EAC, the webhook, the 32752 gate),
+//          docs/protocol/token-capability-probe-2026-12-18.md (auth-class by User-Agent),
+//          docs/formats/vrchat-pipeline.hpp (pipeline connect URL);
+//          Quest symbols: com.vrchat.oculus.quest 2026.4.2p3-1956 lib/arm64-v8a/libil2cpp.so
+//          (sha256 936db781...), native exports ovr_* (Oculus Platform SDK);
+//          Android symbols: com.vrchat.mobile.playstore 2026.4.1p3-1939 libil2cpp.so (sha256 5974a0bd...)
+//          and base.apk classes.dex (com.vrchat.app.core.common.PlayIntegrityService, Google Play
+//          Integrity StandardIntegrityManager).
+// History: 2026-12-23 created; Quest (Oculus) and Android (Play Integrity) attestation legs added from the
+//          1956 and 1939 builds; desktop/iOS legs consolidated from the notes above.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace vrc_auth {
+
+// =======================================================================================
+// Platform, store and credential identity
+// =======================================================================================
+
+// The content/API platform the build reports (REST X-Platform header, and the op 231 param-216
+// `platform=` field). This is the compatibility axis: a world/avatar carries SupportedPlatforms with
+// these same buckets (vrc_api ApiUserPlatforms SupportsStandaloneWindows/SupportsAndroid/SupportsiOS).
+// vrchat-join-sequence.md Phase 0 and "iOS join flow".
+enum class Platform : std::uint8_t {
+    StandaloneWindows,  // "standalonewindows" [confirmed string const in the decompile]
+    Android,            // "android" [confirmed string const]; BOTH the Google Play phone build AND the
+                        // Quest build report this one bucket. Quest vs phone is told apart by store +
+                        // attestation provider, not by this value. [uncertain] that Quest sends "android"
+                        // and not a Quest-only literal: not caught on the wire, inferred from Quest being
+                        // an Android build grouped under the android content platform.
+    IOS,                // [uncertain] literal "ios": only "standalonewindows"/"android" surface as
+                        // constants; the iOS value is near-certain but uncaptured (join-sequence.md).
+};
+
+// Which app store the build came from (REST X-Store header). Decides the store SDK used for purchases and
+// the native attestation provider. [uncertain] exact header strings: the X-Store header is known to exist
+// (client-behavior.md §1.1) but its per-store literals are not captured. TODO exact values.
+enum class Store : std::uint8_t {
+    Steam,          // desktop via Steam; Steamworks session ticket available
+    MetaHorizon,    // Quest, Meta Horizon Store; Oculus Platform SDK present (ovr_*)
+    GooglePlay,     // Android phone; Google Play Billing + Play Integrity present
+    AppleAppStore,  // iOS; StoreKit (UnityEngine.Purchasing.Apple)
+    VrchatStandalone,  // [uncertain] the non-Steam desktop (web) build, if distinct
+};
+
+// How the account is proven at REST login (Phase 0). Independent of the device-integrity provider below:
+// a Quest user still logs in with a VRChat account; Oculus/Google/Apple attest the device, they do not by
+// themselves authenticate the account (native-account link is a separate, optional REST step).
+enum class LoginCredential : std::uint8_t {
+    UsernamePassword,    // GET/POST /auth/user, HTTP Basic <user:pass>. All platforms. [confirmed]
+    SteamSessionTicket,  // POST /auth/steam with the hex Steamworks auth ticket. Desktop only. [confirmed]
+    SavedAuthCookie,     // reuse a stored authcookie_<uuid> from a previous login (no credential prompt)
+    SignInWithApple,     // iOS [uncertain]: named as a path in join-sequence.md, not confirmed from a capture
+    NativeAccountLink,   // [uncertain] log in via a linked platform account through POST /auth/{provider}
+                         // (vrc_api client endpoints LinkNativeAccount / GetNativeLinkedUser); primarily a
+                         // LINK/attest step, not confirmed as a standalone primary login
+};
+
+// Second factor, only if /auth/user returns {"requiresTwoFactorAuth":[...]}; the client then
+// POST /auth/twofactorauth/{method}/verify. Names are the {method} path segment. [confirmed: capture]
+enum class SecondFactor : std::uint8_t {
+    Totp,      // "totp"     authenticator app
+    Otp,       // "otp"      one-time recovery code
+    EmailOtp,  // "emailotp" code mailed to the account address
+};
+
+// =======================================================================================
+// Device / app integrity attestation — the per-platform half of the op 226 gate
+// =======================================================================================
+
+// Every platform mints a device/app-integrity token a different way, but all of them feed ONE managed
+// bridge, NativeAppAPI.RequestIntegrityToken(requestHash) -> ReceiveIntegrityToken(token) (same managed
+// signatures across builds; vrchat-join-sequence.md "iOS join flow"). VRChat's server-side custom-auth
+// webhook (Photon op 231, Phase 2 in vrchat-join.hpp) reads the resulting integrity state and stamps the
+// session AuthCookie bit; the "Network" plugin's BeforeJoin rejects op 226 with return code 32752 if the
+// bit is not set (vrchat-join.hpp kJoinFailures, vrchat-eac.md). So this enum is the attestation half of
+// that gate, one value per platform.
+enum class AttestationProvider : std::uint8_t {
+    Unknown,
+    EasyAntiCheatEos,     // Desktop. GET /auth/user/eos/token -> VrcEosProvider JWT (~60 s) ->
+                          // EOS_Connect_Login (Type 9) -> EOS_AntiCheatClient_BeginSession, driven by the
+                          // EAC-protected launcher; later the in-world event-66 loop. [confirmed: notes,
+                          // vrchat-eac.md]
+    AppleAppAttest,       // iOS. Native Apple device attestation bridged from Obj-C. [uncertain] exact API,
+                          // most likely DCAppAttestService (App Attest) and/or DeviceCheck: not in the
+                          // managed decompile (join-sequence.md "iOS join flow"). No EOS, no event-66.
+    OculusDeviceIntegrity,// Quest. ovr_DeviceApplicationIntegrity_GetAttestationToken (Oculus Platform SDK),
+                          // preceded by the entitlement + user-proof chain below. [confirmed: 1956 native
+                          // exports] [uncertain] whether it also replaces the desktop event-66 loop.
+    GooglePlayIntegrity,  // Android phone. com.vrchat.app.core.common.PlayIntegrityService wrapping Google
+                          // Play Integrity StandardIntegrityManager (StandardIntegrityTokenRequest with a
+                          // requestHash; PrepareIntegrityTokenRequest carries a cloudProjectNumber).
+                          // [confirmed: 1939 base.apk classes.dex]
+};
+
+// Where the minted integrity token is submitted. [uncertain] for every platform: desktop establishes EOS
+// state before Photon so the webhook reads it server-side (nothing is sent in a named field); the iOS/
+// Quest/Android submission point (a REST endpoint vs a Photon param) is not captured. TODO confirm.
+enum class IntegritySubmission : std::uint8_t {
+    ServerSideWebhook,  // desktop: EOS/EAC session read by the webhook; no client field carries it
+    RestEndpoint,       // [uncertain] a dedicated REST call carries the token
+    PhotonParam,        // [uncertain] carried in an op 231 auth param
+    Unknown,
+};
+
+// The cross-platform managed bridge. NativeAppAPI.RequestIntegrityToken(requestHash) asks the platform to
+// attest; ReceiveIntegrityToken(token) returns the signed token. requestHash binds the token to a server
+// challenge (on Android it is the Play Integrity StandardIntegrityTokenRequest.requestHash). Both values
+// are opaque platform blobs. [confirmed: managed signatures present on desktop/iOS/Quest/Android; token
+// contents are platform-defined and not decoded here.]
+struct IntegrityTokenBridge {
+    std::string request_hash;  // argument to RequestIntegrityToken; the challenge the token must cover
+    std::string token;         // returned by ReceiveIntegrityToken; platform-signed attestation blob
+};
+
+// Quest-only attestation chain, in call order, Oculus Platform SDK native exports confirmed in the 1956
+// libil2cpp.so. VRChat initialises the SDK, checks the user owns the app, reads the Meta identity, gets a
+// signed nonce that proves that identity to VRChat's servers, then mints the app-integrity token.
+enum class OculusAuthStep : std::uint8_t {
+    InitializeStandalone,   // ovr_Platform_InitializeStandaloneOculus (+ ovr_UnityInitWrapperStandalone)
+    CheckEntitlement,       // ovr_Entitlement_GetIsViewerEntitled: does this Meta account own VRChat
+    GetLoggedInUser,        // ovr_User_GetLoggedInUser: the Meta user
+    GetOrgScopedId,         // ovr_User_GetOrgScopedID / ovr_OrgScopedID_GetID: per-org stable user id
+    GetUserProofNonce,      // ovr_User_GetUserProof -> ovr_UserProof_GetNonce: signed nonce proving the
+                            // Meta account, submitted to VRChat to attest/link the identity
+    GetAttestationToken,    // ovr_DeviceApplicationIntegrity_GetAttestationToken: the app-integrity token
+                            // that becomes the AttestationProvider::OculusDeviceIntegrity input
+};
+// [confirmed: 1956 native exports] the symbols above are all present and linked. [uncertain] the exact
+// ordering and which results are sent to which VRChat endpoint: the orchestrating C# is obfuscated
+// (BeeByteObfuscator) and the managed strings sit in the encrypted global-metadata.dat, so the call graph
+// is read from the un-obfuscated Oculus SDK surface, not from VRChat's own method names.
+
+// Google Play Integrity request fields (Android phone), from the StandardIntegrityManager usage strings.
+// [confirmed names: 1939 classes.dex] values are server-provided / opaque.
+struct PlayIntegrityRequest {
+    std::uint64_t cloud_project_number;  // PrepareIntegrityTokenRequest.cloudProjectNumber (Google Cloud project)
+    std::string   request_hash;          // StandardIntegrityTokenRequest.requestHash (binds the token)
+    std::string   integrity_token;       // the returned StandardIntegrityToken (a JWS); server reads it as
+                                         // the "PlayIntegrityVerdict" (dex string Moderation_PlayIntegrityVerdict)
+};
+
+// =======================================================================================
+// Per-platform profile: who logs in, what attests, where it came from
+// =======================================================================================
+
+struct PlatformProfile {
+    Platform            platform;
+    Store               store;
+    LoginCredential     primary_login;   // the usual first-run credential for this build
+    AttestationProvider attestation;
+    IntegritySubmission submission;
+    std::string_view    evidence;        // the concrete symbol/service that identifies the attestation leg
+};
+
+inline constexpr std::array<PlatformProfile, 4> kPlatformProfiles{{
+    {Platform::StandaloneWindows, Store::Steam,         LoginCredential::SteamSessionTicket,
+     AttestationProvider::EasyAntiCheatEos,    IntegritySubmission::ServerSideWebhook,
+     "GET /auth/user/eos/token + EOS_AntiCheatClient_BeginSession"},                       // desktop [confirmed]
+    {Platform::IOS,               Store::AppleAppStore, LoginCredential::UsernamePassword,
+     AttestationProvider::AppleAppAttest,      IntegritySubmission::Unknown,
+     "NativeAppAPI.RequestIntegrityToken (native Apple attestation; API uncaptured)"},     // iOS [uncertain]
+    {Platform::Android,           Store::MetaHorizon,   LoginCredential::UsernamePassword,
+     AttestationProvider::OculusDeviceIntegrity, IntegritySubmission::Unknown,
+     "ovr_DeviceApplicationIntegrity_GetAttestationToken (Quest, 1956)"},                  // Quest [confirmed sym]
+    {Platform::Android,           Store::GooglePlay,    LoginCredential::UsernamePassword,
+     AttestationProvider::GooglePlayIntegrity, IntegritySubmission::Unknown,
+     "com.vrchat.app.core.common.PlayIntegrityService (Play Integrity, 1939)"},            // Android phone [confirmed sym]
+}};
+
+// =======================================================================================
+// HTTP payloads of the login legs (HTTPS to api.vrchat.cloud, BestHTTP + pinned key)
+// =======================================================================================
+
+// Build-identity headers, constant per build, on every REST request. The auth CLASS of the minted cookie
+// is decided at mint time by the login User-Agent alone, nothing else (token-capability-probe-2026-12-18.md).
+// client-behavior.md §1.1.
+struct BuildIdentityHeaders {
+    std::string user_agent;           // "User-Agent": decides client- vs web-class auth cookie at login
+    std::string x_platform;           // "X-Platform": a Platform value above
+    std::string x_client_version;     // "X-Client-Version"
+    std::string x_gameserver_version; // "X-GameServer-Version"
+    std::string x_unity_version;      // "X-Unity-Version": e.g. "6000.0.67f1-DWR" (desktop; -DWR suffix is a
+                                      // desktop observation, [uncertain] on mobile)
+    std::string x_store;              // "X-Store": a Store value above [uncertain] literals
+    std::string x_vrc_client_framework; // "X-VRC-Client-Framework"
+    std::string x_mac_address;        // "X-MacAddress": per-install hwid, 40 hex. SPEC-GAP derivation;
+                                      // a stable random value is accepted (NOT the op 226 gate).
+};
+
+// Phase 0 login request. Credential rides in the Authorization header for the web path, or in the body for
+// the Steam path. vrchat-join-sequence.md Phase 0.
+struct LoginRequest {
+    LoginCredential credential;              // which path
+    std::string     authorization;           // "Authorization: Basic base64(user:pass)" for UsernamePassword
+    std::optional<std::string> steam_ticket; // hex Steamworks auth ticket, body of POST /auth/steam
+};
+
+// Phase 0 login response is either the current user (success) or a 2FA challenge.
+struct LoginResponse {
+    bool                        ok;                 // true = user object returned, auth cookie set
+    std::optional<std::string>  auth_cookie;        // "authcookie_<uuid>" set on success; NOT a JWT. This is
+                                                    // the token reused by the pipeline WS and Photon op 231.
+    std::vector<SecondFactor>   requires_two_factor; // non-empty => 2FA needed before the cookie is usable
+};
+
+// The attestation query VRChat hands to Photon's custom-auth webhook as op 231 ClientAuthenticationParams
+// (param 216). A GET-style URL query, five fields in this exact order; NO EAC/EOS/nonce field travels here
+// (the integrity bit is read server-side, not sent). [confirmed: capture 2026-12-07, desktop.] Kept here
+// because it is the auth payload; the op 231 params as a whole are in vrchat-join.hpp.
+struct PhotonCustomAuthQuery {
+    std::string token;         // "token=authcookie_<uuid>" — the Phase-0 auth cookie
+    std::string user;          // "user=usr_<id>"
+    std::string hwid;          // "hwid=<40 hex>"
+    std::string platform;      // "platform=standalonewindows" (a Platform literal)
+    std::string unity_version; // "unityVersion=6000.0.67f1-DWR"
+};
+
+// =======================================================================================
+// Pre-join auth state machine (launch -> hand off to the Photon join)
+// =======================================================================================
+
+// One pass from a cold launch to the point vrchat-join.hpp takes over. Platform-specific legs are folded
+// into PlatformAttesting/EntitlementChecking; the shared REST + pipeline + token legs are common. This is
+// the "what happens, in order" spine; the per-leg detail is in the structs above and the cited notes.
+enum class AuthState : std::uint8_t {
+    Launched,              // process start; platform SDK not yet up
+    PlatformInitializing,  // Steam / Oculus (ovr_Platform_InitializeStandaloneOculus) / Play / StoreKit init
+    EntitlementChecking,   // store builds only: Quest ovr_Entitlement_GetIsViewerEntitled, etc.
+    CredentialPrompt,      // need a credential (unless a SavedAuthCookie is present)
+    RestLoggingIn,         // POST /auth/user or /auth/steam in flight
+    TwoFactorPending,      // server asked for a SecondFactor; /auth/twofactorauth/{method}/verify
+    LoggedIn,              // auth cookie held; GET /auth/user (current user) + GET /config done
+    Attesting,             // mint the device-integrity token for this platform (AttestationProvider);
+                           // desktop establishes the EOS/EAC session here, before any Photon traffic
+    PipelineConnecting,    // open wss://pipeline.vrchat.cloud/?authToken=<auth cookie> (vrchat-pipeline.hpp)
+    PipelineConnected,     // realtime event channel live (friends, notifications, instance queue)
+    InstanceResolving,     // GET /instances/{loc}: world, capacity, ~region(<r>)
+    TravelTokenFetching,   // POST /travel/{loc}/request then GET /travel/{loc}/token -> instance JWE
+    ReadyToJoin,           // auth cookie + integrity established + instance JWE in hand
+    HandoffToPhoton,       // continues at vrc_join::JoinState::NameServerAuthenticating (op 231)
+    Failed,                // any leg failed (see AuthEvent)
+};
+
+enum class AuthEvent : std::uint8_t {
+    Start,
+    PlatformReady,
+    PlatformInitFailed,
+    Entitled,
+    NotEntitled,           // store says this account does not own VRChat -> Failed
+    HaveSavedCookie,       // skip the credential prompt
+    SubmitCredential,
+    LoginAccepted,
+    LoginRejected,         // bad credential -> Failed (or back to CredentialPrompt)
+    TwoFactorRequired,
+    TwoFactorAccepted,
+    TwoFactorRejected,
+    ConfigLoaded,
+    AttestationMinted,
+    AttestationFailed,     // integrity token could not be minted -> op 226 would later 32752
+    PipelineOpened,
+    PipelineClosed,        // non-fatal; reconnect (vrchat-pipeline.hpp)
+    InstanceResolved,
+    InstanceUnavailable,   // content not on this platform ("...not available on your platform") -> Failed
+    TravelTokenReceived,
+    BeginPhotonJoin,
+};
+
+struct AuthTransition { AuthState from; AuthEvent on; AuthState to; };
+
+// The happy path plus the fatal branches. The pipeline WS is opened in parallel with the account session
+// in the real client; it is sequenced here after LoggedIn for a single linear spine and is not a join
+// prerequisite (a join can proceed without it). [uncertain] exact ordering of Attesting vs PipelineConnecting
+// vs InstanceResolving: desktop mints EOS at login time (join-sequence.md Phase 0), the others are ordered
+// by dependency, not by a capture. HandoffToPhoton and Failed are terminal (no edge out): the first
+// continues at vrc_join::JoinState::NameServerAuthenticating, the second ends the attempt.
+inline constexpr std::array<AuthTransition, 24> kAuthTransitions{{
+    {AuthState::Launched,             AuthEvent::Start,              AuthState::PlatformInitializing},
+    {AuthState::PlatformInitializing, AuthEvent::PlatformReady,      AuthState::EntitlementChecking},
+    {AuthState::PlatformInitializing, AuthEvent::PlatformInitFailed, AuthState::Failed},
+    {AuthState::EntitlementChecking,  AuthEvent::Entitled,           AuthState::CredentialPrompt},
+    {AuthState::EntitlementChecking,  AuthEvent::NotEntitled,        AuthState::Failed},
+    {AuthState::CredentialPrompt,     AuthEvent::HaveSavedCookie,    AuthState::LoggedIn},
+    {AuthState::CredentialPrompt,     AuthEvent::SubmitCredential,   AuthState::RestLoggingIn},
+    {AuthState::RestLoggingIn,        AuthEvent::LoginAccepted,      AuthState::LoggedIn},
+    {AuthState::RestLoggingIn,        AuthEvent::TwoFactorRequired,  AuthState::TwoFactorPending},
+    {AuthState::RestLoggingIn,        AuthEvent::LoginRejected,      AuthState::Failed},
+    {AuthState::TwoFactorPending,     AuthEvent::TwoFactorAccepted,  AuthState::LoggedIn},
+    {AuthState::TwoFactorPending,     AuthEvent::TwoFactorRejected,  AuthState::Failed},
+    {AuthState::LoggedIn,             AuthEvent::ConfigLoaded,       AuthState::Attesting},
+    {AuthState::Attesting,            AuthEvent::AttestationMinted,  AuthState::PipelineConnecting},
+    {AuthState::Attesting,            AuthEvent::AttestationFailed,  AuthState::Failed},
+    {AuthState::PipelineConnecting,   AuthEvent::PipelineOpened,     AuthState::PipelineConnected},
+    {AuthState::PipelineConnecting,   AuthEvent::PipelineClosed,     AuthState::InstanceResolving}, // non-fatal
+    {AuthState::PipelineConnected,    AuthEvent::InstanceResolved,   AuthState::TravelTokenFetching},
+    {AuthState::PipelineConnected,    AuthEvent::InstanceUnavailable,AuthState::Failed},
+    {AuthState::InstanceResolving,    AuthEvent::InstanceResolved,   AuthState::TravelTokenFetching},
+    {AuthState::InstanceResolving,    AuthEvent::InstanceUnavailable,AuthState::Failed},
+    {AuthState::TravelTokenFetching,  AuthEvent::TravelTokenReceived,AuthState::ReadyToJoin},
+    {AuthState::ReadyToJoin,          AuthEvent::BeginPhotonJoin,    AuthState::HandoffToPhoton},
+    {AuthState::PipelineConnected,    AuthEvent::PipelineClosed,     AuthState::PipelineConnecting}, // reconnect
+}};
+
+} // namespace vrc_auth
