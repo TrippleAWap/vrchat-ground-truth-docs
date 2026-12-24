@@ -34,7 +34,10 @@
 //          @ 0x028670B8, and the "ios" / auth-provider string constants;
 //          iOS native shell VRChat.app/VRChat (25 MB Mach-O arm64): the Apple App Attest / Firebase App Check
 //          symbols (FIRAppCheck, GACAppAttestProvider, GACAppCheckToken, DeviceCheck) and the REST path table.
-// History: 2026-12-23 added kAttestationTraffic: the complete ordered message spine of attestation
+// History: 2026-12-23 CORRECTED the desktop EAC join tier to PER-CONNECTION (was described as
+//          server-side account/PUID state): the op 231 webhook binds the integrity bit to the genuine
+//          client's own in-process EOS/EAC session, so an external donor relayed to a separate process
+//          fails op 226 (openvrc EAC_NEXT_STEPS.md pt8). 2026-12-23 added kAttestationTraffic: the complete ordered message spine of attestation
 //          (every REST/EOS/Oculus/native-bridge/pipeline/Photon/in-room step that feeds the op 226 gate),
 //          tagged per platform with role and provenance; desktop is end-to-end captured, the one remaining
 //          gap is the mobile op 231 carrier (param 216 vs 217). 2026-12-23 all four platforms confirmed to parity: Quest = Oculus device integrity from managed
@@ -147,13 +150,15 @@ enum class AttestationProvider : std::uint8_t {
     Unknown,
     EasyAntiCheatEos,     // Desktop. GET /auth/user/eos/token -> VrcEosProvider JWT (~60 s) ->
                           // EOS_Connect_Login (Type 9, resolves the account's EOS ProductUserId) ->
-                          // EOS_AntiCheatClient_BeginSession, driven by the EAC-protected launcher; later the
-                          // in-world event-66 loop. Two tiers (vrc_eac::EacApiCall): the op 231 webhook stamps
-                          // the cookie join-valid from server-side PUID state (gates op 226 / 32752), then the
-                          // continuous ProtectMessage loop keeps the client's OWN process attested
-                          // (ClientAuthStatusChanged). A genuine EAC session (even an emulator's) satisfies the
-                          // join tier; only the genuine retail process satisfies the continuous tier.
-                          // [confirmed: notes, vrchat-eac.md; EacApiCall surface from GameAssembly.dll]
+                          // EOS_AntiCheatClient_BeginSession, run IN the process that makes the Photon join;
+                          // later the in-world event-66 loop. Two tiers (vrc_eac::EacApiCall): the op 231 webhook
+                          // stamps the cookie join-valid (gates op 226 / 32752), then the continuous ProtectMessage
+                          // loop keeps the client's OWN process attested (ClientAuthStatusChanged). The join tier is
+                          // PER-CONNECTION, not per-account: the webhook binds the bit to the genuine client's own
+                          // in-process EOS/EAC session correlated to that same process's connection, so an external
+                          // donor relayed to a SEPARATE process fails op 226 even on an account proven EAC-valid
+                          // elsewhere. [confirmed: vrchat-eac.md; EacApiCall surface from GameAssembly.dll; openvrc
+                          // EAC_NEXT_STEPS.md pt8 concurrent test]
     AppleAppAttest,       // iOS. Apple App Attest (DCAppAttestService) routed through Firebase App Check, run
                           // in the native shell: the app main binary links FIRAppCheck and the App Attest
                           // provider GACAppAttestProvider (generateKey / attestKey:clientDataHash: /

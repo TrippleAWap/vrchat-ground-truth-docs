@@ -22,10 +22,14 @@
 //          docs/protocol/vrchat-join-sequence.md (Phase 5);
 //          retail GameAssembly.dll (Steam, build 1936 era, sha256 5dd5f237...): the EOS AntiCheat
 //          function surface VRChat links (plaintext P/Invoke name strings; the il2cpp metadata is
-//          encrypted so names/RVAs are not available, but the EOS_AntiCheat* symbols are readable).
-// History: 2026-12-23 added the EOS AntiCheat API surface VRChat uses (EacApiCall) and the two
-//          attestation tiers (join vs continuous ClientAuthStatus), resolving why an emulator-proxied
-//          or reimplemented client passes op 226 but is never fully attested; 2026-12-21 created.
+//          encrypted so names/RVAs are not available, but the EOS_AntiCheat* symbols are readable);
+//          openvrc docs/EAC_NEXT_STEPS.md (TrippleAWap/openvrc, pt4-pt9 live donor experiments,
+//          2026-12-04..07): the controlled tests that pin the op 226 gate as per-connection.
+// History: 2026-12-23 CORRECTED the join tier from account/PUID-scoped to PER-CONNECTION, and moved
+//          the donor-relay failure from tier 2 to tier 1 (op 226 32752): openvrc's pt8 concurrent test
+//          proved a separate process cannot inherit another process's EAC validity even on the same
+//          account. 2026-12-23 earlier: added the EOS AntiCheat API surface VRChat uses (EacApiCall) and
+//          the two attestation tiers (join vs continuous ClientAuthStatus); 2026-12-21 created.
 //
 // Capture format (eac-photon-plaintext.txt): each line is one datagram's inner plaintext
 // (photon_transport::PhotonEncryptedDatagramInner). blobAt = offset of the EAC blob in that
@@ -172,30 +176,40 @@ enum class EacApiCall : std::uint8_t {
 // The two attestation tiers (desktop). The op 226 gate and the continuous loop are DIFFERENT
 // checks, which is why a borrowed/proxied session behaves as it does:
 //
-//  1. JOIN tier (one-shot): op 231 custom-auth webhook stamps the AuthCookie "EAC-valid" from
-//     SERVER-SIDE state keyed to the account's EOS ProductUserId (resolved by EOS_Connect_Login
-//     credential type 9, the VrcEosProvider JWT). op 226 passes iff the cookie is stamped, else
-//     32752. This state is set once a genuine EAC-protected process logs in under the PUID, and it
-//     is read server-side -- NO integrity field is in the op 231 params (vrc_auth::PhotonCustomAuthQuery).
-//     So ANY genuine EAC process under the account (including an EAC emulator's real VRChat host)
-//     makes the account join-valid, and a client pointed at that state passes op 226. [confirmed:
-//     vrchat-eac.md "op226 gate", bootstrap-timing capture: op 226 passes ~3.9 s before this
-//     session's first event 66, i.e. from prior/persistent attestation.]
+//  1. JOIN tier (one-shot): the op 231 custom-auth webhook stamps the AuthCookie "EAC-valid", and
+//     op 226 passes iff it is stamped, else 32752. NO integrity field is in the op 231 params
+//     (vrc_auth::PhotonCustomAuthQuery) -- the bit is set server-side. The webhook binds it to the
+//     genuine client's OWN in-process EOS/EAC session (brought up via EOS_Connect_Login credential
+//     type 9, the VrcEosProvider JWT, then EOS_AntiCheatClient_BeginSession) CORRELATED TO THAT SAME
+//     PROCESS'S Photon/login connection. It is PER-CONNECTION, not per-account: proving the account's
+//     EOS ProductUserId is EAC-valid elsewhere does NOT make a separate connection join-valid.
+//     [confirmed: openvrc docs/EAC_NEXT_STEPS.md pt8 (2026-12-07) concurrent test -- with genuine
+//     retail IN-WORLD on the account (PUID provably op 226-valid), a SEPARATE process pointed at the
+//     same account, same donor and same IP STILL gets 32752; the account-level, donor-level and
+//     live-pipeline theories are all eliminated in that test's table.] The EAC-emulator case that DOES
+//     pass op 226 is a genuine VRChat.exe whose EOSSDK is a wrapper emulator (EOSSDK-Win64-Shipping.dll
+//     + .real.dll) loaded IN-PROCESS while that same process makes the Photon join -- the same-process
+//     binding still holds; the emulator only swaps the SDK, it does not move the session out of the
+//     joining process.
 //
 //  2. CONTINUOUS tier ("fully attested"): after the join, the GameServer runs the event-66
 //     ProtectMessage loop (client ReceiveMessageFromServer/MessageToServer vs server
 //     ReceiveMessageFromClient/MessageToClient). Epic's backend validates the live integrity of
 //     the CLIENT'S OWN PROCESS; the server learns the result through ClientAuthStatusChanged and
-//     acts through ClientActionRequired; EAC disconnects a client that stops replying. This tier
-//     binds to the running process, not the account.
+//     acts through ClientActionRequired; EAC disconnects a client that stops replying. event 66 is
+//     POST-join -- it only flows once in-world (op 226 is rejected ~176 ms in, before any EAC message
+//     is exchanged), so it is NOT the op 226 gate. This tier binds to the running process, not the account.
 //
-// Why an emulator-proxied or reimplemented client (e.g. a self-host + a non-EAC client) is NOT
-// fully attested even with a valid token: it can satisfy tier 1 (the genuine host makes the PUID
-// join-valid, so op 226 passes) but not tier 2 -- its own process is not EAC-protected, so relayed
-// blobs attest the HOST process, its ClientAuthStatusChanged never reaches authenticated, and
-// ClientActionRequired / the disconnect follows. The retail client passes both because it IS the
-// genuine EAC-protected process. [confirmed: vrchat-eac.md "It is the CLIENT, not the account" and
-// the end-to-end join proof; EacApiCall surface from GameAssembly.dll.]
+// Why a reimplemented client that relays EAC to an EXTERNAL donor over a socket (e.g. openvrc) is not
+// attested: it fails at TIER 1 -- op 226 returns 32752 and it never joins. Its EOS/EAC session lives in
+// the donor process, not in the process making the Photon join, so the per-connection/same-process
+// binding is absent and the webhook never stamps the bit. (A hypothetical tier-1 bypass would then still
+// hit the tier-2 process-binding wall above, but that is moot: the donor relay is already blocked at the
+// join gate.) The retail client passes because its genuine process owns BOTH the in-process EOS/EAC
+// session AND the Photon connection. [confirmed: openvrc docs/EAC_NEXT_STEPS.md pt8 full elimination
+// table + co-process conclusion; event-66 post-join ordering confirmed empirically there. This CORRECTS
+// an earlier draft of this block that called tier 1 account/PUID-scoped and placed the proxy failure at
+// tier 2 -- the failure is at tier 1, and the binding is per-connection.]
 
 // ---------------------------------------------------------------------------------------
 // Fixed-size blob prefix

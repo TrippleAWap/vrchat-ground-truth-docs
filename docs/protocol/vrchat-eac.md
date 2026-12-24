@@ -199,3 +199,31 @@ event-66 loop whose `ClientAuthStatusChanged` validates the **client's own proce
 backend; a reimplemented/proxied client's process is not EAC-protected, so relayed blobs attest the
 host, its auth status never completes, and `ClientActionRequired`/disconnect follows. Recorded in
 `docs/formats/vrchat-eac.hpp` (`EacApiCall` + the two-tier comment).
+
+### 2026-12-23 correction — the op 226 join tier is PER-CONNECTION, not per-account
+
+The earlier two-tier note said tier 1 was satisfied by server-side account/EOS-PUID state, so "any
+genuine EAC process under the account (even an emulator's) makes the account join-valid." Controlled
+experiments in the `TrippleAWap/openvrc` reimplementation (`docs/EAC_NEXT_STEPS.md`, pt4–pt9, live
+donor runs 2026-12-04..07) **refute that**:
+
+* **pt8 concurrent test (decisive):** with genuine retail **in-world** on account Claude223 through the
+  same external EAC donor (so the account's PUID is provably op 226-valid right now), running the
+  standalone client (`openvrc join`) concurrently — **same account, same donor, same IP** — still gets
+  **32752**. Account-level EAC recognition is therefore eliminated: EAC validity is bound to the
+  **specific client connection/session**, not the account.
+* The op 231 webhook stamps the AuthCookie EAC bit from something the genuine client's own process
+  produces per session — its **in-process** EOS/EAC session correlated to that same process's
+  Photon/login connection. A standalone process relaying EAC to an external donor over a socket cannot
+  provide that correlation, so the bit is never set and op 226 returns 32752 at `BeforeJoin`.
+* The EAC-emulator case that *does* pass op 226 is a genuine `VRChat.exe` whose `EOSSDK-Win64-Shipping.dll`
+  is a wrapper emulator (plus `.real.dll`) loaded **in-process**, while that same process makes the join —
+  the same-process binding still holds; the emulator only swaps the SDK.
+* **Event 66 is post-join:** openvrc logged exactly one incoming event (op 226, bounced ~176 ms in) and
+  **zero** event 66 — the GameServer rejects op 226 before opening the EAC channel. So the donor relay
+  fails at **tier 1 (join)**, not tier 2; driving the event-66 loop cannot help a client rejected at the gate.
+
+Consequence: a fully standalone reimplemented client passing op 226 via an external donor relay is not
+supported by any evidence; the only path the data allows is **co-process / ride-along** (a genuine
+VRChat process owns the joining connection). Recorded in `docs/formats/vrchat-eac.hpp` and
+`docs/formats/vrchat-auth.hpp`.
