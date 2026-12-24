@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+<!--
+  Open Graph / Twitter card tags for link unfurlers (Discord, etc.). Material does not
+  emit these by default and runs no JS for unfurlers, so they go in the static head here.
+  Values come from the page and mkdocs.yml (site_name, site_description, site_url); the
+  colour stripe is Material's palette theme-color, already in the base head.
+-->
+{% block extrahead %}
+  {{ super() }}
+  {% if page %}
+    {% set og_title = page.title | default(config.site_name, true) %}
+    {% set og_desc = page.meta.description | default(config.site_description, true) %}
+    {% set og_url = page.canonical_url | default(config.site_url, true) %}
+  {% else %}
+    {% set og_title = config.site_name %}
+    {% set og_desc = config.site_description %}
+    {% set og_url = config.site_url %}
+  {% endif %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:title" content="{{ og_title }}">
+  <meta property="og:description" content="{{ og_desc | striptags | trim }}">
+  <meta property="og:url" content="{{ og_url }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ og_title }}">
+  <meta name="twitter:description" content="{{ og_desc | striptags | trim }}">
+{% endblock %}

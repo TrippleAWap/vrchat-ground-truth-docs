@@ -2,7 +2,7 @@ site_name: VRChat Ground-Truth Docs — research notes
 site_description: >-
   Evidence-tagged reverse-engineering notes on VRChat's network protocol,
   wire formats, and anti-cheat transport.
-site_url: ""
+site_url: "https://trippleawap.github.io/vrchat-ground-truth-docs/notes/"
 use_directory_urls: true
 docs_dir: docs
 # The reference itself (headers + generated site) is published at the site root;
@@ -13,6 +13,7 @@ exclude_docs: |
 
 theme:
   name: material
+  custom_dir: overrides
   icon:
     logo: material/network
     repo: fontawesome/brands/github
