@@ -168,3 +168,34 @@ Once on the game server, the client relays the continuous **event-66** loop: on 
 feed the blob (param 245) to `EOS_AntiCheatClient_ReceiveMessageFromServer`; the resulting
 `MessageToServer` blob is sent back as `op253 RaiseEvent {244: Byte(66), 245: byte[] blob}`
 (reliable). EAC disconnects the client if it stops responding.
+
+---
+
+## 2026-12-23 — EOS AntiCheat API surface (retail GameAssembly.dll) + the two attestation tiers
+
+Grepped the retail Steam `GameAssembly.dll` (sha256 `5dd5f237…`, build 1936 era) string table
+for the EOS AntiCheat P/Invoke names. The il2cpp metadata is encrypted (Il2CppDumper: "Metadata
+file not found or encrypted"; header `0e a3 5d 5b…`, not the `AF 1B B1 FA` magic), so managed
+method names/RVAs are not available — but the `EOS_AntiCheat*` symbol strings are plaintext.
+
+VRChat links the **full EOS AntiCheat topology**, not just the client token path:
+
+* **Client** (`EOS_AntiCheatClient_*`): `BeginSession`/`EndSession`, `AddNotifyMessageToServer`,
+  `ReceiveMessageFromServer` (the event-66 loop), `AddNotifyClientIntegrityViolated`, `PollStatus`,
+  `ProtectMessage`/`UnprotectMessage`/`GetProtectMessageOutputLength`, `GetModuleBuildId`,
+  `GetSystemRequirementStatus`, `AddExternalIntegrityCatalog`, and a **peer** mesh
+  (`RegisterPeer`/`UnregisterPeer`, `AddNotifyMessageToPeer`/`ReceiveMessageFromPeer`,
+  `AddNotifyPeerActionRequired`, `AddNotifyPeerAuthStatusChanged`).
+* **Server** (`EOS_AntiCheatServer_*`): `BeginSession`/`EndSession`, `RegisterClient`/`UnregisterClient`,
+  `SetClientDetails`/`SetClientNetworkState`/`SetGameSessionId`, `AddNotifyMessageToClient`,
+  `ReceiveMessageFromClient`, `AddNotifyClientActionRequired`, `AddNotifyClientAuthStatusChanged`,
+  plus `RegisterEvent`/`LogEvent`/`LogGameRound*`/`LogPlayer*` telemetry.
+
+This explains the emulator/openvrc observation (attested token, but not "fully attested"): there
+are **two tiers**. Tier 1 (join) is the op 231 webhook stamping the cookie join-valid from
+server-side EOS-PUID state — any genuine EAC process under the account (incl. an EAC emulator's
+real VRChat host) satisfies it, so op 226 passes. Tier 2 (continuous) is the live `ProtectMessage`
+event-66 loop whose `ClientAuthStatusChanged` validates the **client's own process** against Epic's
+backend; a reimplemented/proxied client's process is not EAC-protected, so relayed blobs attest the
+host, its auth status never completes, and `ClientActionRequired`/disconnect follows. Recorded in
+`docs/formats/vrchat-eac.hpp` (`EacApiCall` + the two-tier comment).

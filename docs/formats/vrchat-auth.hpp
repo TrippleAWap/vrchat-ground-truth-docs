@@ -34,7 +34,10 @@
 //          @ 0x028670B8, and the "ios" / auth-provider string constants;
 //          iOS native shell VRChat.app/VRChat (25 MB Mach-O arm64): the Apple App Attest / Firebase App Check
 //          symbols (FIRAppCheck, GACAppAttestProvider, GACAppCheckToken, DeviceCheck) and the REST path table.
-// History: 2026-12-23 all four platforms confirmed to parity: Quest = Oculus device integrity from managed
+// History: 2026-12-23 added kAttestationTraffic: the complete ordered message spine of attestation
+//          (every REST/EOS/Oculus/native-bridge/pipeline/Photon/in-room step that feeds the op 226 gate),
+//          tagged per platform with role and provenance; desktop is end-to-end captured, the one remaining
+//          gap is the mobile op 231 carrier (param 216 vs 217). 2026-12-23 all four platforms confirmed to parity: Quest = Oculus device integrity from managed
 //          Oculus.Platform (libovrplatformloader.so, no Java shell); Android = Google Play Integrity Standard
 //          API in a Kotlin native shell (PlayIntegrityService.kt) bridged via UnitySendMessage; iOS = Apple
 //          App Attest via Firebase App Check in the Swift shell; desktop = EAC/EOS. The native-shell bridge
@@ -143,9 +146,14 @@ enum class AuthProvider : std::uint8_t {
 enum class AttestationProvider : std::uint8_t {
     Unknown,
     EasyAntiCheatEos,     // Desktop. GET /auth/user/eos/token -> VrcEosProvider JWT (~60 s) ->
-                          // EOS_Connect_Login (Type 9) -> EOS_AntiCheatClient_BeginSession, driven by the
-                          // EAC-protected launcher; later the in-world event-66 loop. [confirmed: notes,
-                          // vrchat-eac.md]
+                          // EOS_Connect_Login (Type 9, resolves the account's EOS ProductUserId) ->
+                          // EOS_AntiCheatClient_BeginSession, driven by the EAC-protected launcher; later the
+                          // in-world event-66 loop. Two tiers (vrc_eac::EacApiCall): the op 231 webhook stamps
+                          // the cookie join-valid from server-side PUID state (gates op 226 / 32752), then the
+                          // continuous ProtectMessage loop keeps the client's OWN process attested
+                          // (ClientAuthStatusChanged). A genuine EAC session (even an emulator's) satisfies the
+                          // join tier; only the genuine retail process satisfies the continuous tier.
+                          // [confirmed: notes, vrchat-eac.md; EacApiCall surface from GameAssembly.dll]
     AppleAppAttest,       // iOS. Apple App Attest (DCAppAttestService) routed through Firebase App Check, run
                           // in the native shell: the app main binary links FIRAppCheck and the App Attest
                           // provider GACAppAttestProvider (generateKey / attestKey:clientDataHash: /
@@ -446,6 +454,132 @@ inline constexpr std::array<AuthTransition, 24> kAuthTransitions{{
     {AuthState::TravelTokenFetching,  AuthEvent::TravelTokenReceived,AuthState::ReadyToJoin},
     {AuthState::ReadyToJoin,          AuthEvent::BeginPhotonJoin,    AuthState::HandoffToPhoton},
     {AuthState::PipelineConnected,    AuthEvent::PipelineClosed,     AuthState::PipelineConnecting}, // reconnect
+}};
+
+// =======================================================================================
+// The complete attestation traffic, in order — every message that feeds the op 226 gate
+// =======================================================================================
+// kAuthTransitions above is the abstract state machine; this is the concrete wire/bridge
+// spine: each message that contributes to proving the session, from cold launch to
+// "fully attested", across all transports and platforms. Read `platforms` to see which
+// builds emit a step, `attests` for its role, `status` for provenance and certainty.
+// Desktop is end-to-end CAPTURED (op231-op226-flow-2026-12-07.md); mobile integrity legs
+// are confirmed from the build symbols; the single remaining gap is the mobile op 231
+// carrier (param 216 vs 217), which needs a live mobile capture.
+
+// Which builds send a given step. Bit mask; a step's `platforms` member holds an OR of these.
+enum class PlatformBits : std::uint8_t {
+    Desktop      = 0x01,  // standalone Windows / Steam — EAC-EOS
+    IOS          = 0x02,  // Apple App Attest via Firebase App Check
+    Quest        = 0x04,  // Oculus device integrity
+    AndroidPhone = 0x08,  // Google Play Integrity
+    AllMobile    = 0x0E,  // IOS | Quest | AndroidPhone
+    All          = 0x0F,
+};
+
+enum class AttestTransport : std::uint8_t {
+    HttpsRest,         // api.vrchat.cloud (BestHTTP, pinned key)
+    EosBackend,        // EAC/EOS SDK <-> Epic Online Services backend (desktop)
+    OculusPlatform,    // ovr_* managed P/Invoke <-> Oculus backend (Quest)
+    NativeShellBridge, // NativeAppAPI / UnitySendMessage, managed <-> native host (iOS + Android only)
+    PipelineWs,        // wss://pipeline.vrchat.cloud
+    PhotonNameServer,  // Photon op 231 custom-auth — the webhook that stamps the integrity bit
+    PhotonMaster,      // Photon op 226 #1 (matchmaking)
+    PhotonGameServer,  // Photon op 226 #2 (the real join — the 32752 gate)
+    PhotonInRoom,      // in-instance UDP: EAC event 66 / op 253 (the continuous tier)
+};
+
+enum class AttestDir : std::uint8_t {
+    ClientToServer, ServerToClient, ManagedToNative, NativeToManaged, SdkToBackend,
+};
+
+// One message on the attestation path.
+struct AttestStep {
+    std::uint8_t     platforms;   // PlatformBits mask
+    AttestTransport  transport;
+    AttestDir        dir;
+    std::string_view message;     // endpoint / op / native method
+    std::string_view attests;     // its role in proving the session
+    std::string_view status;      // provenance / certainty
+};
+
+inline constexpr std::array<AttestStep, 21> kAttestationTraffic{{
+  // ---- device / account groundwork, before any Photon traffic ----
+  {0x01, AttestTransport::HttpsRest,         AttestDir::ClientToServer,
+   "GET /auth/user/eos/token", "desktop: fetch the VrcEosProvider JWT (~60 s) used to log into EOS",
+   "[confirmed: vrchat-eac.md]"},
+  {0x01, AttestTransport::EosBackend,        AttestDir::SdkToBackend,
+   "EOS_Connect_Login (Type 9 = VrcEosProvider JWT)", "desktop: resolve the account's EOS ProductUserId (PUID)",
+   "[confirmed: vrchat-eac.md]"},
+  {0x01, AttestTransport::EosBackend,        AttestDir::SdkToBackend,
+   "EOS_AntiCheatClient_BeginSession", "desktop: bring up the EAC-protected client session under that PUID",
+   "[confirmed: GameAssembly.dll EacApiCall, vrc_eac]"},
+  {0x0E, AttestTransport::NativeShellBridge, AttestDir::NativeToManaged,
+   "getAuthCookie / getAuthProvider (UnitySendMessage)", "iOS+Android: native host hands Unity the signed-in cookie + provider",
+   "[confirmed: 1939 classes.dex; iOS UnityFramework] Quest signs in managed"},
+
+  // ---- REST account login (all platforms) ----
+  {0x0F, AttestTransport::HttpsRest,         AttestDir::ClientToServer,
+   "POST /auth/user (Basic) | POST /auth/steam (ticket)", "prove account ownership -> authcookie_<uuid>",
+   "[confirmed: capture; Steam path desktop]"},
+  {0x0F, AttestTransport::HttpsRest,         AttestDir::ClientToServer,
+   "POST /auth/twofactorauth/{method}/verify", "clear 2FA if /auth/user returned requiresTwoFactorAuth",
+   "[confirmed: capture] only if challenged"},
+  {0x0F, AttestTransport::HttpsRest,         AttestDir::ClientToServer,
+   "GET /auth/user ; GET /config", "confirm the cookie + load client config",
+   "[confirmed: client-behavior.md §1]"},
+
+  // ---- per-platform device/app-integrity mint ----
+  {0x04, AttestTransport::OculusPlatform,    AttestDir::SdkToBackend,
+   "ovr_Entitlement_GetIsViewerEntitled ; ovr_User_GetUserProof/GetNonce", "Quest: prove the Meta account owns VRChat + signed identity nonce",
+   "[confirmed: 1956 ovr_* exports] order inferred"},
+  {0x04, AttestTransport::OculusPlatform,    AttestDir::SdkToBackend,
+   "ovr_DeviceApplicationIntegrity_GetAttestationToken", "Quest: mint the app-integrity token (managed, no shell)",
+   "[confirmed: 1956 export]"},
+  {0x02, AttestTransport::NativeShellBridge, AttestDir::ManagedToNative,
+   "RequestIntegrityToken(requestHash)", "iOS: ask the shell for an App Attest / Firebase App Check token",
+   "[confirmed: iOS UnityFramework @0x02F40C44]"},
+  {0x02, AttestTransport::NativeShellBridge, AttestDir::NativeToManaged,
+   "ReceiveIntegrityToken(FIRAppCheck token | \"error\")", "iOS: shell returns the App Check token (App Attest-backed)",
+   "[confirmed: native-shell symbols + @0x02F42834]"},
+  {0x08, AttestTransport::NativeShellBridge, AttestDir::ManagedToNative,
+   "RequestIntegrityToken(requestHash)", "Android: ask the Kotlin PlayIntegrityService for a token",
+   "[confirmed: 1939 classes.dex]"},
+  {0x08, AttestTransport::NativeShellBridge, AttestDir::NativeToManaged,
+   "ReceiveIntegrityToken(Play Integrity JWS | \"error\")", "Android: shell returns the StandardIntegrityToken",
+   "[confirmed: 1939 classes.dex]"},
+
+  // ---- pipeline + instance + travel token (all) ----
+  {0x0F, AttestTransport::PipelineWs,        AttestDir::ClientToServer,
+   "CONNECT wss://pipeline.vrchat.cloud/?authToken=<cookie>", "realtime channel on the same cookie (IP-bound); not a join prerequisite",
+   "[confirmed: vrchat-pipeline.hpp]"},
+  {0x0F, AttestTransport::HttpsRest,         AttestDir::ClientToServer,
+   "GET /instances/{loc} ; POST /travel/{loc}/request ; GET /travel/{loc}/token", "resolve the instance + get the travel JWE",
+   "[confirmed: client-behavior.md §2.4]"},
+
+  // ---- Photon op 231 custom-auth: the webhook that stamps the integrity bit ----
+  {0x0F, AttestTransport::PhotonNameServer,  AttestDir::ClientToServer,
+   "op 231 REQUEST param 216 = token/user/hwid/platform/unityVersion", "hand the account + hwid to VRChat's custom-auth webhook",
+   "[confirmed: capture 2026-12-07 + VRCFlowNetworkManager @0x028670B8]"},
+  {0x0E, AttestTransport::PhotonNameServer,  AttestDir::ClientToServer,
+   "op 231 REQUEST param 217 = integrity token (AuthPostData)", "mobile: carry the native-minted integrity token to the webhook",
+   "[uncertain] best-supported carrier; param 216-vs-217 needs a live mobile capture; TODO"},
+  {0x0F, AttestTransport::PhotonNameServer,  AttestDir::ServerToClient,
+   "op 231 RESPONSE param 221 Secret, 245 {Token}, 192 EncryptionData", "webhook accepted: AuthCookie integrity bit now set server-side",
+   "[confirmed: capture 2026-12-07]"},
+
+  // ---- Photon op 226 join: the gate ----
+  {0x0F, AttestTransport::PhotonMaster,      AttestDir::ClientToServer,
+   "op 226 #1 (RoomName, JoinMode) -> Master", "matchmaking; returns the GameServer address",
+   "[confirmed: capture]"},
+  {0x0F, AttestTransport::PhotonGameServer,  AttestDir::ClientToServer,
+   "op 226 #2 (8 params incl travel JWE) -> GameServer", "the real join; returnCode 0 iff the integrity bit is set, else 32752",
+   "[confirmed: capture + vrchat-join.hpp kJoinFailures] THE GATE"},
+
+  // ---- continuous tier (desktop), in-instance ----
+  {0x01, AttestTransport::PhotonInRoom,      AttestDir::ClientToServer,
+   "event 66 EAC ProtectMessage loop + op 253", "keep the client's OWN process attested; ClientAuthStatusChanged -> fully attested",
+   "[confirmed: capture + vrc_eac] mobile: [uncertain] whether event 66 runs"},
 }};
 
 } // namespace vrc_auth

@@ -5,7 +5,9 @@
 //          on the client, and the session state that call order implies. Sits above
 //          photon-messages.hpp (photon_msg) and vrchat-events.hpp (vrc_events::VrcEventCode).
 // Covers:  the retail desktop client (Windows, VRChat build 1936 era, Unity 6000.0.67f1-DWR),
-//          captures of 2026-12-05 and 2026-12-07. iOS has no EAC and no event 66
+//          captures of 2026-12-05 and 2026-12-07; the EOS AntiCheat API surface VRChat links
+//          (EacApiCall) and the two desktop attestation tiers (join vs continuous). iOS/Android/
+//          Quest have no EAC and no event 66; their attestation is in vrchat-auth.hpp
 //          (docs/protocol/vrchat-join-sequence.md "iOS join flow").
 //          Out of scope: EAC / EOS internals (what the blob means, its crypto, the kernel driver,
 //          the EOS JSON control packets beyond their names), the server-side AuthCookie that
@@ -17,8 +19,13 @@
 //          (PhotonEncryptorPlugin.dll egencrypt2/egdecrypt2 plaintext, 6 outgoing + 3 incoming
 //          datagrams of one session, 2026-12-05), docs/protocol/photon-wire-reference-2026-12-06.md
 //          ("Event 66"), docs/protocol/photon-deep-events.md §2 (event 66),
-//          docs/protocol/vrchat-join-sequence.md (Phase 5).
-// History: 2026-12-21 created from the notes above.
+//          docs/protocol/vrchat-join-sequence.md (Phase 5);
+//          retail GameAssembly.dll (Steam, build 1936 era, sha256 5dd5f237...): the EOS AntiCheat
+//          function surface VRChat links (plaintext P/Invoke name strings; the il2cpp metadata is
+//          encrypted so names/RVAs are not available, but the EOS_AntiCheat* symbols are readable).
+// History: 2026-12-23 added the EOS AntiCheat API surface VRChat uses (EacApiCall) and the two
+//          attestation tiers (join vs continuous ClientAuthStatus), resolving why an emulator-proxied
+//          or reimplemented client passes op 226 but is never fully attested; 2026-12-21 created.
 //
 // Capture format (eac-photon-plaintext.txt): each line is one datagram's inner plaintext
 // (photon_transport::PhotonEncryptedDatagramInner). blobAt = offset of the EAC blob in that
@@ -80,8 +87,9 @@ inline constexpr std::array<EacSessionTransition, 6> kEacSessionTransitions{{
 }};
 // The last row: [uncertain] EndSession without an active session; listed only so the table is
 // total for EndSession. TODO drop it if a capture shows EndSession only from SessionActive.
-// TODO: what EOS_AntiCheatClient_AddNotifyClientIntegrityViolated leads to (never fired in the
-// captures). On a GameServer disconnect the session is not seen to end (2026-12-05 capture).
+// AddNotifyClientIntegrityViolated never fired in the captures (the retail process is genuine);
+// it is the local half of the continuous-attestation tier described under EacApiCall below. On a
+// GameServer disconnect the session is not seen to end (2026-12-05 capture).
 
 constexpr bool eac_reachable(EacSessionState s) {
     std::array<EacSessionState, 4> seen{EacSessionState::NoPlatform};  // initial state; size = number of states
@@ -119,6 +127,75 @@ enum class EacControlPacket : std::uint8_t {
     BeginSession                           = 4, // "begin_session"
     ReceiveMessage                         = 5, // "receive_message", streamed for the whole session
 };
+
+// ---------------------------------------------------------------------------------------
+// EOS AntiCheat API surface and the two attestation tiers (desktop only)
+// ---------------------------------------------------------------------------------------
+
+// The EOS AntiCheat functions VRChat links, grouped. Every name below is present in the retail
+// GameAssembly.dll string table [confirmed: sha256 5dd5f237...] (these are the P/Invoke targets
+// into EOSSDK-Win64-Shipping.dll). Semantics are the PUBLIC Epic EOS SDK contract, not RE'd here;
+// this enum records WHICH calls VRChat uses, not a wire format (values are identifiers). The
+// client half is what the captures show on the retail client (EacControlPacket / event 66); the
+// server + peer halves are embedded too, because a VRChat instance's authority also runs the
+// AntiCheat *server* role and clients additionally attest each other peer-to-peer.
+enum class EacApiCall : std::uint8_t {
+    // -- Client role (the joining client; drives EacSessionState) --
+    ClientBeginSession,                 // EOS_AntiCheatClient_BeginSession (Mode = ClientServer)
+    ClientEndSession,                   // EOS_AntiCheatClient_EndSession (region switch)
+    ClientAddNotifyMessageToServer,     // outbound blob callback -> op 253 {244:66,245:blob}
+    ClientReceiveMessageFromServer,     // inbound event-66 blob fed here
+    ClientAddNotifyClientIntegrityViolated, // local tamper callback (never fired on genuine retail)
+    ClientPollStatus,                   // poll the local client's anti-cheat status
+    ClientProtectMessage,               // sign/seal an outbound gameplay message (+ GetProtectMessageOutputLength)
+    ClientUnprotectMessage,             // verify/open an inbound protected message
+    ClientRegisterPeer,                 // peer mesh: another client in the instance
+    ClientUnregisterPeer,
+    ClientAddNotifyMessageToPeer,       // outbound peer-to-peer anti-cheat blob
+    ClientReceiveMessageFromPeer,       // inbound peer-to-peer anti-cheat blob
+    ClientAddNotifyPeerActionRequired,  // a peer must be acted on (e.g. dropped)
+    ClientAddNotifyPeerAuthStatusChanged, // a peer's auth status changed
+    ClientGetModuleBuildId,             // EAC module build id
+    ClientGetSystemRequirementStatus,   // host meets EAC system requirements
+    ClientAddExternalIntegrityCatalog,  // register extra protected modules
+    // -- Server role (instance authority / VRChat game server) --
+    ServerBeginSession,                 // EOS_AntiCheatServer_BeginSession
+    ServerRegisterClient,               // admit a client to the AntiCheat session (+ SetClientDetails,
+                                        // SetClientNetworkState, SetGameSessionId, UnregisterClient)
+    ServerReceiveMessageFromClient,     // inbound client blob (the op-253 the client sent)
+    ServerAddNotifyMessageToClient,     // outbound blob -> event 66 to a client
+    ServerAddNotifyClientAuthStatusChanged, // <-- the "fully attested" signal: the client's EAC auth
+                                        // status reaching authenticated (vs invalid/timed-out)
+    ServerAddNotifyClientActionRequired,// server told to act on a client (e.g. remove) on a violation
+};
+
+// The two attestation tiers (desktop). The op 226 gate and the continuous loop are DIFFERENT
+// checks, which is why a borrowed/proxied session behaves as it does:
+//
+//  1. JOIN tier (one-shot): op 231 custom-auth webhook stamps the AuthCookie "EAC-valid" from
+//     SERVER-SIDE state keyed to the account's EOS ProductUserId (resolved by EOS_Connect_Login
+//     credential type 9, the VrcEosProvider JWT). op 226 passes iff the cookie is stamped, else
+//     32752. This state is set once a genuine EAC-protected process logs in under the PUID, and it
+//     is read server-side -- NO integrity field is in the op 231 params (vrc_auth::PhotonCustomAuthQuery).
+//     So ANY genuine EAC process under the account (including an EAC emulator's real VRChat host)
+//     makes the account join-valid, and a client pointed at that state passes op 226. [confirmed:
+//     vrchat-eac.md "op226 gate", bootstrap-timing capture: op 226 passes ~3.9 s before this
+//     session's first event 66, i.e. from prior/persistent attestation.]
+//
+//  2. CONTINUOUS tier ("fully attested"): after the join, the GameServer runs the event-66
+//     ProtectMessage loop (client ReceiveMessageFromServer/MessageToServer vs server
+//     ReceiveMessageFromClient/MessageToClient). Epic's backend validates the live integrity of
+//     the CLIENT'S OWN PROCESS; the server learns the result through ClientAuthStatusChanged and
+//     acts through ClientActionRequired; EAC disconnects a client that stops replying. This tier
+//     binds to the running process, not the account.
+//
+// Why an emulator-proxied or reimplemented client (e.g. a self-host + a non-EAC client) is NOT
+// fully attested even with a valid token: it can satisfy tier 1 (the genuine host makes the PUID
+// join-valid, so op 226 passes) but not tier 2 -- its own process is not EAC-protected, so relayed
+// blobs attest the HOST process, its ClientAuthStatusChanged never reaches authenticated, and
+// ClientActionRequired / the disconnect follows. The retail client passes both because it IS the
+// genuine EAC-protected process. [confirmed: vrchat-eac.md "It is the CLIENT, not the account" and
+// the end-to-end join proof; EacApiCall surface from GameAssembly.dll.]
 
 // ---------------------------------------------------------------------------------------
 // Fixed-size blob prefix
