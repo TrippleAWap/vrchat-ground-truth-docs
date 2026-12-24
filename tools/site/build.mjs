@@ -805,8 +805,9 @@ for (const h of H) {
   const ai = keys.indexOf(h.anchor); if (ai > 0) { keys.splice(ai, 1); keys.unshift(h.anchor); }
   GROUPS.push([h.group, h.title, keys]);
 }
-const NAV = [['Overview', ''], ['Photon', 'PhotonPacketHeader'], ['VRChat', 'VrcEventCode'], ['Join', 'join'], ['OSC', 'OscMessage'],
-  ['Pipeline', 'pipeline'], ['Unity', 'BundleHeader'], ['REST API', httpGroups.HTTP_GROUPS[0][2][0]]];
+const NAV = [['Overview', ''], ['Photon', 'PhotonPacketHeader'], ['VRChat', 'VrcEventCode'], ['Join', 'join'],
+  ['Auth', 'auth-login'], ['Attestation', 'AttestStep'], ['Anti-cheat', 'eac-session'],
+  ['OSC', 'OscMessage'], ['Pipeline', 'pipeline'], ['Unity', 'BundleHeader'], ['REST API', httpGroups.HTTP_GROUPS[0][2][0]]];
 const SITE = {
   name: 'VRChat Ground-Truth Docs', version: '1936', tag: 'reference', sub: 'reverse-engineered protocols and formats · VRChat build 1936',
   compile: 'clang++ and g++, -std=c++20 -Werror (tools/check_headers.sh)',
@@ -814,7 +815,9 @@ const SITE = {
   ns: 'VrcGroundTruth', goPkg: 'vrcapi', src: REPO,
   lead: `How VRChat talks to its servers and what it ships: the Photon realtime stack (<a href="#/PhotonPacketHeader">transport</a>, ` +
     `<a href="#/P18TypedValue">serialization</a>, <a href="#/PhotonEnvelope">messages</a>), <a href="#/VrcEventCode">VRChat events</a> and ` +
-    `<a href="#/VrcMovePayload">movement</a>, the <a href="#/join">join sequence</a> and <a href="#/eac-session">anti-cheat relay</a>, ` +
+    `<a href="#/VrcMovePayload">movement</a>, the <a href="#/join">join sequence</a>, <a href="#/auth-login">login &amp; 2FA and token attestation</a> ` +
+    `(the <a href="#/AttestStep">full attestation traffic</a> by which <a href="#/AttestationProvider">each platform mints a device-integrity token</a> to pass the join gate) ` +
+    `and the <a href="#/eac-session">anti-cheat relay</a>, ` +
     `<a href="#/OscMessage">OSC</a>, the <a href="#/pipeline">pipeline WebSocket</a>, <a href="#/BundleHeader">Unity asset bundles</a> and the ` +
     `<a href="#/${httpGroups.HTTP_GROUPS[0][2][0]}">REST API</a>. Every page is generated from the C++ headers in <code>docs/formats/</code>, ` +
     `which are the source of truth. The investigation notes and dated captures behind them are in the <a href="notes/">research notes</a>. ` +
