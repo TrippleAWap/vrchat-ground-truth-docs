@@ -72,25 +72,25 @@
 //             photon-deep-transport.md §4.1 (17 has since been seen from the client). If a VRChat server negotiated Ack2, a client that ignores these acks would see
 //             its reliable commands time out. Needs a capture.
 //          5. Meaning of message magic 0xFD.
-//          6. Randomized sequence numbers: photon-transport.md §9.3 says highestReceivedAck is
-//             adjusted too; not covered here (SPEC-GAP). Whether VRChat's Photon 5.1.17 applies
-//             randomization at all is uncertain.
-//          7. EncryptionMode 12 is assumed to behave like 13, but there is no confirmed constant
+//          6. EncryptionMode 12 is assumed to behave like 13, but there is no confirmed constant
 //             for it, and Photon Realtime has it commented out.
-//          8. The fragment validation on PhotonFragmentHeader is stricter than the decompile:
+//          7. The fragment validation on PhotonFragmentHeader is stricter than the decompile:
 //             number >= count is rejected (photon-transport.md §3 says >); it also requires
 //             start + number == reliable_seq and count <= total_length. Fine for spec-following
 //             servers; not checked against VRChat traffic.
-//          9. InitResponse body layout (the client ignores it).
-//          10. Command type 13 (SendUnreliableProcessed) semantics.
-//          11. InitV3 (0xF5 magic, InitV3Flags) and the HTTP-style token Init layouts come only
+//          8. InitResponse body layout (the client ignores it).
+//          9. Command type 13 (SendUnreliableProcessed) semantics.
+//          10. InitV3 (0xF5 magic, InitV3Flags) and the HTTP-style token Init layouts come only
 //              from photon-transport.md §6; not checked against a capture.
-//          12. VRChat's NameServer/Master legs reportedly use WSS (photon-deep-transport.md §7):
+//          11. VRChat's NameServer/Master legs reportedly use WSS (photon-deep-transport.md §7):
 //              confirm whether VRChat's servers accept UDP for those legs.
-//          13. The legacy Init (PhotonInitMessage) has no real example bytes: the only vector
+//          12. The legacy Init (PhotonInitMessage) has no real example bytes: the only vector
 //              (photon-transport.md §11 V7) is constructed, so there is no example for it. Same
 //              for CmdConnect (V5) and the CRC datagram (V6). Needs a captured Init.
-// History: 2026-12-21 moved the overview and open questions of photon-transport.md into Notes and TODO
+// History: 2026-12-24 resolved randomized sequence numbers (mode 13 always adds secret1[i%len] to the
+//                     reliable, ack and unsequenced counters and both receive trackers) and the GCM fragment
+//                     length (mtu - 72); corrected the EncryptionMode 13 notes [disasm 2026.4.1]
+//          2026-12-21 moved the overview and open questions of photon-transport.md into Notes and TODO
 //          (the .md page is deleted; the docs site renders this header)
 //          2026-12-21 added DeliveryMode, PhotonStatusCode, InitV3Flags, PhotonFeatureFlags,
 //                     PhotonInitV3Message, PhotonTokenInitRequest, PhotonTcpFrame / PhotonTcpPing,
@@ -206,18 +206,18 @@ enum class InitSerializationProtocol : std::uint8_t {
 // EncryptionData key 0 (param 192), and op 231 key 193; photon-messages.hpp uses it as
 // photon_msg::PhotonEncryptionMode. Names for 11 and 12: TODO (commented out in Photon Realtime R5;
 // docs/protocol/photon-codes-reference.md §9). Any other value is a setup error.
-// Randomized sequence numbers (11, and 12/13 when enabled): after VerifyConnect, for channel
-// index i (app channels 0..n-1, then the control channel last), r = secret1[i % len(secret1)].
-// Mode 11 SETS the channel's incoming reliable, outgoing reliable and outgoing
-// reliable-unsequenced counters to r; modes 12/13 ADD r. TODO photon-transport.md §9.3 says
-// highestReceivedAck is adjusted too (not covered). [uncertain] whether VRChat's Photon 5.1.17
-// applies randomization at all.
+// Randomized sequence numbers: with mode 13 the VRChat client ALWAYS applies them (not optional).
+// After VerifyConnect and once the Init is queued, for channel index i (app channels 0..n-1, then
+// the control channel last), r = secret1[i % len(secret1)] is ADDED to the channel's incoming
+// reliable, outgoing reliable, highest-received-ack and outgoing reliable-unsequenced counters, and
+// to the "completely received" counter of both receive trackers
+// [disasm 2026.4.1: @0xA3CE6A4, @0xA3CCA1C, @0xA3E1C7C]. HIST-4.1: mode 11 SET those counters to r.
 enum class TransportEncryptionMode : std::uint8_t {
     PayloadEncryption                   = 0,  // no datagram cipher; secret1 is used directly as the payload AES key; PhotonPayloadEncryptedMessage
     DatagramEncryption                  = 10, // through R4 (photon-codes-reference.md §9). PhotonCbcHmacEnvelope (secret1 AES, secret2 HMAC); no sequence randomization
     DatagramEncryptionRandomSequence    = 11, // PhotonCbcHmacEnvelope; sequence counters SET to secret1[i % len]
     DatagramEncryptionGCMRandomSequence = 12, // [uncertain] assumed to behave like 13; no confirmed constant, commented out in Photon Realtime
-    DatagramEncryptionGCM               = 13, // since R5; VRChat default (op231 response key 0 = Byte 13, captures/op231-op226-flow-2026-12-07.md). PhotonGcmEnvelope (secret1 raw AES-256 key); sequence counters INCREMENTED by secret1[i % len] when randomization is enabled. [uncertain] key and AAD not confirmed against a VRChat capture
+    DatagramEncryptionGCM               = 13, // since R5; VRChat default (op231 response key 0 = Byte 13, captures/op231-op226-flow-2026-12-07.md). PhotonGcmEnvelope (secret1 raw AES-256 key); sequence counters always INCREMENTED by secret1[i % len] (see above). [uncertain] key and AAD not confirmed against a VRChat capture
 };
 
 // docs/protocol/photon-deep-transport.md §4.1, §4.2; docs/protocol/photon-transport.md §10.1
@@ -418,8 +418,8 @@ static_assert(sizeof(CmdServerTime) == 0x0C);
 // reliable seq; slice n has reliable_seq = start_sequence_number + n. Fragment length by cipher:
 //   none (plain or CRC):            mtu - 12 - 36                              (1152 at MTU 1200)
 //   CBC+HMAC (modes 10/11):         n = mtu/16*16; n -= 48 - (mtu - n); n - 56 (1096 at MTU 1200)
-//   GCM (modes 12/13):              mtu - 12 - 20 - 35 - 5                     (1128 at MTU 1200)
-//                                   [uncertain] SPEC-GAP in client-behavior.md §5.3, formula not confirmed
+//   GCM (mode 13):                  mtu - 72 (= 12 cmd + 20 fragment + 35 envelope + 5 inner)  (1128 at MTU 1200)
+//                                   [disasm 2026.4.1: GetFragmentLength @0xA3D1F14, Encryptor::calculateFragmentLength @0xEEBDA90]
 // When a cipher is installed the encrypted fragment length is used from the start, even before
 // encryption turns on, so the fragments still fit after the switch.
 // Receiving: a fragment is rejected (error, nothing stored) unless fragment_count >= 1,

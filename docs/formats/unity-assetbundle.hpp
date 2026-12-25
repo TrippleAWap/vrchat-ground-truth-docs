@@ -86,7 +86,10 @@
 //            none was ever cited, and docs/protocol/unity-assetbundle.md has no collider section.
 //          - The asset-class structs list selected fields only (e.g. the renderer and AssetBundle
 //            tail fields are missing, notes §9).
-// History: 2026-12-24 decoded Mesh.m_VariableBoneCountWeights (struct VariableBoneWeights,
+// History: 2026-12-24 added Cubemap, Texture2DArray/3D, Light, Animator/AnimatorController, AnimationClip
+//                     + StreamedFrame/StreamedKey, GenericBinding/BindingCustomType, AvatarMask,
+//                     StreamedResource and the 6000.0 layout-change notes
+//          2026-12-24 decoded Mesh.m_VariableBoneCountWeights (struct VariableBoneWeights,
 //                     PackedBoneWeight); named Texture2D.m_ColorSpace and the ChannelInfo.dimension
 //                     mask; noted that protected (0x4C0) bundles use a server-provisioned key not in
 //                     the file. Broader client-only classes (Animator/Cubemap/AnimationClip internals)
@@ -172,13 +175,16 @@ enum class ClassID : std::int32_t {
     Rigidbody           = 54,     // TODO layout not documented
     MeshCollider        = 64,     // MeshCollider
     BoxCollider         = 65,     // BoxCollider
-    Cubemap             = 89,
+    AnimationClip       = 74,     // AnimationClip
+    Cubemap             = 89,     // Cubemap
     Avatar              = 90,
-    Animator            = 95,
+    AnimatorController  = 91,     // AnimatorController
+    Animator            = 95,     // Animator
     RenderSettings      = 104,
     Light               = 108,
     MonoBehaviour       = 114,    // VRChat SDK components. Also selects script_id in UnitySerializedType (since v16)
     MonoScript          = 115,
+    Texture3D           = 117,    // same tail as Texture2DArray
     SphereCollider      = 135,    // SphereCollider
     CapsuleCollider     = 136,    // CapsuleCollider
     SkinnedMeshRenderer = 137,    // SkinnedMeshRenderer
@@ -187,7 +193,9 @@ enum class ClassID : std::int32_t {
     PreloadData         = 150,
     TerrainCollider     = 154,    // TODO layout not documented
     LightmapSettings    = 157,
+    Texture2DArray      = 187,    // Texture2DArray
     RectTransform       = 224,    // subclass of Transform; starts with the Transform fields
+    AvatarMask          = 319,    // AvatarMask
 };
 
 // UnityEngine.HumanBodyBones (the public C# enum). NOT the serialized (native) human-bone order:
@@ -658,6 +666,24 @@ enum class BuiltinMeshPathID : std::int64_t {
     Quad     = 10210,  // [uncertain] built-in quad mesh
 };
 
+// GenericBinding.customType. Names from AssetRipper BindingCustomType.cs. A subset.
+// docs/protocol/unity-assetbundle.md §6
+enum class BindingCustomType : std::uint8_t {
+    None             = 0,   // attribute is a Transform property (typeID 4) or the CRC-32 of a property path
+                            // [uncertain] the path hash of the same binding is a CRC-32
+    Transform        = 4,   // euler rotation curve (typeID 4, attribute 4)
+    AnimatorMuscle   = 8,   // humanoid muscle / root curve (typeID 95)
+    BlendShape       = 20,  // SkinnedMeshRenderer blend shape (typeID 137)
+    Renderer         = 21,  // material slot; a PPtr curve
+    RendererMaterial = 22,  // material property
+    SpriteRenderer   = 23,
+    MonoBehaviour    = 24,
+    Light            = 25,
+    RendererShadows  = 26,
+    ParticleSystem   = 27,
+    RectTransform    = 28,
+};
+
 // ---------------------------------------------------------------------------------------
 // Fixed-size structs (all in file order: SerializedFile object data)
 // ---------------------------------------------------------------------------------------
@@ -1063,6 +1089,47 @@ struct TypeTreeMap {                                 // variable size; parse in 
 };
 
 // ---------------------------------------------------------------------------------------
+// Engine versions and 6000.0 layout changes.
+//
+// A desktop client cache of 153 bundles (all archive v8, player version "5.x.x", size == file size):
+//   Unity 2022.3.22f1      34 bundles  flags 0x243  Standalone  19 type trees  readable
+//   Unity 2022.3.22f1-DWR   2 bundles  flags 0x243  Standalone   5 type trees  readable
+//   Unity 6000.0.67f1-DWR 117 bundles  flags 0x4C0  unknown      unknown        protected (not readable)
+// The 36 readable bundles were small prefab bundles; none held an Avatar object.
+//
+// Client files (Unity 6000.0.67f1-DWR) are uncompressed SerializedFile v22, platform 19, with
+// enable_type_tree = 0, so they need known layouts. The stock 6000.0.67f1 release trees consume every
+// object exactly for 80 of the 83 native classes present (MonoBehaviours not counted). The exceptions
+// are three classes with one extra DWR bool each: Animator (m_NoDiscreteIntBindings),
+// ParticleSystem (m_UsingLegacyAlignToDirection) and PlayerSettings (captureStartupLogsBaked, between
+// insecureHttpOption and androidVulkanDenyFilterList [disasm UnityPlayer.dll 6000.0.67f1-DWR: @0x11A3C48]).
+// In Animator and PlayerSettings the field and its padding add 4 bytes. ParticleSystem and PlayerSettings
+// are not modelled here.
+//
+// Layout changes from Unity 2022.3.22f1 to 6000.0.67f1 (classes modelled here unless noted):
+//   GameObject, Transform, MeshFilter, Mesh, Material, AssetBundle, AnimationClip, AnimatorController,
+//     Avatar, AudioClip, LODGroup, Rigidbody, Cloth, Camera                              none
+//   Texture2D, Cubemap, Texture2DArray, Texture3D   m_ForcedFallbackFormat and m_DownscaleFallback removed
+//   Texture2DArray                                  also adds m_MipsStripped after m_MipCount, and
+//                                                   m_IgnoreMipmapLimit, m_MipmapLimitGroupName after m_IsReadable
+//   MeshRenderer, SkinnedMeshRenderer, SpriteRenderer  three u8 after m_RayTraceProcedural
+//                                                   (m_RayTracingAccelStructBuildFlagsOverride,
+//                                                   m_RayTracingAccelStructBuildFlags, m_SmallMeshCulling), then align(4)
+//   Light                                           m_Shape removed; m_ForceVisible, m_LightUnit,
+//                                                   m_LuxAtDistance, m_EnableSpotReflector added at the end
+//   Animator                                        m_AnimatePhysics after m_StabilizeFeet; DWR files add
+//                                                   bool m_NoDiscreteIntBindings and align(4) at the end (0 in all 83 objects)
+//   AudioSource                                     PPtr<AudioResource> m_Resource after m_audioClip
+//   Colliders                                       PPtr<PhysicMaterial> renamed PPtr<PhysicsMaterial>; same bytes
+//   Shader                                          m_EditorDataHash and m_Platforms removed from each pass;
+//                                                   GUID m_AssetGUID (16 bytes) added at the end
+//   CharacterController                             m_IsTrigger removed
+// UnitySerializedType.old_type_hash identifies a layout: one hash meant one tree in the sample, and classes
+// with the same layout in both engines share the hash (GameObject 86e34eb8ee7642b089fb98c9d81dd9b0,
+// Transform 55ef5908c66860587f939791f59650e6, Mesh c18fd529f71dbfc0f9b3cdbfb98ea7cd).
+// ---------------------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------------------
 // Asset classes (object data, file order).
 // TypeTree-driven: fields are located by name through the object's TypeTree, not at
 // fixed positions, so these structs are models, not byte overlays, and carry no offsets.
@@ -1252,6 +1319,8 @@ struct VariableBoneWeights {                         // variable size; a view ov
 };
 
 // Class 28 (Unity 2022.2+ layout). Rows are stored bottom-up (Unity order).
+// Unity 6000.0.67f1 drops the leading m_ForcedFallbackFormat / m_DownscaleFallback fields
+// (neither is listed here); see the engine-version notes above the asset classes.
 // docs/protocol/unity-assetbundle.md §6.8
 struct Texture2D {
     std::string       m_Name;                        // AlignedString
@@ -1269,6 +1338,42 @@ struct Texture2D {
     std::vector<std::uint8_t> image_data;            // TypeTree field name "image data" (contains a space). i32 byte length, then
                                                      // inline pixels, LE regardless of the file order; empty when streamed
     StreamingInfo     m_StreamData;                  // pixel source when "image data" is empty
+};
+
+// Class 89. Six images, each with its full mip chain: face f starts at f * m_CompleteImageSize
+// (checked by comparing mips on one uncompressed cubemap). Face order +X, -X, +Y, -Y, +Z, -Z = the
+// values 0..5 of UnityEngine.CubemapFace, passed to the engine's native pixel setter unchanged
+// [disasm UnityPlayer.dll 6000.0.67f1-DWR: @0x9A460]. [uncertain] that serialized image i is face i
+// (inferred from that, not checked against pixels). docs/protocol/unity-assetbundle.md §6.8
+struct Cubemap {
+    Texture2D              base;                     // Texture2D fields first; m_ImageCount = 6
+    std::vector<UnityPPtr> m_SourceTextures;         // TypeTreeArray
+};
+
+// Class 187 [dump]. Texture3D (class 117) has the same fields in the same order.
+// m_Format: the engine bounds it to 0..151 and maps it to a TextureFormat through a table
+// [disasm UnityPlayer.dll 6000.0.67f1-DWR: @0x9AAB0]; it is a GraphicsFormat number, not a TextureFormat.
+// m_DataSize is all slices; UnityPy splits one slice (with its mips) as m_DataSize / m_Depth.
+// Unity 6000.0.67f1 drops m_ForcedFallbackFormat / m_DownscaleFallback and adds m_MipsStripped after
+// m_MipCount and m_IgnoreMipmapLimit / m_MipmapLimitGroupName after m_IsReadable (not listed here);
+// see the engine-version notes above the asset classes. docs/protocol/unity-assetbundle.md §6.8
+struct Texture2DArray {
+    std::string       m_Name;                        // AlignedString
+    std::int32_t      m_ForcedFallbackFormat;        // absent in 6000.0.67f1
+    std::uint8_t      m_DownscaleFallback;           // bool; absent in 6000.0.67f1
+    std::uint8_t      m_IsAlphaChannelOptional;      // bool
+    std::int32_t      m_ColorSpace;
+    std::int32_t      m_Format;                      // UnityEngine.Experimental.Rendering.GraphicsFormat number, not TextureFormat
+    std::int32_t      m_Width;
+    std::int32_t      m_Height;
+    std::int32_t      m_Depth;                       // number of slices
+    std::int32_t      m_MipCount;
+    std::uint32_t     m_DataSize;                    // all slices; one slice with its mips = m_DataSize / m_Depth
+    GLTextureSettings m_TextureSettings;
+    std::int32_t      m_UsageMode;                   // TextureUsageMode
+    std::uint8_t      m_IsReadable;                  // bool
+    std::vector<std::uint8_t> image_data;            // as in Texture2D; i32 byte length, then inline pixels; empty when streamed
+    StreamingInfo     m_StreamData;
 };
 
 // Material.m_SavedProperties. docs/protocol/unity-assetbundle.md §6.10
@@ -1354,6 +1459,61 @@ struct MeshCollider {
     UnityPPtr    m_Mesh;                             // required. If the external file is "unity default resources", m_PathID is a
                                                      // BuiltinMeshPathID
     std::uint8_t m_Convex;                           // bool; default false
+};
+
+// Light.m_Shadows. docs/protocol/unity-assetbundle.md §6
+struct ShadowSettings {
+    std::int32_t          m_Type;
+    std::int32_t          m_Resolution;
+    std::int32_t          m_CustomResolution;
+    float                 m_Strength;
+    float                 m_Bias;
+    float                 m_NormalBias;
+    float                 m_NearPlane;
+    std::array<float, 16> m_CullingMatrixOverride;   // Matrix4x4f
+    std::uint8_t          m_UseCullingMatrixOverride; // bool; then align(4)
+};
+
+// Light.m_BakingOutput. docs/protocol/unity-assetbundle.md §6
+struct LightBakingOutput {
+    std::int32_t probeOcclusionLightIndex;
+    std::int32_t occlusionMaskChannel;
+    std::int32_t lightmapBakeType;
+    std::int32_t mixedLightingMode;
+    std::uint8_t isBaked;                            // bool; then align(4)
+};
+
+// Class 108. Unity 6000.0.67f1 drops m_Shape and appends m_ForceVisible, m_LightUnit, m_LuxAtDistance
+// and m_EnableSpotReflector (see the engine-version notes above the asset classes).
+// docs/protocol/unity-assetbundle.md §6
+struct Light {
+    UnityPPtr         m_GameObject;
+    std::uint8_t      m_Enabled;                     // bool; then align(4)
+    std::int32_t      m_Type;                        // UnityEngine.LightType: 0 spot, 1 directional, 2 point, 3 rectangle, 4 disc
+    std::int32_t      m_Shape;                        // absent in 6000.0.67f1
+    float             m_Color[4];                    // r, g, b, a
+    float             m_Intensity;
+    float             m_Range;
+    float             m_SpotAngle;
+    float             m_InnerSpotAngle;
+    float             m_CookieSize;
+    ShadowSettings    m_Shadows;
+    UnityPPtr         m_Cookie;
+    std::uint8_t      m_DrawHalo;                    // bool; then align(4)
+    LightBakingOutput m_BakingOutput;
+    UnityPPtr         m_Flare;
+    std::int32_t      m_RenderMode;
+    std::uint32_t     m_CullingMask;                 // BitField.m_Bits: layer mask
+    std::uint32_t     m_RenderingLayerMask;
+    std::int32_t      m_Lightmapping;                // 2 in every light checked
+    std::int32_t      m_LightShadowCasterMode;
+    float             m_AreaSize[2];
+    float             m_BounceIntensity;
+    float             m_ColorTemperature;
+    std::uint8_t      m_UseColorTemperature;         // bool; then align(4)
+    float             m_BoundingSphereOverride[4];
+    std::uint8_t      m_UseBoundingSphereOverride;         // bool
+    std::uint8_t      m_UseViewFrustumForShadowCasterCull; // bool; then align(4)
 };
 
 
@@ -1447,6 +1607,164 @@ struct Avatar {
     std::uint32_t                     m_AvatarSize;
     AvatarConstant                    m_Avatar;
     TypeTreeMap<std::uint32_t, std::string> m_TOS;   // CRC32(path) -> transform path below the Animator's GameObject
+};
+
+#pragma pack(push, 1)
+
+// One key of a streamed animation curve: a cubic that holds from this frame until the curve's next key:
+// value(t) = ((c3 * x + c2) * x + c1) * x + c0, x = t - frame time. c1 is the out slope; a step has
+// c3 = c2 = c1 = 0. In the client clips the cubic ends on the next key's c0 in 404,759 of 404,784 cases.
+// Little-endian. docs/protocol/unity-assetbundle.md §6
+struct StreamedKey {                                 // 0x14 bytes
+    std::uint32_t curve_index;                       // 0x00 below AnimationClipData.m_StreamedClip_curveCount
+    float         c3;                                // 0x04
+    float         c2;                                // 0x08
+    float         c1;                                // 0x0C
+    float         c0;                                // 0x10 value at the key
+};
+static_assert(sizeof(StreamedKey) == 0x14);
+static_assert(offsetof(StreamedKey, c3) == 0x04);
+static_assert(offsetof(StreamedKey, c2) == 0x08);
+static_assert(offsetof(StreamedKey, c1) == 0x0C);
+static_assert(offsetof(StreamedKey, c0) == 0x10);
+
+// One animated property of a clip's binding constant. Width in curves: Transform (typeID 4) attribute
+// 1 position = 3, 2 rotation = 4, 3 scale = 3, 4 euler = 3; every other binding = 1. Confirmed.
+// docs/protocol/unity-assetbundle.md §6
+struct GenericBinding {                              // 0x1C bytes
+    std::uint32_t     path;                          // 0x00 CRC-32 (zlib) of the UTF-8 transform path below the Animator,
+                                                     // e.g. "Hips/Spine"; 0 = the Animator itself
+    std::uint32_t     attribute;                     // 0x04 property selector; meaning depends on customType (see BindingCustomType)
+    UnityPPtr         script;                        // 0x08 MonoScript for script properties
+    ClassID           typeID;                        // 0x14 i32 class of the target component
+    BindingCustomType customType;                    // 0x18 u8
+    std::uint8_t      isPPtrCurve;                   // 0x19 1 = object reference curve; not counted in the clip's curves
+    std::uint8_t      isIntCurve;                    // 0x1A
+    std::uint8_t      isSerializeReferenceCurve;     // 0x1B
+};
+static_assert(sizeof(GenericBinding) == 0x1C);
+static_assert(offsetof(GenericBinding, attribute)   == 0x04);
+static_assert(offsetof(GenericBinding, script)      == 0x08);
+static_assert(offsetof(GenericBinding, typeID)      == 0x14);
+static_assert(offsetof(GenericBinding, customType)  == 0x18);
+static_assert(offsetof(GenericBinding, isPPtrCurve) == 0x19);
+
+#pragma pack(pop)
+
+// One keyframe time of AnimationClipData.m_StreamedClip_data (a run of u32 words), with the curves that
+// have a key there. All 231 client clips with a streamed clip parse to the last word this way. The
+// first frame has time -FLT_MAX (the value before the clip starts); the last has time +infinity and
+// key_count 0. A clip with no streamed curves has only the last frame. Little-endian.
+// docs/protocol/unity-assetbundle.md §6
+struct StreamedFrame {                               // variable size; parse in member order
+    float                     time;                  // 0x00 seconds, never decreasing
+    std::uint32_t             key_count;             // 0x04
+    std::vector<StreamedKey>  keys;                  // key_count entries
+};
+
+// Clip inside OffsetPtr AnimationClip.m_MuscleClip.m_Clip. Confirmed. In all 350 clips,
+// m_StreamedClip.curveCount + m_DenseClip.m_CurveCount + the constant count equals the sum of the
+// widths of the non-PPtr bindings. [uncertain] curves are numbered streamed, then dense, then constant
+// (serialized order, as AssetStudio reads it). docs/protocol/unity-assetbundle.md §6
+struct AnimationClipData {
+    std::vector<std::uint32_t> m_StreamedClip_data;  // TypeTreeArray of u32 words holding StreamedFrame records back to back
+    std::uint16_t              m_StreamedClip_curveCount;
+    std::uint16_t              m_StreamedClip_discreteCurveCount;
+    std::int32_t               m_DenseClip_m_FrameCount;
+    std::uint32_t              m_DenseClip_m_CurveCount;
+    float                      m_DenseClip_m_SampleRate;
+    float                      m_DenseClip_m_BeginTime;
+    std::vector<float>         m_DenseClip_m_SampleArray; // TypeTreeArray
+    std::vector<float>         m_ConstantClip_data;   // TypeTreeArray; one value per constant curve
+};
+
+// Class 95. Confirmed on 44 bundle objects, complete. docs/protocol/unity-assetbundle.md §6
+struct Animator {
+    UnityPPtr    m_GameObject;
+    std::uint8_t m_Enabled;                          // bool; then align(4)
+    UnityPPtr    m_Avatar;                           // Avatar (90) or null
+    UnityPPtr    m_Controller;                       // AnimatorController (91) or AnimatorOverrideController (221)
+    std::int32_t m_CullingMode;
+    std::int32_t m_UpdateMode;
+    std::uint8_t m_ApplyRootMotion;                  // bool
+    std::uint8_t m_LinearVelocityBlending;           // bool
+    std::uint8_t m_StabilizeFeet;                    // bool; then align(4)
+    std::uint8_t m_HasTransformHierarchy;            // bool
+    std::uint8_t m_AllowConstantClipSamplingOptimization; // bool
+    std::uint8_t m_KeepAnimatorStateOnDisable;       // bool
+    std::uint8_t m_WriteDefaultValuesOnDisable;      // bool
+    std::optional<std::uint8_t> m_NoDiscreteIntBindings; // bool; engine 6000.0.67f1-DWR only, last field, then align(4).
+                                                     // VRChat addition [disasm UnityPlayer.dll 6000.0.67f1-DWR: @0xB1F21C, @0xB20060]
+};
+
+// Class 91. Confirmed on 42 bundle objects. Top level only; read m_Controller through the type tree.
+// An OffsetPtr node is transparent: its bytes are exactly those of its "data" child.
+// docs/protocol/unity-assetbundle.md §6
+struct AnimatorController {
+    std::string               m_Name;                // AlignedString
+    std::uint32_t             m_ControllerSize;
+    std::vector<std::uint8_t> m_Controller;          // ControllerConstant: m_LayerArray, m_StateMachineArray, m_Values,
+                                                     // m_DefaultValues (position, quaternion, scale, float, int, bool arrays).
+                                                     // SPEC-GAP its nested types are not documented; raw TypeTree subtree
+    TypeTreeMap<std::uint32_t, std::string> m_TOS;   // u32 hash -> string
+    std::vector<UnityPPtr>    m_AnimationClips;      // TypeTreeArray
+    std::vector<std::uint8_t> m_StateMachineBehaviourVectorDescription; // m_StateMachineBehaviourRanges,
+                                                     // m_StateMachineBehaviourIndices; raw TypeTree subtree
+    std::vector<UnityPPtr>    m_StateMachineBehaviours; // TypeTreeArray
+    std::uint8_t              m_MultiThreadedStateMachine; // bool; then align(4)
+};
+
+// Class 74. Confirmed on 116 bundle clips and 234 client clips. In all of them m_FloatCurves is empty;
+// built clips carry their animation in m_MuscleClip.m_Clip (see AnimationClipData).
+// docs/protocol/unity-assetbundle.md §6
+struct AnimationClip {
+    std::string               m_Name;                // AlignedString
+    std::uint8_t              m_Legacy;              // bool
+    std::uint8_t              m_Compressed;          // bool
+    std::uint8_t              m_UseHighQualityCurve; // bool; then align(4)
+    std::vector<std::uint8_t> m_RotationCurves;      // TypeTreeArray of QuaternionCurve (element layout not documented); empty in the sample
+    std::vector<std::uint8_t> m_CompressedRotationCurves; // TypeTreeArray of CompressedAnimationCurve (not documented)
+    std::vector<std::uint8_t> m_EulerCurves;         // TypeTreeArray of Vector3Curve (not documented)
+    std::vector<std::uint8_t> m_PositionCurves;      // TypeTreeArray of Vector3Curve (not documented)
+    std::vector<std::uint8_t> m_ScaleCurves;         // TypeTreeArray of Vector3Curve (not documented)
+    std::vector<std::uint8_t> m_FloatCurves;         // TypeTreeArray of FloatCurve (not documented); empty in all clips checked
+    std::vector<std::uint8_t> m_PPtrCurves;          // TypeTreeArray of PPtrCurve (not documented)
+    float                     m_SampleRate;
+    std::int32_t              m_WrapMode;
+    UnityAABB                 m_Bounds;
+    std::uint32_t             m_MuscleClipSize;
+    std::vector<std::uint8_t> m_MuscleClip;          // ClipMuscleConstant: m_DeltaPose, m_StartX, m_StopX, m_LeftFootStartX,
+                                                     // m_RightFootStartX, m_AverageSpeed, m_Clip (AnimationClipData), m_StartTime,
+                                                     // m_StopTime, ..., 11 bools from m_Mirror to m_HeightFromFeet; raw TypeTree subtree
+    std::vector<GenericBinding> m_ClipBindingConstant_genericBindings; // TypeTreeArray
+    std::vector<UnityPPtr>    m_ClipBindingConstant_pptrCurveMapping;   // TypeTreeArray; objects used by PPtr curves
+    std::uint8_t              m_HasGenericRootTransform; // bool
+    std::uint8_t              m_HasMotionFloatCurves;    // bool; then align(4)
+    std::vector<std::uint8_t> m_Events;              // TypeTreeArray of AnimationEvent (not documented); raw TypeTree subtree
+};
+
+// AvatarMask.m_Elements element. docs/protocol/unity-assetbundle.md §6
+struct TransformMaskElement {                        // variable size; parse in member order
+    std::string m_Path;                              // AlignedString
+    float       m_Weight;
+};
+
+// Class 319 [dump]. Complete. docs/protocol/unity-assetbundle.md §6
+struct AvatarMask {
+    std::string                       m_Name;        // AlignedString
+    std::vector<std::uint32_t>        m_Mask;        // TypeTreeArray; [uncertain] one per humanoid body part, from AvatarMaskBodyPart's
+                                                     // 13 parts: Root, Body, Head, LeftLeg, RightLeg, LeftArm, RightArm, LeftFingers,
+                                                     // RightFingers, LeftFootIK, RightFootIK, LeftHandIK, RightHandIK
+    std::vector<TransformMaskElement> m_Elements;    // TypeTreeArray
+};
+
+// AudioClip.m_Resource (class 83). The range is one FMOD sound bank: "FSB5", u32 version 1,
+// u32 sample count 1 at 0x08, u32 mode at 0x18 (15 = Vorbis). Confirmed.
+// docs/protocol/unity-assetbundle.md §6
+struct StreamedResource {
+    std::string   m_Source;                          // AlignedString; "archive:/CAB-<hash>/CAB-<hash>.resource"; resolve as StreamingInfo
+    std::uint64_t m_Offset;                          // multiple of 16
+    std::uint64_t m_Size;                            // u64 here, unlike StreamingInfo.size
 };
 
 // ---------------------------------------------------------------------------------------

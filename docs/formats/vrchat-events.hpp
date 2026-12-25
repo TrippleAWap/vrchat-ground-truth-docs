@@ -107,7 +107,8 @@
 //              202 values); their raw bytes are not recorded under docs/protocol/, so there is no
 //              byte example for them. Record the frames (redacted) to restore those examples.
 //          16. Event 34: keys 1, 3-10, 12, 13, 15-18 have known types but no known meaning.
-// History: 2026-12-24 event 60 server -> client i32[][]: each inner array is [allowed..., actor], the last
+// History: 2026-12-24 added the per-event-code delivery/priority/limit table and the object-channel pools [disasm 2026.4.1]
+//          2026-12-24 event 60 server -> client i32[][]: each inner array is [allowed..., actor], the last
 //                     element being the actor the list belongs to [disasm 2026.4.1: @0x221D390, @0x3785268]
 //          2026-12-23 event 34 carries 19 keys (were 0 and 2): limit buckets (14), face-tracking setting (19) and
 //                     others with known types only, from the iOS 2026.4.1 client
@@ -844,6 +845,72 @@ struct VrcRateLimitTableV1 {
                                                               // events per second. OptoCloud table: {1:60, 3:5, 4:200, 5:50, 6:400, 7:500, 8:1, 9:75, 33:2, 40:1,
                                                               // 42:1, 60:1, 202:1, 209:20, 210:90}
 };
+
+// ---------------------------------------------------------------------------------------
+// Outgoing delivery: queue priority, per-code limit, delivery mode and channel
+// ---------------------------------------------------------------------------------------
+
+// Client behaviour metadata, not a wire struct: how the 2026.4.1 client sends each event code.
+// Read from the iOS client 2026.4.1; desktop tuning may differ [uncertain: not compared].
+//
+// Limit is the built-in maximum number of events per period before event 34 (VrcRateLimitTable)
+// replaces it [disasm 2026.4.1: table @0x21414A8, gate @0x2185BC8]; a code with no limit entry
+// gets 10 [disasm 2026.4.1: @0x380B018]. The period is one second: the client clears its three
+// counters itself more than one second after the last clear, and also whenever event 35 arrives
+// [disasm 2026.4.1: timer @0x214C390, event 35 @0x21444F0, clear @0x2145250]. Event 34 key 2
+// (VrcRateLimitTable::ratelimiter_active) turns the client's own timer off.
+// Priority orders the outgoing queue: a lower number is sent first, and `bypass` skips the queue
+// [disasm 2026.4.1: @0x213CA40, @0x214DCE8]. "Not listed" in the priority column means the
+// default -1024.
+//
+//   Code(s)          Priority    Limit/period       Delivery and channel
+//   1                -23         100                see docs/content/voice-audio.md
+//   3, 4, 5          -23         50, 200, 50        to one actor; reliable, channel 0
+//   6                7           90                 reliable, channel 0, to Others
+//   8                -1          2                  unreliable unsequenced, channel 24
+//   7, 9, 10, 11     6           500, 75, 500, 75   object channels (below)
+//   12, 13, 14,      4           500, 75, 500,      object channels (below)
+//      15, 61                       75, 500
+//   16, 17           5           500, 500           object channels (below)
+//   18               7           100                reliable, channel 0, to Others [disasm 2026.4.1: @0x16F3AF4 -> @0x16A0758]
+//   20               -11         not listed         server only
+//   21, 22           -2          20, 90             reliable, channel 0, to All
+//   23, 25           -11         100, 100           reliable, channel 0, to All
+//   24               -11         no limit           server only
+//   26               bypass      1                  reliable, channel 0, to Others
+//   27               -2          not listed         server only: the 2026.4.1 client has no raise site
+//   28, 29           -10         10, 1              server only
+//   30               not listed  1                  reliable, channel 0, to Others
+//   33               -24         2                  reliable, channel 0, to Others
+//   34               bypass      1                  request: reliable, channel 0, to Others
+//   40               -23         1                  reliable, channel 0, to Others
+//   42               -24         1                  reliable, channel 0, to Others
+//   43, 44           not listed  5, 5               reliable, channel 0, to All
+//   50               1           10                 reliable, channel 0, to Others
+//   52, 53           1           120, 5             reliable, channel 0, to Others [disasm 2026.4.1: @0x1C61C04, @0x1C642D0]
+//   60               not listed  1                  reliable, channel 0, to Others
+//   67               bypass      2                  reliable, channel 0, to Others
+//   72, 78           not listed  not listed         reliable, channel 0, to All
+//   73               not listed  4                  reliable, channel 0, to Others
+//   74               not listed  3                  reliable, channel 0, to All or Others depending on the kind
+//   77               not listed  2                  server to client only
+//   199              8           1000               server to client only
+//   202              -23         1                  reliable, channel 0, to Others, no room cache
+//
+// The two raise helpers used by most small events set Reliable, Encrypt = true and channel 0
+// [disasm 2026.4.1: broadcast @0x16A0758, to one actor @0x16A05A8, options @0x16A4C38]. The
+// broadcast helper sends param 246 = 1 (All) or omits it (Others).
+//
+// Object channels [disasm 2026.4.1: sender @0x16910A8, pools @0x1691EB8]. Every serialized object
+// (events 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 61) gets fixed channels from round-robin pools,
+// all with Encrypt = true. The sender picks the event code from the object class and the body size
+// [disasm 2026.4.1: @0x16908B4]; the object-class -> code mapping is in the top-comment Notes
+// (Serializer events).
+//   Manual sync (sync type 3)   reliable                channel pool 201..253, or 25..49 for one
+//                                                        flagged class [uncertain: Udon behaviours]
+//   Any other, player object    unreliable unsequenced  channel pool 50..99
+//   Any other                   unreliable unsequenced  channel pool 100..200
+// [disasm 2026.4.1: delivery table @0x21414A8, limit gate @0x2185BC8, per-code default @0x380B018]
 
 // Event 35 param 245: one of two forms.
 // docs/protocol/vrchat-photon.md §6.8, retail capture

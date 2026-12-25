@@ -27,8 +27,8 @@ mark (`vrchat-movement.hpp`, for example).
 | --- | ---: | ---: | ---: | ---: |
 | `photon-messages.hpp` | 48 | 23 | 15 | 14 |
 | `photon-serialization.hpp` | 44 | 0 | 13 | 11 |
-| `photon-transport.hpp` | 47 | 3 | 17 | 19 |
-| `unity-assetbundle.hpp` | 87 | 0 | 42 | 28 |
+| `photon-transport.hpp` | 47 | 3 | 15 | 18 |
+| `unity-assetbundle.hpp` | 103 | 0 | 46 | 28 |
 | `vrchat-auth.hpp` | 23 | 0 | 16 | 3 |
 | `vrchat-eac.hpp` | 9 | 7 | 4 | 2 |
 | `vrchat-events.hpp` | 66 | 6 | 157 | 61 |
