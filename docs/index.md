@@ -31,6 +31,11 @@ Not affiliated with or endorsed by VRChat Inc.
    for every operation, parameter, event, return code and property key.
 4. **[Events](protocol/photon-deep-events.md)**: byte-level notes on every
    VRChat event, with decoded frames where captured.
+5. **[Avatars & worlds](content/avatar-rendering.md)**: what the client does
+   after the download: rendering, animation, PhysBones, Udon, voice and the
+   [desktop vs iOS differences](content/desktop-differences.md).
+6. **[Local client](client/local-files.md)**: the log, caches, `config.json`,
+   launch options and `vrchat://` links on disk.
 
 ## Status tags in the notes
 
@@ -45,5 +50,7 @@ The notes predate the headers and use their own tags. The headers translate them
 
 !!! note "Build"
     Verified against VRChat builds from late 2026 (`2026.4.x`, Unity
-    `6000.0.67f1-DWR`). Values move between builds: when a note disagrees with a
-    newer capture, trust the capture.
+    `6000.0.67f1-DWR`). Behaviour read from machine code (`[disasm 2026.4.1]`)
+    comes from the iOS client; the Windows desktop client can differ, see
+    [Desktop vs iOS differences](content/desktop-differences.md). Values move
+    between builds: when a note disagrees with a newer capture, trust the capture.

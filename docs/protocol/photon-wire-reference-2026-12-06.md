@@ -50,7 +50,7 @@ Array variants use the `0x40` array-bit convention (BooleanArray `0x42`, ByteArr
 ## Other transport enums
 
 - **ConnectionProtocol**: Udp=0, Tcp=1, WebSocket=4, WebSocketSecure=5.
-  (VRChat: NameServer+Master = WebSocketSecure/443; GameServer = Udp/27001-2.)
+  (VRChat: NameServer = WebSocketSecure/443; Master = Udp/27001; GameServer = Udp/27002.)
 - **DeliveryMode**: Unreliable=0, Reliable=1, UnreliableUnsequenced=2, ReliableUnsequenced=3.
 - **StatusCode**: Connect=1024, Disconnect=1025, …, EncryptionEstablished=1048,
   EncryptionFailedToEstablish=1049 (full list in `StatusCode.cs`).

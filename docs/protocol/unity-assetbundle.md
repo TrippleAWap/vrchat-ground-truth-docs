@@ -6,14 +6,24 @@ cover export or redistribution.
 
 Confidence tags:
 - `[confirmed: <url>]`: read directly in the cited source code or docs.
+- `[confirmed: bundles]`: checked on real data, see below.
+- `[confirmed: client files]`: checked on the installed desktop client's own `VRChat_Data` files
+  (`6000.0.67f1-DWR`), read with the stock 6000.0.67f1 type trees.
 - `[uncertain]`: inferred, from memory, or conflicting between sources.
-- `TODO`: a known gap.
+- `TODO` / `SPEC-GAP`: a known gap.
+
+**Bundle check.** 38 readable bundles were parsed in full: 36 from a desktop client cache and the 2
+shipped with the client (a loading screen and one world). All 5,343 objects decoded through their type
+trees with exactly `byteSize` bytes consumed. 37 distinct type trees, one per class, equal the
+TypeTreeDumps release trees for 2022.3.22f1 node for node. Counts, complete field lists and annotated
+bytes are in [`docs/formats/unity-assetbundle.md`](unity-assetbundle.md).
 
 Source shorthand used in tags:
 - **AS**: Perfare/AssetStudio (master)
 - **AS-fork**: aelurum/AssetStudio, a maintained fork with 2022+ fixes
 - **UPy**: K0lb3/UnityPy (master)
 - **AR**: AssetRipper/AssetRipper (master)
+- **TTD**: AssetRipper/TypeTreeDumps, `InfoJson/2022.3.22f1.json` and `InfoJson/6000.0.67f1.json`
 
 The full URLs are in [Sources](#sources).
 
@@ -23,15 +33,17 @@ The full URLs are in [Sources](#sources).
 
 | Item | Value | Confidence |
 |---|---|---|
-| VRChat Unity version | `2022.3.22f1` | [confirmed: https://creators.vrchat.com/sdk/upgrade/current-unity-version/] |
-| Bundle container | `UnityFS`. `.vrca` and `.vrcw` are ordinary Unity AssetBundles. | [uncertain] This is widely known in the community, but no source used here states it for VRChat specifically. |
-| UnityFS archive version for 2022.3 | `8` (`BF_2022_2`, described as "exactly the same as" v7) | [confirmed: AR BundleVersion.cs] |
-| SerializedFile format version for 2022.3 | `22` (`LargeFilesSupport`, "2020.1 to x"). Version 23+ is newer Unity (UPy has a separate path for it). | [confirmed: AS SerializedFileFormatVersion.cs, UPy SerializedFile.py] |
-| BuildTarget, PC | `StandaloneWindows64 = 19` | [confirmed: UPy enums/BuildTarget.py] |
+| SDK / content Unity version | `2022.3.22f1` | [confirmed: https://creators.vrchat.com/sdk/upgrade/current-unity-version/] and [confirmed: bundles] |
+| Desktop client engine | `6000.0.67f1-DWR`. `-DWR` appears to mark VRChat's engine fork [uncertain: from the extra fields it adds; see the format page]. | [confirmed: client files] |
+| Engine revisions in one desktop cache (153 bundles) | `2022.3.22f1` 34, `2022.3.22f1-DWR` 2, `6000.0.67f1-DWR` 117 | [confirmed: bundles] Header fields only for the last group. One cache is not a survey. |
+| Bundle container | `UnityFS`, player version `5.x.x`. `.vrca` and `.vrcw` are Unity AssetBundles in this container. | [confirmed: bundles] All 153 cached files and both shipped files have this header; the protected ones cannot be read past it. |
+| UnityFS archive version for 2022.3 | `8` (`BF_2022_2`, described as "exactly the same as" v7) | [confirmed: AR BundleVersion.cs] and [confirmed: bundles]; `6000.0.67f1-DWR` bundles also use 8 |
+| SerializedFile format version for 2022.3 | `22` (`LargeFilesSupport`, "2020.1 to x"). The 6000.0.67f1 client files also use 22. Version 23+ is newer Unity (UPy has a separate path for it). | [confirmed: bundles; client files; AS SerializedFileFormatVersion.cs, UPy SerializedFile.py] |
+| BuildTarget, PC | `StandaloneWindows64 = 19`. The two `2022.3.22f1-DWR` bundles have `StandaloneWindows = 5`, so accept both. | [confirmed: bundles; UPy enums/BuildTarget.py] |
 | BuildTarget, Quest/Android | `Android = 13` | [confirmed: UPy enums/BuildTarget.py] |
 | BuildTarget, iOS | `iOS = 9` | [confirmed: UPy enums/BuildTarget.py] |
-| Type trees present in bundles | Usually yes (`m_EnableTypeTree = 1`), because AssetBundles keep type trees by default. | [uncertain] Must be verified on a real `.vrca`. |
-| Encryption | Not expected in VRChat bundles. The `UsesAssetBundleEncryption` flag exists for UnityCN builds only. A reader should reject such files and not try to decrypt them. | [uncertain] |
+| Type trees present in bundles | Yes: `m_EnableTypeTree = 1` in all 38 readable bundles, prefab and world. The client's own `*.assets` have none. | [confirmed: bundles; client files] |
+| Protected bundles | They exist. All 117 `6000.0.67f1-DWR` bundles in the sample set archive flag `0x400` and do not parse with this layout. Recognise and reject them (section 2.7). | [confirmed: bundles] |
 
 Implementation note: a reader can drive object decoding from the **embedded TypeTree** (section 4)
 rather than from the hard-coded field layouts in section 6, keeping the hard-coded layouts as
@@ -50,7 +62,7 @@ documentation, as a validation cross-check, and as a fallback for files that hav
   little-endian. [confirmed: AS SerializedFile.cs (`if (m_FileEndianess == 0) reader.Endian = LittleEndian`)]
 - **`AlignStream()`** pads to a 4-byte boundary by default. `AlignStream(16)` pads to 16 bytes.
   Inside a SerializedFile, alignment is relative to the start of that SerializedFile's stream.
-  [uncertain] This is implied by the readers, which operate on a per-file stream.
+  [confirmed: bundles] Objects start on 8-byte boundaries, so object-relative alignment gives the same result.
 - **Aligned string** (`ReadAlignedString`): `i32 length`, then `length` bytes of UTF-8, then align to 4. [confirmed: AS/UPy usage]
 - **`T[]` arrays in object data**: `i32 count`, then the elements. Alignment follows TypeTree meta flags (section 4.3).
 - **PPtr<T>** (object reference): `i32 m_FileID`, then `m_PathID`. `m_PathID` is `i64` when the format is ≥ 14 and `i32` otherwise.
@@ -69,9 +81,9 @@ All fields are big-endian. [confirmed: AS BundleFile.cs, UPy files/BundleFile.py
 |---|---|---|---|
 | 1 | signature | cstring | `"UnityFS"`. Legacy values are `"UnityWeb"`, `"UnityRaw"` and `"UnityArchive"` (unsupported). |
 | 2 | version | u32 BE | Archive format version. AR names them `BF_520_x = 6`, `BF_LargeFilesSupport = 7` and `BF_2022_2 = 8`; v8 "seems to be exactly the same as" v7. [confirmed: AR BundleVersion.cs] The exact Unity releases where 6→7 happened are [uncertain]. UPy notes that 2019.4.15+ should be v7 but some 2019 games still write v6. |
-| 3 | unityVersion / "version_player" | cstring | Typically `"5.x.x"`. [uncertain] This is the observed convention. AS names the field `unityVersion` and UPy names it `version_player`. |
-| 4 | unityRevision / "version_engine" | cstring | Engine version, for example `"2022.3.22f1"`. UPy parses this string to make version-dependent decisions. |
-| 5 | size | i64 BE | Total bundle file size. AR notes it is "sometimes equal to uncompressed data size without the header" [confirmed: AR FileStreamBundleHeader.cs], so do not use it as a hard check. |
+| 3 | unityVersion / "version_player" | cstring | `"5.x.x"` in every file checked [confirmed: bundles]. AS names the field `unityVersion` and UPy names it `version_player`. |
+| 4 | unityRevision / "version_engine" | cstring | Engine version, for example `"2022.3.22f1"` or `"2022.3.22f1-DWR"`. Ignore the suffix when comparing versions. UPy parses this string to make version-dependent decisions. |
+| 5 | size | i64 BE | Total bundle file size. AR notes it is "sometimes equal to uncompressed data size without the header" [confirmed: AR FileStreamBundleHeader.cs], so do not use it as a hard check. It equalled the file size in all 155 files checked. |
 | 6 | compressedBlocksInfoSize | u32 BE | |
 | 7 | uncompressedBlocksInfoSize | u32 BE | |
 | 8 | flags | u32 BE | `ArchiveFlags`. See 2.2. |
@@ -81,7 +93,7 @@ After the header:
 - When `version >= 7`, align the reader to 16 bytes, using the absolute file offset. UPy also aligns when
   the engine version is 2019.x with x `>= 2019.4.15`, even if the header says v6 (the check is
   `version[0] == 2019 and version >= (2019, 4, 15)`). [confirmed: UPy BundleFile.py `read_fs`; AS BundleFile.cs aligns on `version >= 7` only]
-- For the synthetic header in section 8 the header ends at 0x32 and the alignment moves the reader to 0x40.
+- For the header in section 8 the header ends at 0x32 and the alignment moves the reader to 0x40.
 
 ### 2.2 ArchiveFlags (u32)
 
@@ -92,7 +104,7 @@ After the header:
 | `0x80` | BlocksInfoAtTheEnd | The blocks-info blob sits at `fileLength - compressedBlocksInfoSize` instead of right after the header. |
 | `0x100` | OldWebPluginCompatibility | |
 | `0x200` | BlockInfoNeedPaddingAtStart | After reading blocks-info, align to 16 before the first data block. **This applies only for engine ≥ 2020.3.34 / 2021.3.2 / 2022.1.1.** In older engines, bit `0x200` means "UnityCN encryption". |
-| `0x1400` | UsesAssetBundleEncryption (new) | UnityCN only. Old value `0x400`, new value `0x1000`. |
+| `0x1400` | UsesAssetBundleEncryption (new) | Old value `0x400`, new value `0x1000`. The readers know it from UnityCN; VRChat's `6000.0.67f1-DWR` bundles set `0x400` too. Reject (section 2.7). |
 
 [confirmed: AS BundleFile.cs, UPy enums/BundleFile.py, UPy BundleFile.py version gate]
 
@@ -107,19 +119,24 @@ only. Each data block's compression comes from its own `StorageBlock.flags & 0x3
 
 [confirmed: UPy BundleFile.py `save`]
 
+Values seen in VRChat files [confirmed: bundles]:
+- `0x243`: LZ4HC blocks-info after the header, padding before the data. All readable cached bundles.
+- `0x43`: the same without padding, so the data starts right after the blocks-info. The shipped world.
+- `0x4C0`: protected (section 2.7).
+
 ### 2.3 Blocks-info blob (after decompression)
 
 Read from `header.flags & 0x80 ? (EOF - compressedSize) : current position`. Decompress it with
 `flags & 0x3F` to `uncompressedBlocksInfoSize` bytes. All fields are BE. [confirmed: AS, UPy]
 
 ```
-u8[16]  uncompressedDataHash      // not verified by either reader
+u8[16]  uncompressedDataHash      // not verified by either reader; all zero in the bundles checked
 i32     blockCount
 repeat blockCount:
     u32 uncompressedSize
     u32 compressedSize
     u16 flags                     // StorageBlockFlags: 0x3F = compression type, 0x40 = Streamed
-    (u64 offset)                  // ONLY if archive version >= 9 (UPy). Not present for VRChat (v8).
+    (u64 offset)                  // ONLY if archive version >= 9 (UPy), relative to the data start. Not present for VRChat (v8).
 i32     nodeCount
 repeat nodeCount:
     i64 offset                    // into the concatenated *uncompressed* block stream
@@ -132,8 +149,12 @@ repeat nodeCount:
 - The `offset` field for v≥9 is [confirmed: UPy CompressionHelper.py]. That version is not relevant for 2022.3.
 - Node flags (`NodeFlags`): `0 Default`, `1 Directory`, `2 Deleted`, `4 SerializedFile`.
   [confirmed: AR BundleFiles/FileStream/NodeFlags.cs] Bit `0x4` marks a SerializedFile, as opposed to a raw
-  resource such as `.resS`/`.resource`. Whether every Unity build sets it reliably is [uncertain], so also
-  run the header sanity check (AR's `IsSerializedFileHeader`, see 3.1).
+  resource such as `.resS`/`.resource`. It was set on every SerializedFile node and clear on every raw
+  node [confirmed: bundles]. Keep the header sanity check (AR's `IsSerializedFileHeader`, see 3.1) as a
+  fallback for other builds.
+- Node names [confirmed: bundles]: a prefab bundle has `CAB-<32 hex>`, usually with
+  `CAB-<32 hex>.resS` (mesh and texture data) and `CAB-<32 hex>.resource` (audio). A world bundle has
+  `BuildPlayer-<scene>.sharedAssets` and `BuildPlayer-<scene>`.
 
 ### 2.4 Data blocks
 
@@ -142,14 +163,15 @@ alignment (`0x200`). Each block is decompressed independently and the results ar
 logical stream. Directory nodes are `(offset, size)` slices of that stream. [confirmed: AS `ReadBlocks`, UPy `read_fs`]
 
 A streaming loader can map a node's range to the blocks that cover it and decompress only those blocks.
-LZ4 bundles use 128 KiB chunks, so this works well for them. LZMA bundles usually have a single huge block.
+LZ4 bundles use 128 KiB chunks, so this works well for them; chunks that do not shrink are stored (type 0)
+in the same bundle. The shipped LZMA world has a single block for everything. [confirmed: bundles]
 
 ### 2.5 Compression types (`flags & 0x3F`)
 
 | Value | Name | Decoder |
 |---|---|---|
 | 0 | None | copy |
-| 1 | LZMA | 5-byte props header `[props u8][dictSize u32 **LE**]`, then a raw LZMA1 stream. There is **no** 8-byte uncompressed-size field (UPy calls `decompress_lzma(cd)` without `read_decompressed_size`). The decompressed size comes from the block entry. Props decode as `lc = props % 9`, `lp = (props/9) % 5`, `pb = props/45`. UPy's writer emits props `0x5D` (lc=3, lp=0, pb=2) and dict `0x800000` and calls these "the most commonly used values"; that Unity itself always writes them is [uncertain]. Legacy UnityWeb uses the 13-byte form (5-byte props + 8-byte size; `decompress_lzma(data, True)`). |
+| 1 | LZMA | 5-byte props header `[props u8][dictSize u32 **LE**]`, then a raw LZMA1 stream. There is **no** 8-byte uncompressed-size field (UPy calls `decompress_lzma(cd)` without `read_decompressed_size`). The decompressed size comes from the block entry. Props decode as `lc = props % 9`, `lp = (props/9) % 5`, `pb = props/45`. UPy's writer emits props `0x5D` (lc=3, lp=0, pb=2) and dict `0x800000` and calls these "the most commonly used values"; the shipped world bundle has props `0x5D` and dict `0x200000`, so read the dict size from the header [confirmed: bundles]. Legacy UnityWeb uses the 13-byte form (5-byte props + 8-byte size; `decompress_lzma(data, True)`). |
 | 2 | LZ4 | raw LZ4 **block** format, not the frame format. Output size = `uncompressedSize`. Chunk size when writing is `0x20000`. |
 | 3 | LZ4HC | same decoder as LZ4 |
 | 4 | LZHAM | removed by Unity; unsupported |
@@ -159,8 +181,8 @@ LZ4 bundles use 128 KiB chunks, so this works well for them. LZMA bundles usuall
 Rust crates that fit (choice only; nothing has been added): `lz4_flex` (block API) and `lzma-rs` or `xz2`
 (raw LZMA1 with the given props). [uncertain] Feature parity has not been verified.
 
-[uncertain] VRChat uploads are said to be LZMA-compressed and recompressed to LZ4 in the local Unity cache.
-Support both.
+All readable bundles in the client cache are LZ4HC; the world bundle shipped with the client is LZMA
+[confirmed: bundles]. That uploads are LZMA and are recompressed for the cache is [uncertain]. Support both.
 
 ### 2.6 Legacy UnityWeb/UnityRaw (version < 6)
 
@@ -178,6 +200,19 @@ The header continues as follows:
 The data then starts at `headerSize`. UnityWeb data is LZMA. The directory is
 `i32 count, then count × (cstring path, u32 offset, u32 size)`.
 
+### 2.7 Protected bundles: recognise and reject
+
+[confirmed: bundles] Header fields of the 117 `6000.0.67f1-DWR` files in the sample:
+- signature `UnityFS`, version 8, player version `5.x.x`, size equal to the file size
+- flags `0x4C0`: `0x400` protection, `0x80` blocks-info at the end, `0x40` combined, compression type 0
+- `compressedBlocksInfoSize == uncompressedBlocksInfoSize`
+- blocks-info bytes with near-random entropy (about 7.9 bits per byte), not a hash and a small count
+
+A reader should test `flags & 0x1400` (new flag rule) right after the header and stop with a clear
+"protected bundle" result, without reading the blocks-info or guessing sizes from it. Also reject any
+blocks-info whose block or node counts do not fit its length. This documentation does not cover the
+protection itself.
+
 ---
 
 ## 3. SerializedFile (the `CAB-*` entries)
@@ -194,10 +229,10 @@ The header is big-endian. [confirmed: AS SerializedFile.cs, UPy SerializedFile.p
 | 0x0C | dataOffset | u32 | `0` for v≥22 |
 | 0x10 | endianess | u8 | present when v≥9. `0` = little-endian, `1` = big-endian. |
 | 0x11 | reserved | u8[3] | present when v≥9 |
-| 0x14 | metadataSize | u32 | present when v≥22 |
+| 0x14 | metadataSize | u32 | present when v≥22. Counted from 0x30 [confirmed: bundles] |
 | 0x18 | fileSize | i64 | present when v≥22 |
 | 0x20 | dataOffset | i64 | present when v≥22. Absolute offset of the object data area within this file. |
-| 0x28 | unknown | i64 | present when v≥22 |
+| 0x28 | unknown | i64 | present when v≥22; 0 in the bundles checked |
 | 0x30 | metadata starts | | |
 
 For v<9, the endianness byte is at `fileSize - metadataSize`. [confirmed: AS]
@@ -280,6 +315,8 @@ if 11<=v<17: i16 scriptTypeIndex
 if v==15 or v==16: u8 stripped
 ```
 
+The table is sorted by pathID, and each `byteStart` is a multiple of 8. [confirmed: bundles]
+
 For v22, each entry is `align4 + 8 + 8 + 4 + 4 = 24 bytes` once aligned. [confirmed: derived from the AS code path]
 
 ### 3.5 FileIdentifier (externals)
@@ -294,7 +331,8 @@ cstring pathName                // e.g. "archive:/CAB-<hash>/CAB-<hash>" or "lib
 
 Resolve a path by its basename against the other nodes in the same bundle (UPy and AS both match on the
 basename). Dependencies on built-in Unity resources are treated as "missing, substitute a default"
-(section 7). [uncertain] That handling is a reader's choice and the path example is the usual convention.
+(section 7); that handling is a reader's choice. The built-in externals are `Library/unity default resources`
+and `Resources/unity_builtin_extra`, both type 0 with a fixed guid. [confirmed: bundles]
 
 ### 3.6 TypeTree blob (v10, v≥12)
 
@@ -306,7 +344,7 @@ i32 stringBufferSize
 repeat nodeCount:                 // 24 bytes, or 32 bytes when v>=19
     u16 version                   // AS reads u16, UPy reads i16 ("h")
     u8  level                     // depth; 0 = root
-    u8  typeFlags                 // [uncertain] bit0 = IsArray; neither reader uses it (both detect "Array" by type name)
+    u8  typeFlags                 // bit0 = set on Array and TypelessData nodes [confirmed: bundles]; readers detect "Array" by type name
     u32 typeStrOffset
     u32 nameStrOffset
     i32 byteSize                  // -1 for variable-size
@@ -339,7 +377,9 @@ Some common-string offsets, from AS CommonString.cs [confirmed]:
 
 The full table is a concatenation of null-terminated strings, so each offset is the cumulative byte position.
 UPy obtains the table per version from TPK data (`helpers/Tpk.get_common_strings`).
-TODO: pin the exact 2022.3 common-string list. It is believed to be an append-only superset [uncertain].
+The 2022.3.22f1 table has 109 entries and ends with `Hash128` at 1161. 6000.0.67f1 appends one entry,
+`RenderingLayerMask` at 1169. [confirmed: TTD string lists; the table in the client's UnityPlayer.dll]
+The full list is in [`enum CommonString`](unity-assetbundle.md).
 
 ### 3.7 Legacy recursive TypeTree (v<10, v=11)
 
@@ -372,7 +412,7 @@ All primitives below are read in the file endianness. [confirmed: AS TypeTreeHel
 |---|---|
 | `SInt8` | i8 |
 | `UInt8` | u8 |
-| `char` | 2 bytes, as a UTF-16 char in AS |
+| `char` | 1 byte: every `char` node has `byteSize` 1 [confirmed: bundles]. AS reads 2 bytes (UTF-16), which is wrong for these files; it only avoids the problem because `string` is read whole. |
 | `short`, `SInt16` | i16 |
 | `UInt16`, `unsigned short` | u16 |
 | `int`, `SInt32` | i32 |
@@ -395,6 +435,8 @@ All primitives below are read in the file endianness. [confirmed: AS TypeTreeHel
   node. AS takes them at index 4 and `4 + len(first)`. Alignment works as for arrays.
 - **Class**: any other node. Read its children in order.
 - **Alignment**: after reading any node whose `metaFlag & 0x4000` is set, align the stream to 4 bytes.
+
+- **OffsetPtr**: an ordinary class with one child `data`; it adds no bytes. [confirmed: bundles]
 
 ### 4.3 Fast paths (recommendation)
 
@@ -433,6 +475,9 @@ slice, not element by element. [uncertain] This is an implementation advice only
 | 157 | LightmapSettings | |
 | 224 | RectTransform | |
 
+Counts per class in the bundle check, and further IDs (animation, audio, physics, particles), are in
+[`enum ClassID`](unity-assetbundle.md).
+
 ---
 
 ## 6. Object layouts (Unity 2022.3, from hard-coded readers)
@@ -441,7 +486,8 @@ These layouts are the non-TypeTree fallback, written as conditions on the engine
 that apply to 2022.3 are shown. "Editor-only" fields (when `platform == NoTarget (-2)`) are omitted, because
 player bundles do not contain them. [confirmed: AS Object.cs / EditorExtension.cs]
 
-Prefer the TypeTree. Each class below lists the fields in order.
+Prefer the TypeTree. Each class below lists the fields in order. Except for Texture2DArray, LODGroup and
+AvatarMask, which come from TTD only, the layouts are [confirmed: bundles] or [confirmed: client files].
 
 ### 6.1 Object base / NamedObject
 
@@ -455,7 +501,7 @@ Prefer the TypeTree. Each class below lists the fields in order.
 1. `i32 count`, then `count × PPtr<Component>` as `m_Components`. For 5.5+ there is no leading `i32` per entry.
 2. `i32 m_Layer`
 3. `string m_Name`
-4. TODO: `u16 m_Tag` and `bool m_IsActive` follow in the real type tree. AS stops reading after `m_Name`. [uncertain]
+4. `u16 m_Tag`, then `bool m_IsActive`, with no padding after it. [confirmed: bundles] AS stops reading after `m_Name`.
 
 ### 6.3 Component (2) / Transform (4)
 
@@ -506,25 +552,28 @@ For 2022.3, the fields after Component are listed below. [confirmed: AS-fork Ren
 15. `i16 m_SortingOrder`
 16. align(4)
 
-MeshRenderer additionally has `PPtr<Mesh> m_AdditionalVertexStreams`, and for 2020+
-`m_EnlightenVertexStream` too. TODO: verify these against the type tree. [uncertain]
+MeshRenderer then has `PPtr<Mesh> m_AdditionalVertexStreams` and `PPtr<Mesh> m_EnlightenVertexStream`.
+[confirmed: bundles] The 6000.0.67f1 Renderer has three more bytes after `m_RayTraceProcedural`
+[confirmed: client files].
 
 Static batching: when `subMeshCount > 0`, the renderer draws the submeshes `[first, first+count)` of a
-combined mesh. [uncertain] This is Unity semantics and is not documented in these sources.
+combined mesh. [uncertain] This is Unity semantics; no renderer checked was batched.
 
 ### 6.6 SkinnedMeshRenderer (137)
 
 Fields after Renderer. [confirmed: AS-fork SkinnedMeshRenderer.cs]
 1. `i32 m_Quality`
 2. `bool m_UpdateWhenOffscreen`
-3. `bool` (one byte). AS names it `m_SkinNormals` with the comment "3.1.0 and below"; the 2022.3 type tree name (believed to be `m_SkinnedMotionVectors`) is [uncertain].
+3. `bool m_SkinnedMotionVectors`. [confirmed: bundles] AS calls this byte `m_SkinNormals`.
 4. align(4)
 5. `PPtr<Mesh> m_Mesh`
 6. `i32 n`, then `n × PPtr<Transform>` as `m_Bones`. This array is parallel to `Mesh.m_BindPose`.
 7. `f32[] m_BlendShapeWeights`. These are 0..100 per blend-shape channel.
+8. `PPtr<Transform> m_RootBone`
+9. `AABB m_AABB`
+10. `bool m_DirtyAABB`, then align(4)
 
-TODO: `PPtr<Transform> m_RootBone`, `AABB m_AABB` and `bool m_DirtyAABB` follow in the type tree. AS does
-not read them. [uncertain]
+Items 8 to 10 are [confirmed: bundles]; AS does not read them.
 
 ### 6.7 Mesh (43)
 
@@ -534,14 +583,14 @@ Fields after NamedObject, in order, for 2022.3. [confirmed: AS-fork Mesh.cs]
    - `u32 firstByte`: byte offset into the index buffer
    - `u32 indexCount`
    - `i32 topology` (GfxPrimitiveType: 0 Triangles, 1 TriangleStrip, 2 Quads, 3 Lines, 4 LineStrip, 5 Points)
-   - `u32 baseVertex`
+   - `u32 baseVertex`: added to every index (section 6.7.4)
    - `u32 firstVertex`
    - `u32 vertexCount`
    - `AABB localAABB` (center Vector3f, extent Vector3f)
 2. `BlendShapeData m_Shapes`:
    - `i32 nv`, then `nv × BlendShapeVertex`. Each vertex is `Vector3f vertex`, `Vector3f normal`, `Vector3f tangent`, `u32 index`, 40 bytes in total.
    - `i32 ns`, then `ns × MeshBlendShape`. Each shape is `u32 firstVertex`, `u32 vertexCount`, `bool hasNormals`, `bool hasTangents`, then align(4).
-   - `i32 nc`, then `nc × MeshBlendShapeChannel`. Each channel is `string name`, `u32 nameHash`, `i32 frameIndex`, `i32 frameCount`.
+   - `i32 nc`, then `nc × MeshBlendShapeChannel`. Each channel is `string name`, `u32 nameHash`, `i32 frameIndex`, `i32 frameCount`. `nameHash` is the CRC-32 of the name [confirmed: bundles].
    - `f32[] fullWeights`: frame weights indexed by `frameIndex`.
 3. `Matrix4x4f[] m_BindPose` (`i32` count, then 16×f32 per matrix)
 4. `u32[] m_BoneNameHashes`
@@ -578,6 +627,10 @@ Streams are **not** serialized in 5.0+. Derive them as follows:
 - Streams are laid out back to back. `offset_s+1 = align16(offset_s + vertexCount × stride_s)`.
 
 A component's byte position is `stream.offset + channel.offset + stream.stride × v + componentSize × d`.
+
+The last stream is not padded: the data length is exactly `offset_last + vertexCount × stride_last`.
+The high 4 bits of `dimension` can be non-zero: Float16 channels stored with 4 components have the byte
+`0x34`. Mask with `0xF`. [confirmed: bundles]
 
 Channel index → semantic, for 2018+. [confirmed: AS-fork `ReadVertexData`]
 
@@ -620,14 +673,21 @@ Normalisation rules:
 
 Formats ≥ UInt8 are integers. Note that format values differ in 2017.x and pre-2017, which AS remaps.
 
-Skinning: BlendWeight (12) and BlendIndices (13) give up to 4 influences per vertex. When
-`m_VariableBoneCountWeights` is non-empty, variable-count weights are used instead. TODO: that encoding is
-not documented in these sources.
+Skinning: BlendWeight (12) and BlendIndices (13) give up to 4 influences per vertex. A mesh with
+BlendIndices of dimension 1 and no BlendWeight has one bone per vertex with weight 1. `m_VariableBoneCountWeights`
+is `{ vector<u32> m_Data }` and was empty in all 487 meshes checked [confirmed: bundles; client files].
+When it is not empty it replaces the two channels. The first `vertexCount + 1` words are start indices into
+`m_Data`. Vertex *v* owns words `m_Data[v]` to `m_Data[v+1] - 1`. Each of those words is one influence: low
+16 bits are the bone index, high 16 bits are the weight × 65535 [disasm UnityPlayer.dll 6000.0.67f1-DWR:
+@0x49CA40, @0x1176840]. That 2022.3 files use the same words is [uncertain: same field and type tree; none seen].
+This matches the `Mesh.SetBoneWeights` documentation: up to 255 weights per vertex, stored as 16-bit
+normalized values.
 
 #### 6.7.3 CompressedMesh (5.0+ layout)
 
 Used when `m_MeshCompression != 0`. In that case VertexData and IndexBuffer may be empty.
-[confirmed: AS-fork CompressedMesh]
+[confirmed: AS-fork CompressedMesh] On 22 compressed meshes (levels 2 and 3, unskinned) both were empty,
+the item counts matched the rules below and the decoded positions filled `m_LocalAABB` [confirmed: bundles].
 
 Field order:
 - `PackedFloatVector m_Vertices`
@@ -685,7 +745,9 @@ Decompression semantics:
 For a UInt16 index format, use `byteSize/2` u16 values, then align(4). For UInt32, use `byteSize/4` u32
 values (already 4-aligned). For submesh *i*, the first index is `firstByte / indexSize`, and the count is `indexCount`.
 [confirmed: AS-fork `ReadIndexBuffer`, `GetTriangles` (`firstIndex = firstByte/2`, halved again for 32-bit)]
-Adding `baseVertex` to each index is [uncertain]. It is Unity runtime semantics, and AS-fork `GetTriangles` does not add it.
+Add `baseVertex` to each index: it is the offset applied to every index to get the final vertex
+[confirmed: https://docs.unity3d.com/2022.3/Documentation/ScriptReference/Rendering.SubMeshDescriptor-baseVertex.html].
+AS-fork `GetTriangles` does not add it, which is harmless when it is 0, as in all 503 submeshes checked.
 Non-triangle topologies: AS-fork de-stripifies TriangleStrip and skips degenerate triangles.
 
 ### 6.8 Texture2D (28), 2022.2+ layout
@@ -720,8 +782,19 @@ Texture2D fields follow. [confirmed: AS-fork Texture2D.cs, 2022.2 branch]
 **Perfare AS (unforked) lacks the 2022.2 `m_IgnoreMipmapLimit` alignment and `m_MipmapLimitGroupName`.
 Do not use its layout for VRChat.** [confirmed: diff of AS vs AS-fork Texture2D.cs]
 
-The pixel data contains the mip chain, largest mip first. TODO: confirm the ordering and the per-face
-layout for Cubemaps.
+Mipmaps and streaming [confirmed: bundles; client files]:
+- The mip chain is contiguous, largest mip first, with no padding between mips. Mip *i* is
+  `max(1, w >> i) × max(1, h >> i)`, rounded up to whole blocks.
+- `m_CompleteImageSize` is the size of one image with all its mips. The data length is
+  `m_CompleteImageSize × m_ImageCount`.
+- A Cubemap (89) has the Texture2D fields, `m_ImageCount = 6`, then `PPtr<Texture2D>[] m_SourceTextures`.
+  Faces are stored one after another, each with its full mip chain. The face order is +X, -X, +Y, -Y, +Z, -Z, as in
+  `UnityEngine.CubemapFace` [uncertain: inferred from the enum and the engine's pixel setter, not from pixels].
+- Almost all textures are streamed: `image data` is empty and `m_StreamData` gives one range in the
+  `.resS` node, at an offset that is a multiple of 16.
+- `m_StreamingMipmaps = 1` does not change the layout. All mips are still in that one range, so a client
+  that wants a smaller texture skips the first mips and reads the rest.
+- `m_LightmapFormat` is Unity's `TextureUsageMode` (3 = DXT5nm normal map, 4 = plain normal map).
 
 #### TextureFormat values
 
@@ -775,9 +848,10 @@ layout for Cubemaps.
 
 Unused in the expected platforms: PVRTC values 30–33 and ATC values 35–36.
 
-Expected per platform [uncertain]. This is typical VRChat build practice and is not stated in these sources.
-- **PC**: DXT1, DXT5, BC4/5/6H/7, RGBA32 and the crunched DXT formats.
-- **Quest/Android**: ASTC and ETC2.
+Per platform:
+- **PC**: RGB24, RGBA32, DXT1, DXT5, BC6H, BC7 and both crunched DXT formats occur; crunched DXT was the
+  most common. [confirmed: bundles]
+- **Quest/Android**: ASTC and ETC2. [uncertain] No Android bundle was available.
 
 **Crunch**: for engine ≥ 2017.3, and always for the ETC crunched formats, decode with **Unity's crunch fork**
 ("unitycrunch"). This yields DXT1/DXT5/ETC1/ETC2A8 blocks, which are then decoded or uploaded normally.
@@ -796,6 +870,10 @@ Resolve the path by its basename against the bundle's directory nodes. UPy also 
 `.resource`, `.assets.resS` and `.resS`. Then read `size` bytes at `offset` within that node.
 [confirmed: UPy helpers/ResourceReader.py, AS ResourceReader.cs]
 
+AudioClip uses a different record, `m_Resource { string m_Source; u64 m_Offset; u64 m_Size }`, that points
+into the `.resource` node. The range is an FMOD `FSB5` bank with one Vorbis sample in all 71 clips.
+[confirmed: bundles]
+
 ### 6.10 Material (21), 2021.2.18+ layout
 
 Fields after NamedObject. [confirmed: AS-fork Material.cs]
@@ -803,8 +881,7 @@ Fields after NamedObject. [confirmed: AS-fork Material.cs]
 2. `string[] m_ValidKeywords`
 3. `string[] m_InvalidKeywords`
 4. `u32 m_LightmapFlags`
-5. `bool m_EnableInstancingVariants`, then align(4). [uncertain] `m_DoubleSidedGI` (2017+) is a second bool in these
-   bytes: AS-fork only has it as a commented-out line, and the align hides the difference.
+5. `bool m_EnableInstancingVariants`, `bool m_DoubleSidedGI`, then align(4). [confirmed: bundles] AS-fork reads only the first.
 6. `i32 m_CustomRenderQueue`
 7. `map<string,string> stringTagMap`: `i32 n`, then `n × (string, string)`
 8. `string[] disabledShaderPasses`
@@ -813,7 +890,7 @@ Fields after NamedObject. [confirmed: AS-fork Material.cs]
    - `i32 n`, then `n × (string, i32)` as `m_Ints` (2021+)
    - `i32 n`, then `n × (string, f32)` as `m_Floats`
    - `i32 n`, then `n × (string, ColorRGBA f32×4)` as `m_Colors`
-10. `m_BuildTextureStacks`: present for 2020+ and not read by AS. TODO.
+10. `m_BuildTextureStacks`: `i32 n`, then `n × (string groupName, string itemName)`. [confirmed: bundles] Not read by AS.
 
 For mapping to substitute shaders, the useful property names are the Unity-standard and
 Poiyomi/lilToon conventions: `_MainTex`, `_Color`, `_BumpMap`, `_EmissionMap`, `_EmissionColor`, `_Cutoff`,
@@ -824,9 +901,13 @@ conventions and are not from the cited sources.
 
 A renderer that substitutes shaders rather than executing them needs only the shader's **name**, to
 choose a substitute (for example "Standard", "VRChat/Mobile/...", "Poiyomi ..." or "lilToon").
-- In 5.5+ the name is in `m_ParsedForm.m_Name` (SerializedShader). [uncertain] Read it through the type tree.
-- The compiled blobs (`compressedBlob`, per-platform) can be ignored.
-- TODO: confirm the field path from the type tree of a real bundle.
+- The name is `m_ParsedForm.m_Name`. `m_Name` was empty in all 104 shaders. [confirmed: bundles]
+- `platforms` lists shader compiler platforms; it was `[4]` (D3D11) in every Windows bundle.
+- `offsets`, `compressedLengths` and `decompressedLengths` are indexed `[platform][segment]`. Each segment is
+  one raw LZ4 block inside `compressedBlob`; the segments are contiguous and cover it. Segment 0 starts
+  with `u32 count` and `count × (u32 offset, u32 length, u32 segment)`. [confirmed: bundles]
+- The entries themselves can be ignored by a renderer that substitutes shaders. See
+  [`struct Shader`](unity-assetbundle.md).
 
 ### 6.12 AssetBundle (142), the manifest object
 
@@ -840,23 +921,36 @@ Fields after NamedObject. [confirmed: AS AssetBundle.cs (items 1–2), AS-fork A
 7. `string[] m_Dependencies` (5.0+)
 8. `bool m_IsStreamedSceneAssetBundle` (5.0+). AS-fork stops reading here.
 
-The path ID of the AssetBundle object is 1. [uncertain] This is the common convention.
+The path ID of the AssetBundle object was 1 in the 37 prefab bundles and 2 in the world bundle, so find it by
+class ID. [confirmed: bundles]
 
 Semantics: the container key (an asset path) maps to the main asset pointer. The objects
 `m_PreloadTable[preloadIndex .. preloadIndex+preloadSize)` must be loaded before the main asset is used.
-For an avatar bundle, the main asset is expected to be a single prefab GameObject. [uncertain]
+`m_MainAsset` was null in every bundle checked: take the root from `m_Container`. Each cached prefab
+bundle had exactly one `.prefab` entry, a GameObject. [confirmed: bundles] That avatar bundles look the same
+is [uncertain].
 
-After `m_IsStreamedSceneAssetBundle`, the real type tree is believed to continue with an align, then
-`m_ExplicitDataLayout`, `m_PathFlags` and `m_SceneHashes`. TODO: confirm them from the type tree. [uncertain]
+After `m_IsStreamedSceneAssetBundle` come align(4), `i32 m_ExplicitDataLayout` (0), `i32 m_PathFlags` (7) and
+`map<string,string> m_SceneHashes` (empty in every bundle checked). [confirmed: bundles]
 
-World bundles are *streamed scene* bundles: `m_IsStreamedSceneAssetBundle = true`. Their nodes are a
-scene file plus a `.sharedAssets` file. [uncertain] The exact node naming has not been confirmed in source.
+World bundles are *streamed scene* bundles: `m_IsStreamedSceneAssetBundle = true`. The `.sharedAssets` node
+holds the AssetBundle and PreloadData objects and the shared assets. The scene node holds the GameObjects,
+RenderSettings and LightmapSettings, and refers to the first node through an
+`archive:/BuildPlayer-<scene>/BuildPlayer-<scene>.sharedAssets` external. `m_Container` has one `.unity`
+entry with a null asset. [confirmed: bundles, on the one world shipped with the client]
+
+### 6.13 Other classes
+
+Field lists for AnimationClip, AnimatorController, Animator, Avatar, AvatarMask, AudioClip, ParticleSystem,
+Cloth, Rigidbody, colliders, LODGroup, Light, RenderSettings, Texture2DArray, MonoBehaviour and MonoScript
+are in [`docs/formats/unity-assetbundle.md`](unity-assetbundle.md). The table of layout changes from 2022.3.22f1 to
+6000.0.67f1 is [there too](unity-assetbundle.md).
 
 ---
 
 ## 7. Loading pipeline
 
-1. Parse the UnityFS header. Locate and decompress the blocks-info, then build the block → offset map.
+1. Parse the UnityFS header. Stop if `flags & 0x1400` (section 2.7). Locate and decompress the blocks-info, then build the block → offset map.
 2. For each directory node, map its range lazily (decompress the covering blocks on demand).
 3. For each node that passes the SerializedFile sanity check (3.1), parse the metadata. Index objects by
    `(fileIndex, pathID)`.
@@ -879,11 +973,12 @@ Safety limits. A reader should apply these; AS-fork has similar checks such as `
 
 ## 8. Test vectors
 
-None of the cited sources contain hex dumps of real bundles. UPy's `tests/samples/*` are tiny files
-(about 130 bytes, most likely Git LFS pointers) and were not used.
+Annotated real bytes are in the [worked example](unity-assetbundle.md): an LZ4HC bundle header with its
+blocks-info, a SerializedFile v22 header with the first type tree, one object, an LZMA bundle header and a
+protected header. They come from the bundles shipped with the client, so any installed copy reproduces them.
+UPy's `tests/samples/*` are tiny files (about 130 bytes, most likely Git LFS pointers) and were not used.
 
-**Synthetic vector**: built from the field layout in 2.1 only. It is not a captured file. Every byte is
-explained, and the values are placeholders.
+Header of a readable bundle, field by field:
 
 ```
 Offset  Bytes                                             Meaning
@@ -891,47 +986,29 @@ Offset  Bytes                                             Meaning
 000008  00 00 00 08                                       version = 8 (BE)
 00000C  35 2E 78 2E 78 00                                 "5.x.x\0"
 000012  32 30 32 32 2E 33 2E 32 32 66 31 00               "2022.3.22f1\0"
-00001E  00 00 00 00 00 00 10 00                           size = 0x1000 (i64 BE, placeholder)
-000026  00 00 00 5B                                       compressedBlocksInfoSize = 0x5B (placeholder)
-00002A  00 00 00 99                                       uncompressedBlocksInfoSize = 0x99 (placeholder)
+00001E  00 00 00 00 02 35 2C C5                           size = file size (i64 BE)
+000026  00 00 07 8D                                       compressedBlocksInfoSize = 0x78D
+00002A  00 00 13 5F                                       uncompressedBlocksInfoSize = 0x135F
 00002E  00 00 02 43                                       flags = 0x243 = LZ4HC(3) | Combined(0x40) | PadAtStart(0x200)
 000032  00 ...                                            align to 0x40 (v>=7: 16-byte alignment)
-000040  <blocks-info, LZ4HC-compressed, 0x5B bytes>
+000040  <blocks-info, LZ4HC-compressed, 0x78D bytes>      then align to 0x7D0: data
 ```
-
-**Synthetic vector**: a SerializedFile v22 header (BE, 0x30 bytes), built from 3.1.
-
-```
-000000  00 00 00 00  00 00 00 00  00 00 00 16  00 00 00 00   legacy metaSize=0, fileSize=0, version=22, dataOffset=0
-000010  00 00 00 00                                          endian=0 (little), reserved[3]
-000014  00 00 12 34                                          metadataSize (placeholder)
-000018  00 00 00 00 00 01 00 00                              fileSize (placeholder)
-000020  00 00 00 00 00 00 20 00                              dataOffset (placeholder)
-000028  00 00 00 00 00 00 00 00                              unknown
-000030  32 30 32 32 2E 33 2E 32 32 66 31 00                  metadata (LE from here): unityVersion
-00003C  13 00 00 00                                          targetPlatform = 19 (StandaloneWindows64, LE)
-000040  01                                                   enableTypeTree = true
-```
-
-TODO: replace these with dumps from a real, locally built test bundle. For example, build a trivial cube
-prefab bundle with Unity 2022.3.22f1 and commit it as a fixture. Do not use third-party avatars.
 
 ---
 
-## 9. Gaps and TODOs (summary)
+## 9. Gaps (summary)
 
-- Whether every Unity build reliably sets the `SerializedFile` node flag (0x4).
-- The 2022.3 common-string table contents.
-- The v23+ `TypeTreeNodeInfoHandler`, which is not needed for 2022.3.
-- Whether `baseVertex` must be added to indices when building GPU draws.
-- The variable bone-count weights encoding.
-- The tail fields of SkinnedMeshRenderer and MeshRenderer.
-- The AssetBundle fields after `m_IsStreamedSceneAssetBundle` (`m_ExplicitDataLayout`, `m_PathFlags`, `m_SceneHashes`).
-- The Shader name field path.
-- Mip and cubemap face ordering in the image data.
-- Confirmation that VRChat bundles always carry type trees and are never encrypted.
-- World (streamed scene) bundle node naming.
-- Real test vectors.
+- `[uncertain]` `m_VariableBoneCountWeights` (§6.7.2) is read from the 6000.0 engine. No mesh with a non-empty
+  array has been seen in a 2022.3.22f1 bundle.
+- SPEC-GAP: no readable third-party avatar, world, Android or iOS bundle has been checked.
+- Protected `6000.0.67f1-DWR` bundles are encrypted with a key the client receives from VRChat's
+  servers at runtime (tied to the authenticated session), not stored in the file. Nothing in the
+  download lets a reader derive it, so their contents, type trees included, cannot be read outside
+  the client. This page detects and rejects them (section 2.7); it does not attempt decryption,
+  because there is nothing in the bytes to decrypt them with.
+- `[uncertain]` Cubemap face order: a cubemap with known, distinct faces would settle it.
+- `[uncertain]` That uploads are LZMA and recompressed to LZ4 for the cache.
+- `TODO` The v23+ `TypeTreeNodeInfoHandler`, which is not needed for 2022.3 or for the 6000.0.67f1 client.
 
 ---
 
@@ -966,11 +1043,20 @@ prefab bundle with Unity 2022.3.22f1 and commit it as a fixture. Do not use thir
 - AS AnimationClip (PackedFloatVector / PackedIntVector readers): https://github.com/Perfare/AssetStudio/blob/master/AssetStudio/Classes/AnimationClip.cs
 - AS-fork AssetBundle: https://github.com/aelurum/AssetStudio/blob/master/AssetStudio/Classes/AssetBundle.cs
 - AS-fork Texture (2023.2 change): https://github.com/aelurum/AssetStudio/blob/master/AssetStudio/Classes/Texture.cs
+- TTD: https://github.com/AssetRipper/TypeTreeDumps (InfoJson/2022.3.22f1.json, InfoJson/6000.0.67f1.json)
+- UnityCsReference 2022.3 (TextureUsageMode, ShaderCompilerPlatform): https://github.com/Unity-Technologies/UnityCsReference/tree/2022.3
+- Unity SubMeshDescriptor.baseVertex: https://docs.unity3d.com/2022.3/Documentation/ScriptReference/Rendering.SubMeshDescriptor-baseVertex.html
+- Unity Mesh.SetBoneWeights: https://docs.unity3d.com/ScriptReference/Mesh.SetBoneWeights.html
 - UPy TypeTreeNode (blob node struct `hBBIIiii` + `Q`): https://github.com/K0lb3/UnityPy/blob/master/UnityPy/helpers/TypeTreeNode.py
 
 ---
 
 ## Verification notes
+
+Second pass, December 2026: the real-bundle check described at the top. It settled the type tree, node
+flag, common-string, `char`, node naming, Shader name, mip order, AssetBundle tail, Renderer tail and
+LZMA props questions, and replaced the earlier claim that VRChat bundles are never protected. The notes below are
+the first pass; where they disagree with the sections above, the sections above are right.
 
 An independent verifier re-read the cited source files (raw GitHub, master branches, fetched 2026-11-21) and the
 VRChat "current Unity version" page, which still lists `2022.3.22f1`. No VRChat or Photon servers were contacted.
@@ -1014,16 +1100,3 @@ VRChat "current Unity version" page, which still lists `2022.3.22f1`. No VRChat 
 - The SkinnedMeshRenderer read order and Mesh 2022.3 field order, SubMesh, VertexData/stream derivation (align 16) and VertexFormat sizes.
 - Crunch selection (`UnpackUnityCrunch` for 2017.3+ or ETC crunched formats). AS Texture2DDecoderNative contains `crunch/` and `unitycrunch/`.
 - The synthetic test vectors: offsets and the flags value 0x243 recomputed and correct.
-
-**Still uncertain / open**
-- The `.vrca`/`.vrcw` = UnityFS claim specifically for VRChat.
-- Type trees always present.
-- No encryption.
-- LZMA-upload/LZ4-cache recompression.
-- Streamed-scene node naming.
-- The Shader name path.
-- Mip/cubemap ordering.
-- The variable bone-count weights.
-- The MeshRenderer/SMR tail fields.
-- The 2022.3 common-string list.
-- Real (non-synthetic) test vectors. No source provides hex dumps.

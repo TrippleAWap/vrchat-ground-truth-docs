@@ -3,8 +3,8 @@
 **Scope.** How VRChat actually uses the Photon **transport** stack: the three-server
 topology, the Realtime-5 `Photon.Client` command set and state machines, the Init
 handshake, the eNet/UDP reliability layer, Diffie-Hellman payload encryption, the
-`DatagramEncryptionGCM` whole-payload cipher VRChat runs on the game server, and the
-WebSocket transport the NameServer/Master use.
+`DatagramEncryptionGCM` whole-payload cipher VRChat runs on the Master and game server, and
+the WebSocket transport the NameServer uses.
 
 This is the **application-facing companion** to `photon-transport.md`, which is the
 exhaustive *byte-level* spec (datagram layout, CRC, command headers, fragmentation,
@@ -33,8 +33,10 @@ flowchart TB
     MS["<b>Master</b><br/>op225/226 matchmaking<br/>→ GameServer address"]
     GS["<b>GameServer</b><br/>op226 JoinGame #2<br/>→ in-world"]
     C -- "WSS :443<br/>WebSocketSecure(5)" --> NS
-    NS -- "WSS :443<br/>WebSocketSecure(5)" --> MS
-    MS -- "UDP :27001 / :27002<br/>Udp(0)" --> GS
+    C -- "UDP :27001<br/>Udp(0)" --> MS
+    C -- "UDP :27002<br/>Udp(0)" --> GS
+    NS -. "Master address, token,<br/>EncryptionData" .-> MS
+    MS -. "game server address" .-> GS
 ```
 
 - **NameServer** — `wss://ns.photonengine.io` (and regional `ns-usw.photonengine.io`),
@@ -42,10 +44,10 @@ flowchart TB
   client authenticates here with **op231 AuthenticateOnce** (custom auth); the response
   carries the region Master address (param 230) and the session **secret/token**
   (param 221) plus **EncryptionData** (param 192). `[runtime-capture-2026-12-04.md]`
-- **Master** — region load-balancer, also WSS :443. Matchmaking / `op226` #1 happens
-  here; it returns the **game-server** address. The op231 secret (221) short-cuts auth
-  so the client does not re-run the full custom-auth exchange.
-- **GameServer** — `:27001`/`:27002`, **UDP** with the Photon eNet reliability layer and
+- **Master** — region load-balancer, **UDP** `:27001`. Matchmaking / `op226` #1 happens
+  here; it returns the **game-server** address. The token from op231 (221) travels in the
+  Init message, so the client does not re-run the full custom-auth exchange.
+- **GameServer** — **UDP** `:27002` with the Photon eNet reliability layer and
   GpBinary payloads. op226 #2 (the real JoinGame) runs here; success puts the client
   in-world and starts the gameplay RaiseEvent traffic. `[runtime-capture-2026-12-04.md]`
 
@@ -53,12 +55,21 @@ Photon client **library version** reported on the wire is `5.1.17.0` (Realtime 5
 `Photon.Client`), AppId `bf0942f7-9935-4192-b359-f092fa85bef1` (never rotated since
 2020).
 
-**Why the split matters for encryption:** the WSS legs are already TLS-encrypted by the
-socket, so Photon runs them in the clear at the GpBinary layer. The UDP game-server leg
-is **not** TLS, so Photon applies its own `DatagramEncryptionGCM` there (§6), and VRChat
-loads `PhotonEncryptorPlugin.dll` (`egencrypt2`/`egdecrypt2`) **only on that
-connection** — it is absent on NameServer/Master. This is why a native hook on the
-encryptor sees game-server traffic only, and op231 (NameServer) stays in managed memory.
+**Which transport each leg uses.** VRChat sets the Realtime auth mode to 2, AuthOnceWss
+`[disasm 2026.4.1: VRCFlowManagerVRC @0x282C7C4]`. In that mode the client forces
+WebSocketSecure for the NameServer, then takes the transport of the Master and GameServer
+connections from `AppSettings.Protocol` `[disasm 2026.4.1: Realtime connect @0x13234D0]`. That
+field defaults to `Udp`, and captures show Master traffic on UDP 27001
+([client-behavior.md](client-behavior.md) §2.2). Protocol fallback to WSS after a failed UDP
+connect is switched off (`EnableProtocolFallback = false`). The remote config flag
+`clientUseLegacyNetFormat` (default false) skips this setup; what the client does then depends
+on the settings asset, which was not read `[uncertain]`. An earlier version of this page put the
+Master on WSS; no capture shows that.
+
+**Why the split matters for encryption:** the WSS leg is already TLS-encrypted by the
+socket, so Photon runs it in the clear at the GpBinary layer. The UDP legs are **not** TLS, so
+Photon applies its own `DatagramEncryptionGCM` there (§6), through `PhotonEncryptorPlugin`
+(`egencrypt2`/`egdecrypt2`). op231 (NameServer) never passes through that plugin.
 
 ## 2. Message framing — `EgMessageType`
 
@@ -89,8 +100,11 @@ version bytes are `01 06` (Protocol16) / `01 08` (Protocol18); VRChat uses **Pro
 Two Init encodings exist (full byte layouts in
 [`photon-transport.md`](photon-transport.md) §6):
 
-- **Legacy/default Init** (~41 bytes) — used when the internal `UseInitV3` flag is false
-  (the default). Carries protocol version, client-SDK id, AppId.
+- **Legacy/default Init** — used when the internal `UseInitV3` flag is false (the default, and
+  nothing in the VRChat network setup changes it). Without a token it is 41 bytes with protocol
+  version, client-SDK id and AppId. With a token, which is the case on the Master and GameServer
+  connections, it is an HTTP-like `POST /?init=…` request followed by the serialized token
+  `[disasm 2026.4.1: WriteInitRequest @0xA3D81B0]`.
 - **InitV3** — used only when `UseInitV3`. Its flags are `InitV3Flags` (`InitV3Flags.cs`):
 
   | flag | value | meaning |
@@ -100,9 +114,8 @@ Two Init encodings exist (full byte layouts in
   | IPv6Flag | 2 | client on IPv6 |
   | ReleaseSdkFlag | 4 | release (non-debug) SDK build |
 
-On the **WSS** legs (NameServer/Master) the AppId/libversion also appear in the
-WebSocket URL query (`?libversion=5.1.17.0&app=bf0942f7…`), so the Init there is mostly
-a protocol handshake; on **UDP** the Init rides inside the first reliable command after
+On the **WSS** leg (NameServer) the libversion and the first 8 characters of the AppId are in the
+WebSocket URL query (`?libversion=5.1.17.0&…&app=bf0942f7`), and no Init message is sent; on **UDP** the Init rides inside the first reliable command after
 the eNet Connect/VerifyConnect handshake completes (§4, §5). The server replies with
 `InitResponse (1)`.
 
@@ -135,16 +148,18 @@ FLAG_RELIABLE = 0x01   FLAG_UNSEQUENCED = 0x02
 | 8 | CT_SENDFRAGMENT | one fragment of a reliable message > MTU |
 | 11 | CT_SENDUNSEQUENCED | unreliable, unsequenced (flag `0x02`) |
 | 12 | CT_EG_SERVERTIME | ExitGames server-time sync |
-| 13 | CT_EG_SEND_UNRELIABLE_PROCESSED | unreliable w/ processed-ack semantics |
+| 13 | CT_EG_SEND_UNRELIABLE_PROCESSED | constant only: the client neither sends nor handles it |
 | 14 | CT_EG_SEND_RELIABLE_UNSEQUENCED | reliable but unsequenced |
 | 15 | CT_EG_SEND_FRAGMENT_UNSEQUENCED | fragment of a reliable-unsequenced message |
 | 16 | CT_EG_ACK_UNSEQUENCED | ack for an unsequenced reliable command |
-| 17 | CT_EG_ACK_2 | ACK2 (window-advancing ack, feature-flagged) |
-| 18 | CT_EG_ACK_2_UNSEQUENCED | ACK2 for unsequenced |
-| 19 | CT_EG_ACK_2_NULL | empty ACK2 |
+| 17 | CT_EG_ACK_2 | Ack2: acknowledges a whole channel (highest complete number + bitmap) |
+| 18 | CT_EG_ACK_2_UNSEQUENCED | Ack2 for unsequenced reliable commands |
+| 19 | CT_EG_ACK_2_NULL | constant only: the client neither sends nor handles it |
 
-Feature flags negotiated in the handshake: `Ack2FeatureFlag=1`,
-`ReliableSendWindowFeatureFlag=2`, `FeatureFlagsLow=3`. Sizes: `HEADER_UDP_PACK_LENGTH=12`,
+Layout and rules of Ack2: byte-level doc §13.3. Feature flags negotiated in the handshake:
+`Ack2FeatureFlag=1`, `ReliableSendWindowFeatureFlag=2`, `FeatureFlagsLow=3`. The client offers 3
+in Connect and the server answers with its own flags in VerifyConnect. VRChat's server was
+seen answering 3 (byte-level doc §13.4), so both sides use Ack2. Sizes: `HEADER_UDP_PACK_LENGTH=12`,
 `CmdSizeMinimum=12`, `CmdSizeAck=20`. The `FV_*` family (`FV_UNRELIABLE=0`,
 `FV_RELIABLE=1`, `FV_UNRELIABLE_UNSEQUENCED=2`, `FV_RELIBALE_UNSEQUENCED=3`) tags a
 command's delivery class. These map to `Photon.Client.DeliveryMode` (§4.2).
@@ -154,8 +169,8 @@ command's delivery class. These map to `Photon.Client.DeliveryMode` (§4.2).
 Each application **channel** keeps independent reliable/unreliable sequence numbers
 (`EnetChannel.cs`: `incomingReliableSequenceNumber`, `outgoingReliableSequenceNumber`,
 `reliableSequencedNumbersHighestReceived`, ACK2 tracking sets, etc.). VRChat uses
-**2 application channels** by default (the Photon peer default `ChannelCount = 2`)
-`[uncertain]`, plus the control channel `0xFF`.
+the Photon default of **2 application channels** (`ChannelCount = 2`)
+`[disasm 2026.4.1: PhotonPeer constructor @0xA3E0804]`, plus the control channel `0xFF`.
 
 - **Reliable** commands are retransmitted until ACKed; delivery is ordered per channel.
 - **Unreliable** commands are sequenced but dropped if late (used for high-rate movement /
@@ -171,14 +186,16 @@ convenience `Reliability` accessor.
 
 ### 4.3 Ping, server time, timeouts
 
-- **CT_PING (5)** — keep-alive and RTT probe; ping interval 1000 ms `[uncertain]`.
+- **CT_PING (5)** — keep-alive and RTT probe; ping interval 1000 ms, and only when no reliable command is waiting for an ack.
 - **CT_EG_SERVERTIME (12)** — the client syncs Photon server time (used to stamp gameplay
   events; see event timestamps in [`photon-deep-events.md`](photon-deep-events.md) and
   `vrchat-photon.md` §7).
-- Reliability defaults `[uncertain]`: disconnect timeout 10 000 ms, initial RTT 200 ms,
-  initial RTT variance 5 ms, send window 50, service interval 50 ms. CRC is off by
-  default; when on, the
-  packet header grows to 16 bytes (§1.1 of the byte-level doc).
+- Reliability defaults: disconnect timeout 10 000 ms, initial RTT 200 ms, initial RTT variance
+  5 ms, send window 50, at most 15 resends, 2 quick resends
+  `[disasm 2026.4.1: PhotonPeer constructor @0xA3E0804, PeerBase reset @0xA3CE2CC]`. VRChat can
+  override the timeout, the resend count and the quick resends by remote config (byte-level doc
+  §13.7). CRC is off by default; when on, the packet header grows to 16 bytes (§1.1 of the
+  byte-level doc).
 
 ## 5. Connection and peer state machines
 
@@ -202,17 +219,23 @@ run → fully connected. Byte layouts of Connect/VerifyConnect: byte-level doc �
 
 ## 6. Encryption
 
-Photon has **two** encryption schemes; VRChat uses the second on the game server.
+Photon has **two** encryption schemes; VRChat uses the second, on the UDP connections.
 
 ### 6.1 Payload encryption (per-message, Diffie-Hellman)
 
-Negotiated "on demand" via an `ExchangeKeysForEncryption` (op 250, R4) handshake using
+Negotiated "on demand" via `ExchangeKeysForEncryption`, an InternalOperationRequest (message
+type 6) with operation code **0** `[disasm 2026.4.1: ExchangeKeysForEncryption @0xA3DCC3C]`, using
 **Diffie-Hellman** over the **RFC 2409 First Oakley Group** 768-bit MODP prime with
 Photon's non-standard **generator 22** (not 2). The AES key is `SHA-256(sharedSecret)`.
 Confirmed in the lib's `Encryption/DiffieHellmanCryptoProvider.cs` + `OakleyGroups.cs`
 (768-bit Oakley prime, generator 22, shared key = SHA-256 of `serverPub^x mod p`). Only the message
 **body** after `F3 <type>` is encrypted; the high bit of the type byte marks it. Full
 handshake + encrypted-message format: byte-level doc §8.
+
+**VRChat does not use it in the default setup.** After a UDP connect the Realtime client starts
+the key exchange only if the server is the NameServer or the auth mode is 0. VRChat's NameServer
+leg is WSS and its auth mode is 2, so no ExchangeKeys is sent on any leg
+`[disasm 2026.4.1: RealtimeClient.OnStatusChanged @0x1323B08]`.
 
 ### 6.2 Datagram encryption — `DatagramEncryptionGCM` (mode 13), the one VRChat uses
 
@@ -222,38 +245,41 @@ keys delivered **in-band** by the auth response. The relevant codes:
 - `EncryptionMode` (param 193): `PayloadEncryption=0`, `DatagramEncryption=10` (R4),
   **`DatagramEncryptionGCM=13`** (R5, VRChat). (`photon-codes-reference.md` §9.)
 - `EncryptionData` (param 192) is a sub-dictionary `{0: Mode, 1: Secret1, 2: Secret2}`
-  returned in the **op231 AuthenticateOnce response**. `Secret1`/`Secret2` are the AES-GCM
-  keys for the two directions. (This is the only client-visible crypto material from
+  returned in the **op231 AuthenticateOnce response**. The client passes them on as
+  "encryption secret" and "HMAC secret" (`InitDatagramEncryption`); `Secret2` matters only for
+  the older CBC + HMAC scheme. (This is the only client-visible crypto material from
   op231 — there is **no** AuthCookie in the response; see
   [`vrchat-join-sequence.md`](vrchat-join-sequence.md).)
 
-GCM specifics (byte-level doc §9.3): AES-GCM with a per-packet nonce built from the
-channel + sequence counters, a 16-byte tag, and **randomized sequence numbers** — PUN2
-adds a per-channel random `r = secret1[i % len]` to the counters for mode 13
-(add mode), vs *setting* them for legacy mode 11 (set mode).
+GCM specifics (byte-level doc §9.3 and §13.6): a 12-byte IV and a 16-byte tag per datagram,
+and **randomized sequence numbers**: the client adds `r = secret1[i % len]` to the counters of
+channel index `i`. This is always on with mode 13. The Realtime client accepts only modes 0
+and 13 `[disasm 2026.4.1: @0x1323914]`.
 
-### 6.3 `PhotonEncryptorPlugin.dll` (egencrypt2 / egdecrypt2)
+### 6.3 `PhotonEncryptorPlugin` (egencrypt2 / egdecrypt2)
 
-VRChat's native payload encryptor ships as `PhotonEncryptorPlugin.dll` exporting
-`egencrypt2`/`egdecrypt2`. It is **loaded only on the game-server/world connection** —
-i.e. after op226 passes — so it is a reliable "is in-world" signal and it never touches
-NameServer/Master traffic. `SPEC-GAP:` the exact relationship between this native
-encryptor and the managed `DatagramEncryptionGCM` path (whether it replaces or wraps it)
-is not fully reversed; captures of its plaintext (via
-`egencrypt2`/`egdecrypt2` hooks) are game-server GpBinary, consistent with it being the
-mode-13 datagram cipher.
+This native plugin **is** the mode-13 datagram cipher. The managed side is only an
+`IPhotonEncryptor` class that forwards each call to it: `egconstructEncryptor2`, `egencrypt2`,
+`egdecrypt2`, `egcalculateEncryptedSize`, `eggetFragmentLength` and `egdestructEncryptor2`.
+VRChat's network setup installs that class as the peer's encryptor type together with encryption
+mode 13 `[disasm 2026.4.1: VRCFlowManagerVRC @0x282C7C4; wrapper methods @0x1337188 to @0x1337578]`.
+On desktop it ships as `PhotonEncryptorPlugin.dll`; on iOS it is linked into the game binary.
 
-## 7. WebSocket transport (NameServer / Master)
+It never touches NameServer traffic. A desktop observation puts the first load of the DLL at
+the world connection. By the code above it is also needed for a Master connection over UDP, so
+do not use the loaded DLL alone as an "is in-world" signal `[uncertain]`.
+
+## 7. WebSocket transport (NameServer)
 
 `ConnectionProtocol` (`ConnectionProtocol.cs` / param 195): `Udp=0`, `Tcp=1`,
-`WebSocket=4`, `WebSocketSecure=5`. VRChat's NameServer and Master use
+`WebSocket=4`, `WebSocketSecure=5`. VRChat's NameServer connection uses
 **WebSocketSecure (5)** on port 443. Because the WS frame already delimits messages, the
 eNet reliability layer and CRC are **not** used there (`DoFraming = false` for WS); each
 WS binary frame carries one `F3…` Photon message directly. Standard WS upgrade headers
 seen on the wire: `Upgrade: websocket`, `Sec-WebSocket-Version: 13`, `Sec-WebSocket-Key`,
 `Sec-WebSocket-Protocol`, with client id `websocket-sharp/1.0`. The TLS is the Mono/
 BouncyCastle stack (not SChannel), which is why native SChannel hooks capture nothing on
-these legs (`vrchat-eac.md`). Byte-level WS/TCP framing: byte-level doc §10.
+this leg (`vrchat-eac.md`). Byte-level WS/TCP framing: byte-level doc §10.
 
 ## 8. Disconnect handling + StatusCode
 
@@ -279,9 +305,10 @@ teardowns.
 
 ## 9. Gaps
 
-- `SPEC-GAP:` native `PhotonEncryptorPlugin` ↔ managed GCM relationship (§6.3).
-- `SPEC-GAP:` whether VRChat ever sets `UseInitV3`/`EncryptionFlag` on any leg, or always
-  relies on `DatagramEncryptionGCM` material from op231 (§3, §6.2). Current evidence:
-  game-server uses mode 13 from the op231 EncryptionData; no ExchangeKeys (op250) seen.
-- Send cadence is application-driven; the byte-level doc notes the exact service loop is
-  not pinned (`photon-transport.md` §7 SPEC-GAP).
+- `SPEC-GAP:` the transport in the shipped `AppSettings` asset. The code default is UDP and
+  captures agree, but the asset value itself was not read. It would also show what a client with
+  `clientUseLegacyNetFormat` set does.
+- `SPEC-GAP:` whether desktop differs. The code facts above are from the iOS build; the DLL
+  load time on desktop (§6.3) was not re-observed.
+- Send cadence is driven by the game: with `clientNetDispatchThread` on, a separate thread
+  services the peer. Its interval was not read.

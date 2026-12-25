@@ -110,6 +110,18 @@ nav:
       - Token classes: protocol/token-capability-probe-2026-12-18.md
   - Unity AssetBundle: protocol/unity-assetbundle.md
   - OSC: protocol/vrchat-osc.md
+  - Avatars & worlds:
+      - Avatar rendering: content/avatar-rendering.md
+      - Avatar animation: content/avatar-animation.md
+      - Avatar dynamics: content/avatar-dynamics.md
+      - Performance & platforms: content/avatar-performance.md
+      - World rendering: content/world-rendering.md
+      - Udon runtime: content/udon-runtime.md
+      - Remote content: content/remote-content.md
+      - Voice & audio: content/voice-audio.md
+      - Desktop vs iOS differences: content/desktop-differences.md
+  - Local client:
+      - Files, log & launch options: client/local-files.md
   - Captures:
       - Runtime capture: protocol/runtime-capture-2026-12-04.md
       - Retail client MITM: protocol/vrchat-mitm-2026-12-06.md

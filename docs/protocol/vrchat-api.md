@@ -14,6 +14,10 @@ Primary source revisions read:
 - vrchatapi/specification @ `6542f51e` (OpenAPI 3.2.1, `info.version: 1.22.0`, committed 2026-11-18)
 - vrchatapi/vrchat.community @ `9f7fe20b` (docs site source)
 - vrcx-team/VRCX @ `e819c4e4`
+- The latest *published* vrchatapi release is **1.24.0** (2026-12-12). Its `openapi.yaml` is byte-identical to the
+  `docs/openapi.yaml` and generated `docs/api/**` pages in this repo, so those were not regenerated. The published
+  spec carries 336 operations; the `specification` source HEAD has 354. The 18 that exist upstream but are absent
+  from the published spec are listed in §9 with the reason each is withheld.
 
 > Important: the specification is reverse-engineered by the community, not published by VRChat. Its
 > own description says "the API can disagree with it, and some values are marked `Unknown`"
@@ -89,7 +93,13 @@ Primary source revisions read:
   message updates (`responses/invite/InviteMessageUpdateRateLimitError.yaml`) [confirmed: spec].
 - Session limit: each Basic-auth login creates a new session. The session count is limited and undisclosed, so persist and
   reuse the `auth` cookie [confirmed: spec `paths/authentication.yaml` `/auth/user` description].
-- `Retry-After` header: TODO. No source read here confirms whether VRChat sends it.
+- `Retry-After` header: the game client's `VRC.Core` HTTP layer does **not** read it. In the iOS
+  2026.4.1 binary the `Retry-After` string literal is referenced only by the bundled Sentry, .NET
+  and websocket-sharp libraries, never by the `VRC.Core` request path; the client's own backoff is
+  the fixed schedule in §6, not server-driven [disasm 2026.4.1: xref of the `Retry-After` literal].
+  The server does send it, but only as `Retry-After: 0` on the 429s seen, although the next request was
+  still limited [confirmed live: token-capability-probe-2026-12-18.md §3]. Do not use it as the wait time;
+  back off instead.
 
 ---
 
@@ -252,7 +262,13 @@ All of the following require `authCookie` unless noted. Paging params: `n` (int,
 - `authToken` in CurrentUser is only present for newly registered accounts (`/auth/register`) [confirmed: spec].
 - `presence` (`CurrentUserPresence`): `avatarThumbnail`, `displayName`, `groups`, `id`, `instance`, `instanceType`,
   `isRejoining`, `platform`, `status`, `travelingToInstance`, `travelingToWorld`, `world`, ... [confirmed: spec `schemas/CurrentUserPresence.yaml`].
-  The official client presumably updates presence to advertise its location. How it does so is TODO (no public source confirms the write path).
+  The official client does not write presence through a dedicated REST call. There is no `PUT /visits`
+  or `PUT /joins` literal in the iOS 2026.4.1 binary. Location is registered through the `/travel`
+  family (§4): the client posts `POST travel/{location}/request`, then keeps the registration alive
+  with a `POST travel/{location}/refresh` coroutine every 30 s while a current location exists
+  [disasm 2026.4.1: travel refresh coroutine @0x1902B74, reads `"Could not refresh room because: "`].
+  So presence/location is kept current server-side by the travel calls [uncertain: inferred from the
+  refresh loop; the server-side mapping to CurrentUser.`location` is not visible client-side].
 
 ### 3.2 Users and friends
 
@@ -314,8 +330,8 @@ ID formats [confirmed: spec schemas `UserID`, `WorldID`, `AvatarID`, `FileID`, `
 | `assetUrl` | string or null | `https://api.vrchat.cloud/api/1/file/file_cd0caa7b-69ba-4715-8dfe-7d667a9d2537/65/file` |
 | `assetUrlObject` | object | spec example is `{}`; the parallel `Avatar.assetUrlObject` is documented as deprecated and "always empty" |
 | `unitySortNumber` | int64 | `20180414000` |
-| `variant` | string | e.g. security/standard variant. Values TODO |
-| `worldSignature` | string or null | base64, example `AHiPAWerwCpeYrxDthF5TU2SdUWEWnm43UAn8PKRXlS8k8tVRQ==`. Semantics TODO |
+| `variant` | string | `standard` is the default the client compares against. The loader reads `platform`, `unityVersion`, `assetUrl`, `variant` and `worldSignature` per package [decomp 2026.4.1: ApiWorld.ReadUnityPackage @0xEAC6D4C] |
+| `worldSignature` | string or null | base64, example `AHiPAWerwCpeYrxDthF5TU2SdUWEWnm43UAn8PKRXlS8k8tVRQ==`. The bytes decode to 37: `00`, then 36 more; inner layout unknown. The client exposes it as `ApiWorld.BundleSignature` [uncertain: the only signature field of a world package]. See "World signature" below |
 | `impostorUrl`, `impostorizerVersion` | | avatar impostors |
 | `performanceRating` | enum | `Excellent, Good, Medium, Poor, VeryPoor, None` |
 | `scanStatus` | enum (incomplete) | `failed, passed, unscanned` |
@@ -323,7 +339,26 @@ ID formats [confirmed: spec schemas `UserID`, `WorldID`, `AvatarID`, `FileID`, `
 
 Likely bundle selection [uncertain: derived, not from a source]: filter `unityPackages` by
 `platform == "standalonewindows"` (or the target platform), then choose the highest `unitySortNumber`/`assetVersion` that the client's
-loader supports. Some packages may differ by `variant`.
+loader supports. Some packages may differ by `variant` (default `variant == "standard"`).
+
+World signature: before it activates a world, the scene loader calls
+`UdonManager.ResetWorldSignatureVerification()` and then `EnableWorldSignatureVerification(key)` with a public
+key taken from the bundle's download handle [disasm 2026.4.1: world scene loader @0x2D8D140]. From then on each
+Udon program asset is checked once: its `serializedSignature` must verify against its program bytes
+with that key. Success, failure and skip are counted separately. With verification off every program is
+skipped and allowed [disasm 2026.4.1: UdonManager.VerifySignature @0xB7B39AC, EnableWorldSignatureVerification
+@0xB7B06C4]. SPEC-GAP: whether that key comes from `worldSignature`. The link between the API field and the
+download handle was not traced; it runs through the bundle-protection path, whose decryption key the
+client receives from VRChat's servers at runtime rather than from the download, so there is nothing in
+the bytes to document here.
+
+Analysis gate (confirmed client-side): before a world finishes loading, the client waits on a
+content-analysis result at `GET /analysis/{fileId}/{versionId}/{standard|security}` — it logs
+`"Waiting for analysis to complete for world"` and uses the literals `standard` and `security`
+[disasm 2026.4.1: world-load path @0x27D1604]. Avatars have an equivalent: the client requires an
+`AnalysisReport` to download any avatar "that is neither local nor an impostor" (literals
+`impostorUrl`, `not_an_impostor`) [disasm 2026.4.1]. The `/analysis/{..}/{..}/{..}` path family is
+not in the published spec.
 
 ### 3.4 Avatars
 
@@ -387,7 +422,8 @@ Enums [confirmed: spec]:
 | Nonce | `~nonce(<key>)`. Locks non-public instances against guessing. Absent on public instances | [confirmed] |
 | Strict | `~strict` | [confirmed: VRCX parser] |
 
-`name` is typically a 1..5 digit number (examples `12345`, `26691`, `67890`) [uncertain: no source states the range].
+`name` is typically a 1..5 digit number (examples `12345`, `26691`, `67890`). VRCX picks a random integer from 1 to
+100000 and pads it with zeros to 5 digits [confirmed: VRCX `useNewInstanceBuilder.js` line 227]. The range the server uses is [uncertain].
 VRChat said in May 2024 that it eventually intends to replace this format with a UUID-like system [confirmed: instances.mdx callout, citing https://ask.vrchat.com/t/developer-update-2-may-2024/24284].
 
 Parser rules, from VRCX `parseLocation` [confirmed: locationParser.js]:
@@ -420,7 +456,8 @@ Source for the VRCX vectors: https://github.com/vrcx-team/VRCX/blob/master/src/s
 `src/components/dialogs/NewInstanceDialog/useNewInstanceBuilder.js`). Note from the same tests: `ageGate: true` alone on a
 non-group instance yields plain `12345~region(us)` (line 77), and `strict: true` on a public instance is likewise dropped (line 101).
 Parser vectors: `src/shared/utils/__tests__/locationParser.test.js` (e.g. `wrld_abc:12345~private(usr_owner)~canRequestInvite`).
-VRCX's builder omits `~nonce`. When `POST /instances` is used, the server picks the ID [uncertain].
+VRCX's builder omits `~nonce`. When `POST /instances` is used, the server picks the ID: the client's request body
+has no name or ID field [capture 2026-12-06: vrchat-mitm-2026-12-06.md].
 
 ### 3.6 Files (asset download)
 
@@ -432,14 +469,23 @@ Model: a File (`file_...`) has `versions[]`. Each `FileVersion { version:int (re
 |---|---|---|
 | GET | `/file/{fileId}` | File metadata including `versions`, `extension`, `mimeType` [confirmed] |
 | GET | `/file/{fileId}/{versionId}` | Downloads the version's data. "Version 0 is always when the file was created. The real data is usually in version 1 and up." Files may lack an extension, so append `extension` yourself [confirmed: spec `paths/files.yaml`] |
-| GET | `/file/{fileId}/{versionId}/file` | The form used in `assetUrl` values (`.../file/file_cd0caa7b-.../65/file`) [confirmed as URL shape: spec `UnityPackage.assetUrl` example]. A GET on it is not modelled in the spec. Download semantics (redirect to a CDN?) TODO |
+| GET | `/file/{fileId}/{versionId}/file` | The form used in `assetUrl` values (`.../file/file_cd0caa7b-.../65/file`) [confirmed as URL shape: spec `UnityPackage.assetUrl` example]. A GET on it is not modelled in the spec. The client follows redirects automatically: the BestHTTP `HTTPRequest` constructor sets `MaxRedirects = int.MaxValue` [disasm 2026.4.1: HTTPRequest ctor @0xE64D2A0, field +0xA0 = 0x7fffffff], so a 302 to a CDN is transparent to it |
 | GET | `/file/{fileId}/{versionId}/{file\|delta\|signature}/status` | upload status (upload side only) [confirmed] |
 | GET | `/image/{fileId}/{version}/{size}` | Resized image. VRCX rewrites `/file/<id>/<v>/file` into `/image/<id>/<v>/<128\|256\|64>` [confirmed: https://github.com/vrcx-team/VRCX/blob/master/src/shared/utils/__tests__/common.test.js]. Not in the spec |
 
 - Downloads need the `auth` cookie. VRCX attaches cookies for `api.vrchat.cloud` URLs [confirmed: VRCX `Dotnet/ImageCache.cs`].
-- `signature`/`delta` look like rsync-style signature and delta blobs [uncertain]. A client only needs `file`.
-- Response content type: the spec only says `image/*` binary for this endpoint. For asset bundles it is TODO, as are whether
-  the API 302-redirects to S3/CloudFront and whether the redirect target accepts the cookie.
+- `signature` and `delta` are rsync signature and delta blobs: their MIME types are `application/x-rsync-signature`
+  and `application/x-rsync-delta` [confirmed: spec `schemas/MIMEType.yaml`]. A client only needs `file`.
+- Response content type: the spec only says `image/*` binary for this endpoint. The `mimeType` stored for a bundle
+  file is `application/x-world`, `application/x-avatar` or `application/x-prop` [confirmed: spec
+  `schemas/MIMEType.yaml`]. That the download response repeats it is [uncertain].
+- Redirect: the spec notes "VRChat uses 302 Redirect to Cloudfront" on its `/css/app.css` and `/js/app.js`
+  operations [confirmed: spec `paths/miscellaneous.yaml`]. For files, VRCX allows the image hosts
+  `api.vrchat.cloud`, `files.vrchat.cloud`, `d348imysud55la.cloudfront.net` and `assets.vrchat.com`, and adds the
+  auth cookie only for `api.vrchat.cloud` [confirmed: VRCX `Dotnet/ImageCache.cs`]. The client also plays news
+  videos straight from `https://files.vrchat.cloud/hls/...` [confirmed: client log]. So the likely flow is: send the
+  cookie to `api.vrchat.cloud`, follow the redirect to one of the CDN hosts, and send no cookie there [uncertain:
+  no capture of a file redirect].
 - `/config` → `whiteListedAssetUrls` lists the hosts allowed to serve avatar assets [confirmed: spec `APIConfig.yaml`].
 
 ### 3.7 `/config` and `/time`
@@ -447,24 +493,28 @@ Model: a File (`file_...`) has `versions[]`. Each `FileVersion { version:int (re
 - `GET /config`: security `[]` (no auth) → `APIConfig` [confirmed: spec `paths/miscellaneous.yaml`].
   "The response carries decoy properties: plausible-looking names VRChat rerolls at random as deliberate obfuscation."
   Parse leniently (`additionalProperties: true`) [confirmed: spec `schemas/APIConfig.yaml`].
-- VRCX treats a 403 on `config` as a special case [confirmed: VRCX request.js line ~129]. Reason TODO.
+- VRCX treats a 403 on `config` as a special case [confirmed: VRCX request.js line ~129]. VRCX tells the user that
+  VRChat blocks most VPNs, so a 403 here means the source IP is blocked [confirmed: VRCX `en.json` `vpn_in_use`].
 - Fields relevant to a client [confirmed: spec APIConfig.yaml; defaults are as listed in the spec]:
 
 | Field | Type | Spec note / default |
 |---|---|---|
 | `clientApiKey` | string | "apiKey to be used for all other requests" |
-| `photonNameserverOverrides` | string[] | Unknown |
-| `photonPublicKeys` | string[] | Unknown |
+| `photonNameserverOverrides` | string[] | When non-empty the client picks **one entry at random** as the Photon nameserver host; empty → `ns.photonengine.io`. The chosen host then drives region pinging (`BestRegionCache`). The same list is also consulted by `VRCCertificatePolicy` as an allowed-host set [disasm 2026.4.1: nameserver select @0x2880A44; VRCCertificatePolicy @0x2137454] |
+| `photonPublicKeys` | string[] | Consumed by `VRCCertificatePolicy` as input to a certificate/public-key check on the Photon connection [disasm 2026.4.1: @0x2137924]. Exact use not elaborated here |
 | `publicKey` | string | "Public key, hex encoded" |
 | `homeWorldId`, `hubWorldId`, `tutorialWorldId`, `timeOutWorldId` | WorldID | |
 | `defaultAvatar` | AvatarID | |
-| `clientBPSCeiling` | int | default 18432 |
-| `clientReservedPlayerBPS` | int | default 7168 |
-| `clientDisconnectTimeout` | int | default 30000 (ms, presumably) |
-| `clientSentCountAllowance` | int | default 15 |
-| `clientQR` | int | default 1 |
-| `clientMaxDatagrams`, `clientUseAck2`, `clientNet{In,Out,Dispatch}Thread*` | | Unknown network tuning |
-| `updateRateMsMaximum/Minimum/Normal/UdonManual` | int | |
+| `clientBPSCeiling` | int | 18432 in the community API spec; the client's built-in fallback is 24576. Outgoing bandwidth ceiling; clamped to [2048, 65536] before use [disasm 2026.4.1: NetworkUpdateRates static ctor @0x214EA78] |
+| `clientReservedPlayerBPS` | int | default 7168. Clamped to [0, `clientBPSCeiling`] [disasm 2026.4.1] |
+| `clientDisconnectTimeout` | int | default 30000. Written to `PhotonPeer.DisconnectTimeout` (Photon ms) [disasm 2026.4.1: VRCFlowManagerVRC @0x282C7C4, field +0x54] |
+| `clientSentCountAllowance` | int | default 15. Written to `PhotonPeer.SentCountAllowance`/`MaxResends` (lib default 15, `PhotonPeer` ctor @0xA3E0804) [disasm 2026.4.1: field +0x4C] |
+| `clientQR` | int | default 1. Written to `PhotonPeer.QuickResendAttempts`; the setter clamps it to [1, 4] [disasm 2026.4.1: field +0x48, setter @0xA3E01F0] |
+| `clientUseLegacyNetFormat` | bool | default false [disasm 2026.4.1: @0x282C7C4] |
+| `clientMaxDatagrams` | int | Written to a static on `PhotonHandler` [disasm 2026.4.1] |
+| `clientUseAck2` | bool | default true [disasm 2026.4.1] |
+| `clientNet{In,Out,Dispatch}Thread*` | | Thread tuning; `clientNetDispatchThread` has a `"Mobile"` sibling key [disasm 2026.4.1] |
+| `updateRateMsMaximum/Minimum/Normal/UdonManual` | int | Feed the `VRC.Core.Networking.NetworkUpdateRates` table; see the update-rate note after this table for the mapping, clamps and how they drive the Photon send rate [disasm 2026.4.1: @0x214FC64] |
 | `useReliableUdpForVoice` | bool | |
 | `voiceMaxPlaybackSourcesPC/Mobile` | int | |
 | `websocketMaxFriendsRefreshDelay` | int | default 900 |
@@ -476,6 +526,29 @@ Model: a File (`file_...`) has `versions[]`. Each `FileVersion { version:int (re
 | `player-url-resolver-version`, `player-url-resolver-sha1` | string | youtube-dl version/hash for the video player |
 | `constants.INSTANCE.POPULATION_BRACKETS` | object | |
 | `disableEventStream`, `disableUdon`, `disableSteamNetworking`, ... | bool | feature flags |
+
+**Update-rate mapping (confirmed).** The `updateRateMs*` fields populate a `VRC.Core.Networking.NetworkUpdateRates`
+value with seven int fields. Each key is loaded with the field's own static value as its default
+[disasm 2026.4.1: loader @0x214FC64, static ctor @0xB56A18C]:
+
+| Key | Default (ms) | Static offset |
+|---|---|---|
+| `updateRateMsUdonManual` | 50 | 0x00 |
+| `updateRateMsMinimum` | 50 | 0x04 |
+| `updateRateMsNormal` | 200 | 0x08 |
+| `updateRateMsDesktop` | the loaded `Normal` value (static 200) | 0x0C |
+| `updateRateMsMobile` | 200 | 0x10 |
+| `updateRateMsVR` | 50 | 0x14 |
+| `updateRateMsMaximum` | 2000 | 0x18 |
+
+Clamps applied on load:
+`updateRateMsMaximum ∈ [200, 60000]`; `Minimum ∈ [0, Maximum]`; each of Normal/Desktop/Mobile/VR/UdonManual
+`∈ [Minimum, Maximum]`; `maxQueuedCommands ∈ [20, 4096]`. The client then passes `1000 / UpdateRateMSMinimum`
+to `PhotonNetwork.SendRate` and `SerializationRate` (so the default 50 ms minimum → **20 Hz**), logging
+`"Can not set the OnSerialize rate higher than the overall SendRate"` if they disagree
+[disasm 2026.4.1: @0x2FFC808, @0x2FFC92C]. This confirms the 20 Hz avatar-parameter rate reported in
+client-behavior.md §3. **iOS build caveat:** these are the iOS 2026.4.1 defaults; a desktop build may ship
+different numbers, and the live values come from `/config` regardless.
 
 - `GET /time` returns a bare JSON string (not an object) holding the server time, UTC, no milliseconds, e.g. `"2021-08-20T12:38:42+00:00"` [confirmed: spec `responses/system/SystemTimeResponse.yaml`].
 - `GET /health`, `GET /visits` (online user count) are unauthenticated utility endpoints [confirmed: operationIds in spec].
@@ -501,8 +574,12 @@ Photon transport itself belongs in a separate doc.
      **Current (2026-12-04 capture):** AppId is unchanged `bf0942f7-9935-4192-b359-f092fa85bef1`; Photon client
      library `5.1.17.0`; nameserver is now `ns.photonengine.io`/`ns-usw.photonengine.io` over **WSS** (not
      `ns.exitgames.com`, not UDP) [capture 2026-12-04, runtime-capture-2026-12-04.md]. The Photon `AppVersion`
-     string (op 220) on the current build is still TODO. `/config.photonNameserverOverrides` may override the
-     nameserver [uncertain].
+     (op param 220) was `Release_1936_2.5` for client `2026.4.2p1-1954--Release`: the game server version
+     (`X-GameServer-Version: Release_1936`) plus `_2.5` [capture 2026-12-06: vrchat-mitm-2026-12-06.md; the `_2.5`
+     literal is in the 2026.4.1 client]. The number changes with server releases. `/config.photonNameserverOverrides` behaviour is now
+     **confirmed client-side**: when the list is non-empty the client picks **one entry at random** as the
+     nameserver host, otherwise it uses `ns.photonengine.io`; the chosen host then drives region pinging
+     (`BestRegionCache`) [disasm 2026.4.1: @0x2880A44].
    - **Two distinct tokens** [capture 2026-12-04]: the custom-auth `token` param here is the VRChat `auth`
      **cookie** (`authcookie_<uuid>`), confirmed on the wire — *not* a JWT. The JWT is a separate **join**
      token carried in Photon `JoinRoom` op 226 param 248 (item 2). Earlier notes conflated the two.
@@ -527,6 +604,14 @@ Photon transport itself belongs in a separate doc.
        `POST /api/1/instances` when the client creates the instance. `{location}` is the full
        `wrld_…:<n>~<tags>~region(..)` descriptor, URL-encoded. The cert pin was defeated to capture this —
        see `vrchat-mitm-2026-12-06.md` (supersedes the "MITM impossible" note).
+     - **Refresh cadence (confirmed client-side).** A third sub-route, `POST travel/{location}/refresh`, is
+       driven by a coroutine that runs every **30 s** while a current location exists. On a failed refresh
+       (logs `"Could not refresh room because: "`) it retries on an exponential backoff starting at 1 s and
+       doubling while under 30 s (1, 2, 4, 8, 16, 32), resetting to the 30 s steady cadence on success
+       [disasm 2026.4.1: refresh coroutine @0x1902B74, backoff @0x18A51EC, reset @0x18A5354]. The `request`
+       and `token` calls carry an optional `?shortName=` query [disasm 2026.4.1: @0x1906300, @0x18B0AB4;
+       `token` reads back `version`, `token`, `shortName`]. This refresh loop is how the client keeps its
+       presence/location alive (see §3.1); there is no `PUT /visits`/`/joins` literal in the 2026.4.1 build.
 3. Room name = location string (`worldId:instanceId`) [uncertain, but corroborated by VoxTrace param 255 and by
    pikkmin `JoinRoom(RoomID)` using it as `RoomName`]. The Photon region comes from `~region(..)`/`Instance.photonRegion`.
 4. The emulator (`/photon/validateJoin?jwt=..&roomId=..`) has the Photon plugin validate the join token against the room and
@@ -548,10 +633,18 @@ wss://pipeline.vrchat.cloud/?authToken=authcookie_<uuid>
   all receive the same messages. A proper User-Agent is required [confirmed: https://github.com/vrchatapi/vrchat.community/blob/main/content/docs/(guides)/websocket.mdx].
 - The official JS SDK uses `searchParams.set("authToken", token)` [confirmed: https://github.com/vrchatapi/vrchatapi-javascript/blob/main/src/websocket.ts].
 - VRCX instead gets the token from `GET /auth` → `token` and connects with `?auth=<token>` [confirmed: VRCX `src/services/websocket.js` line ~75].
-  Both query names apparently work [uncertain]. Prefer `authToken` (documented).
+  Both names are in shipping use, by the SDKs and by VRCX, so the server accepts both [uncertain: from that use, not tested here]. Prefer `authToken` (documented).
 - The server closes the socket with an error frame if the token's IP differs from the IP that obtained it [confirmed: websocket.mdx].
 - Reconnect: VRCX waits 5 s after close. Close codes 1000/1001 count as graceful. After an unexpected close it refetches notifications and
-  friends [confirmed: VRCX websocket.js]. `/config.websocketQuickReconnectTime` and `websocketReconnectMaxDelay` exist (units TODO).
+  friends [confirmed: VRCX websocket.js].
+- Reconnect timing in the **official client** (confirmed from the iOS 2026.4.1 pipeline code, `Transmtn`/`WebTransMtn`):
+  the `/config` websocket values are in **seconds**. On a reconnect the client first waits a random
+  `0 .. max(1000, websocketReconnectMaxDelay × 1000)` ms (client default `websocketReconnectMaxDelay = 2`)
+  [disasm 2026.4.1]. `websocketQuickReconnectTime` (client default 5 s) is a window during which friends data is
+  **not** refetched after a reconnect [disasm 2026.4.1: @0x1DAB9AC]. `websocketMaxFriendsRefreshDelay`
+  (client default 300 s) bounds a friends refetch scheduled after a random `4 .. max(5, N)` s. A failed *initial*
+  connect backs off `min(previousDelay + attempt × 1000, 100000)` ms; the connect timeout is 10 s
+  [disasm 2026.4.1: @0x29523FC].
 - VRCX drops a frame identical to the previous one ("pls no spam"), which suggests the server sometimes sends duplicates [confirmed: VRCX websocket.js].
 - Ping/keepalive: the official C# realtime wrapper sends a text frame every 30 s (first after 30 s) built from
   `HeartbeatMessage { Type = "heartbeat", Connected = true, Nonce = Guid.NewGuid().ToString() }`, serialized with
@@ -561,6 +654,14 @@ wss://pipeline.vrchat.cloud/?authToken=authcookie_<uuid>
   websocket.mdx ("receive-only, sending is undefined behavior"); whether the server reads it, and the exact key casing it expects, is [uncertain].
   VRCX and the JS SDK send nothing; rely on WebSocket-level ping/pong plus reconnect.
   The C# wrapper builds its URL as `<EndpointURL minus trailing '/'>/?authToken=<AuthToken>` [confirmed: same file, line ~420].
+- **The official game client sends no application heartbeat on the pipeline** (confirmed, iOS 2026.4.1). The `Transmtn`
+  pipeline code has no outbound heartbeat frame; instead it *monitors server pings* and declares the socket stale on
+  silence. Constants: `PingIntervalSeconds = 15`, `MissedPingAllowance = 3`, `MinStaleThresholdSeconds = 30`; the stale
+  threshold is `max(30, 3 × observed interval)`, falling back to 45 s if no ping has been seen; the check runs once a
+  second starting 30 s after connect [disasm 2026.4.1: @0xECDDCBC, @0x29233C0]. A half-open reconnect requires ≥3 pings
+  first, applies 0–15 s jitter, and uses a cooldown of `min(60 × n, 600)` s that clears after 600 s of stable
+  connection [disasm 2026.4.1: @0x2921B84]. So the game client, unlike the C# SDK, relies on server→client pings, not a
+  `heartbeat` text frame. The client sends the session token as the cookie `authToken` on connect [disasm 2026.4.1].
 
 ### 5.2 Frame format (double-encoded JSON)
 
@@ -619,6 +720,33 @@ Observed in VRCX but not in the spec discriminator [confirmed as handled: VRCX w
 `instance-queue-position` (`instanceLocation`, `position`, `queueSize`) and `instance-queue-left` (`instanceLocation`).
 VRCX also deletes `content.user.state` before using the `user` object [confirmed: VRCX websocket.js].
 
+#### 5.3.1 Message types the official client handles (decomp)
+
+The iOS 2026.4.1 pipeline (`Transmtn.Api` constructor) registers handlers for exactly these `type` strings; an
+unregistered type is logged as `"Unprocessable message type: "` and dropped [disasm 2026.4.1: @0xECC767C]:
+
+```text
+user-update  user-location  friend-location  friend-online  friend-active  friend-offline
+friend-update  friend-add  friend-delete  user  friend  group-joined  group-left
+group-member-updated  group-role-updated  instance-queue-joined  instance-queue-ready
+instance-queue-position  instance-closed  content-refresh  inventory-share  notification
+notification-v2  notification-v2-update  notification-v2-delete  see-notification
+hide-notification  seeNotification  hideNotification  economy-update  challenge-update
+challenges-complete
+```
+
+Differences from the §5.3 table and the VRCX set:
+- Registered but **not** in the spec discriminator: `user`, `friend`, `inventory-share`, `challenge-update`,
+  `challenges-complete`, and camelCase `seeNotification`/`hideNotification` (alongside the hyphenated forms).
+  `instance-queue-position` (seen in VRCX) **is** registered here.
+- In the spec table but **not** registered by this client build: `user-badge-assigned`/`user-badge-unassigned`,
+  `response-notification`, `clear-notification`, `modified-image-update`, and `instance-queue-left`.
+- Selected content fields seen in the handlers: `inventory-share` → `fromUserId`, `itemId`, `fromDisplayName`,
+  `cloneToken`; `economy-update` → `walletBalance`, `dirtyPurchases`, `purchaseToken`, `isGift`, `giftBuyerId`,
+  `giftListingId` (this confirms VRCX's `walletBalance` read); the queue events → `instanceLocation`, `position`,
+  `queueSize`, `expiry`; `content-refresh` → `contentType` plus either `itemType`/`itemId`/`actionType` or
+  `fileId`/`actionType` [disasm 2026.4.1: route registration @0xECC767C].
+
 Enumerations [confirmed: websocket.mdx]:
 - platform: `""`, `standalonewindows`, `android`, `web`, others possible (e.g. `ios`).
 - contentRefresh.contentType: `gallery, icon, emoji, print, prints, sticker, inventory, avatar, world`. actionType: `created, deleted, add, delete`.
@@ -633,20 +761,26 @@ Derived, not taken from one source; each step cites the sections above.
 2. `GET /auth/user` with the saved `auth`/`twoFactorAuth` cookies. On 401, retry with Basic auth. If the response has `requiresTwoFactorAuth`, POST to the matching verify endpoint, then `GET /auth/user` again (section 2).
 3. Connect to the pipeline with `authToken` = the auth cookie (section 5).
 4. Resolve the target: `GET /instances/{worldId}:{instanceId}` → `photonRegion`, `capacity`, `world`. `GET /worlds/{worldId}` → `unityPackages` for the platform → download `assetUrl` with the cookie (section 3).
-5. Get the join token (TODO: exact endpoint, see section 4), connect to the Photon nameserver with custom auth `token`/`user`, and join the room named by the location string.
+5. Get the join token: `POST /travel/{location}/request` then `GET /travel/{location}/token` (§4), connect to the Photon nameserver with custom auth `token`/`user`, and join the room named by the location string. While in the world, keep the registration alive with `POST /travel/{location}/refresh` every 30 s (§4).
 
 ---
 
 ## 7. Gaps / TODO
 
-- The exact sub-path of the instance join token. The **`/travel/{location}` family is confirmed** in the 2026-12-04 heap capture (superseding `/instances/{loc}/join` and `/shortName`); what's still open is the sub-path spelling (`/request`+`/token` vs a single `GET /travel/{loc}`) — see §4 and runtime-capture-2026-12-04.md.
-- Photon `AppVersion` string on the current build (op 220). (AppId `bf0942f7-…` and nameserver `ns.photonengine.io`/WSS **confirmed current** by the 2026-12-04 capture; lib `5.1.17.0`.) Semantics of `photonNameserverOverrides` and `photonPublicKeys` still TODO.
-- Download semantics for `GET /file/{id}/{v}/file` (redirect? CDN auth? content type for `.vrcw`/`.vrca`), and `variant`/`worldSignature` meaning.
-- Whether `Retry-After` is sent on 429. No numeric rate limits are published.
+- `photonPublicKeys` feeds `VRCCertificatePolicy` (§3.7). Its exact certificate check is not described here.
+- `GET /file/{id}/{v}/file` for a bundle: the redirect target host, any signed query on it, and the response
+  content type (§3.6). Client logs, the client's HTTP cache (empty) and public docs were checked. One response header dump
+  would settle it.
+- `worldSignature`: the layout of its 37 bytes, and whether it supplies the Udon verification key (§3.3).
+- Numeric rate limits. None are published; the only measurement is in §2.5. `Retry-After` is sent as `0` and is no help (§1.5).
 - ~~Client-derived vs web-derived token limits.~~ **Answered 2026-12-18** (`token-capability-probe-2026-12-18.md`): the auth gate is the `User-Agent` alone (not build headers / `X-MacAddress`); the only capability difference is `/auth/user/eos/token` (client-only); rate limits are a single shared account/IP bucket, not per class. Still open: concurrent-**session** caps per class (untested), and whether the `/travel` join family differs by class (needs a live instance target).
-- Whether the pipeline server needs/reads the C# SDK's `heartbeat` frame, and the units of the websocket reconnect values in `/config`.
+- Whether the pipeline server needs/reads the C# SDK's `heartbeat` frame. The **game client** sends no application
+  heartbeat and instead monitors server→client pings (§5.1); the websocket reconnect values in `/config` are in
+  **seconds** (§5.1, resolved).
 - Which endpoints *require* the build-identity headers. The token-class gate does **not** (it keys on the `User-Agent` only — §2.5); but `/travel/*` is documented to reject requests lacking `X-Platform` / `X-Client-Version` ("Invalid platform", "client too old" — §4). A full map of which endpoints enforce the build headers is untested.
-- How presence/location is written by the official client (which endpoint sets `location` in CurrentUser).
+- How presence/location is written by the official client: **resolved client-side** — the `/travel` family plus its
+  30 s `refresh` loop (§3.1, §4), not a `PUT /visits`/`/joins`. The exact server-side mapping onto CurrentUser
+  `location`/`presence` is not visible from the client.
 - No captured HTTP or WebSocket hex dumps were found in public sources. The vectors in this doc are spec examples or constructed values.
 
 ## 8. Test vectors
@@ -666,6 +800,91 @@ Hex of the second pre-base64 string (ASCII):
 Cookie examples (spec): `auth=authcookie_00000000-0000-0000-0000-000000000000`. The `twoFactorAuth` value has three `.`-separated segments (spec placeholder: 36, 246 and 43 `x` characters).
 Location strings and file URLs: see sections 3.5.1 and 3.6.
 2FA-required body, built from the schema (no literal example exists in the spec): `{"requiresTwoFactorAuth":["totp","otp"]}`, or `{"requiresTwoFactorAuth":["emailOtp"]}`.
+
+---
+
+## 9. Operations not in the published spec
+
+The published spec (`docs/openapi.yaml`, release 1.24.0, 336 operations) is built from the
+`vrchatapi/specification` source (HEAD 354 operations) with redocly decorators `remove-x-internal` and
+`vrchat/remove-x-deleted`. These 18 operationIds exist upstream but are deliberately filtered out, so they are
+**not** added to `docs/openapi.yaml`. Reason per operation [confirmed: source tree + release build config,
+cross-checked against the decorator tags; counts 336 + 7 internal + 9 deleted + 2 unreleased = 354]:
+
+| operationId | Method / path | Why withheld |
+|---|---|---|
+| `createPermission` | POST `/permissions` | `x-internal` (admin-only) |
+| `deletePermission` | DELETE `/permissions/{permissionId}` | `x-internal` |
+| `updatePermission` | PUT `/permissions/{permissionId}` | `x-internal` |
+| `getPermissions` | GET `/permissions` | `x-internal` |
+| `getAdminTransaction` | GET `/admin/transactions/{transactionId}` | `x-internal` (also deprecated) |
+| `getAdminTransactions` | GET `/admin/transactions` | `x-internal` |
+| `searchActiveUsers` | GET `/users/active` | `x-internal` (deprecated) |
+| `getBalanceEarnings` | (economy) | `x-deleted` 2026-07-31 |
+| `getTiliaStatus` | (economy) | `x-deleted` 2026-07-31 |
+| `getTiliaTos` | (economy) | `x-deleted` 2026-07-31 |
+| `getSellerEligibility` | (economy) | `x-deleted` 2026-08-08 |
+| `updateTiliaTos` | (economy) | `x-deleted` 2026-08-08 |
+| `getUserCreditsEligible` | (economy) | `x-deleted` 2026-08-08 |
+| `getPropPublishStatus` | (props) | `x-deleted` 2026-08-08 |
+| `publishProp` | (props) | `x-deleted` 2026-08-08 |
+| `unpublishProp` | (props) | `x-deleted` 2026-08-08 |
+| `getLicenses` | GET `/licenses` | Unreleased: added to source HEAD **after** 1.24.0 was tagged |
+| `getWorldFeedback` | GET `/worlds/{worldId}/{versionId}/feedback` | Unreleased: added after 1.24.0 |
+
+(`approveGroupGalleryImage`, PUT `/groups/{groupId}/galleries/{groupGalleryId}/images/{groupGalleryImageId}`, is
+commented out in the source and is in neither count.) None of these should be hand-added to the published spec:
+the internal and deleted ones are intentionally filtered, and the unreleased pair will arrive in a future release
+through normal regeneration.
+
+## 10. Endpoints the game client uses
+
+Path literals read from the iOS 2026.4.1 client binary (`ApiModel`/`API` call sites and path-building methods).
+This is the client's view: it shows which REST paths the game actually calls, and which of them are **absent from
+the community spec**. Paths are given as the client builds them (relative to `/api/1`). "In spec" means a matching
+operation exists in the published spec. Build caveat: iOS 2026.4.1; a desktop build may add or drop some.
+
+Used by the client **and absent from the published spec**:
+
+| Method / path (client-built) | Caller (disasm RVA) | Note |
+|---|---|---|
+| POST `auth/user/moderations/contest` | `ApiModeration.ContestModeration` @0xEA7CCD4 | contest a moderation |
+| GET `auth/user/moderations` | `LocalFetchAll` @0xEA7CA24 | |
+| POST `auth/user/moderations/…` | `SafetyCenterService.SubmitAppeal` @0xEB28CF8 | appeal |
+| GET `auth/user/playermoderated` | `FetchAllAgainstMe` @0xEA7F764 | mods against me |
+| PUT `auth/user/mergeToken` | `API.GenerateMergeCode` @0xEA0406C | account merge |
+| `auth/discord/v2/*`, `auth/google/v3/*`, `auth/steam/callback`, `auth/stepupauth/` | `APIUser`, `VerifyStepUpAuthCode` | third-party login/link/unlink; step-up auth |
+| POST `economy/gift/check` | @0xEA86720 | |
+| POST `economy/productPurchaseStatus` | @0xEA86FC0 | |
+| POST `economy/subscription/cancel` | @0xEA8BAF4, @0xEA8C09C | info + cancel |
+| GET `economy/transactions/` | @0xEA991CC | |
+| GET `groups/discover` | @0xEB22F74 | |
+| GET `groups/short/{code}` | @0xEAF3390 | |
+| PUT `groups/{id}/member/post/{…}` | `SetLastPostReadAt` @0xEAF7A54 | |
+| POST `instances/publicsByPopulation` | @0xEB2655C | |
+| POST / DELETE `instances/{loc}/queue` | `APIQueue` @0xEA8DF04 / @0xEA8E368 | join/leave instance queue |
+| POST `instances/{loc}/announce` | @0xEAEDC70 | `title`, `message`, `imageId`, `imageVersion` |
+| POST `inventory/cloning/use` | @0xEA3779C | `token` |
+| PUT `inventory/global/seen` | @0xEB27A88 | |
+| GET `leaderboard/{current,previous}`, GET/POST `leaderboard/anonymize` | @0xEA39500, @0xEA38CA0, @0xEA3A5C0 | |
+| GET `licenses` | @0xEA3C0C8 | `licenseHolderId`, `forId`, `forType`, `forAction`, `isActive`; matches the unreleased `getLicenses` (§9) |
+| POST `moderations` / DELETE `moderations/{id}` | @0xEA7C278 / @0xEA7C828 | via `ApiModel` |
+| POST `promo/{…}/redeem` | @0xEAAAA4C | |
+| GET `profile/{id}/groupsAndWorlds` | @0xEB2A40C | |
+| GET `users/{id}/platforms` | @0xEABE1FC | |
+| POST `travel/{loc}/request`, GET `travel/{loc}/token`, POST `travel/{loc}/refresh` | @0x1906300, @0x18B0AB4, @0x1902B74 | instance join-token family (§4) |
+| GET `analysis/{file}/{version}/{standard\|security}` | @0x27D1604 | content-analysis gate (§3.3) |
+| GET `worlds/for-you`, `user/{id}/economy/eligibility/credits`, `user/gift/drop/activate` | (various) | |
+
+Used by the client **and present in the published spec** (confirmed call sites, not exhaustive): `config`, `time`,
+`auth`, `auth/register`, `auth/user` (+ `accountStanding`, `avatarmoderations`, `friends`,
+`interestsAndPreferences`, `notifications`, `playermoderations`, `subscription`), `auth/twofactorauth/*`,
+`avatars` (+ `favorites`, `{id}/select`, `{id}/selectFallback`), `economy/{licenses/active, purchases, store}`,
+`favorites`, `file`, `files`, `groups` (+ `join`, `leave`, `members`, `roles`, `galleries`, `posts`), `infoPush`,
+`instances` (+ `{loc}/shortName`), `inventory`, `invite/*`, `requestInvite/*`, `logout`, `notifications`, `prints`,
+`products`, `profile`, `users`, `users/{id}/{groups, clientConfig, persist, tutorial}`, `worlds` (+ `active`,
+`favorites`, `recent`). No `visits` or `joins` path literal exists in this build (see §3.1). Sensitive endpoints
+(EOS, attestation, admin-file tooling) are intentionally **not** detailed here.
 
 ---
 
@@ -709,6 +928,10 @@ Location strings and file URLs: see sections 3.5.1 and 3.6.
 - Official C# realtime client (heartbeat): https://github.com/vrchatapi/vrchatapi-csharp/blob/main/wrapper/VRChat.API.Realtime/VRChatRealtimeClient.cs ,
   https://github.com/vrchatapi/vrchatapi-csharp/blob/main/wrapper/VRChat.API.Realtime/Messages/HeartbeatMessage.cs
 - VRCX instance-tag tests: https://github.com/vrcx-team/VRCX/blob/master/src/shared/utils/__tests__/instance.test.js
+- Client binary: VRChat iOS **2026.4.1** (bundle `2026.4.10100`, arm64 IL2CPP). Cited as `[disasm 2026.4.1: … @0xRVA]`
+  for disassembled method bodies and `[decomp 2026.4.1: <type>]` for recovered type/offset/const facts. Used for
+  §1.5, §3.1, §3.3, §3.6, §3.7, §4, §5.1, §5.3.1, §10. Method bodies were read with a disassembler; type layouts and
+  constants from the IL2CPP metadata. No traffic was sent and the game was not launched.
 
 ---
 
@@ -750,8 +973,5 @@ Changed:
 9. Section 5.1: resolved part of the keepalive TODO. The official C# wrapper sends a `heartbeat` text frame every 30 s. This conflicts with the docs'
    "receive-only" statement, so server-side use is [uncertain].
 
-Still uncertain or open (unchanged): the live instance join-token endpoint (only emulator/capture evidence exists); current Photon AppId, AppVersion and
-nameserver; `photonNameserverOverrides`/`photonPublicKeys` semantics; download behaviour of `/file/{id}/{v}/file` (redirect, CDN, content type);
-`variant`/`worldSignature` meaning; `Retry-After` on 429 (grep of the spec finds no mention); whether `?auth=` and `?authToken=` are both accepted; TOTP digit
-count; whether an `auth` cookie is set on the 2FA-required response; the presence write path; and any extra `X-*` headers the game client sends.
+The items still open are listed in section 7.
 Two spec paths not covered by the doc that may matter later: `GET /users/{userId}/clientConfig` ("client settings VRChat stores against a user") and `/auth/verifyLoginPlace`.

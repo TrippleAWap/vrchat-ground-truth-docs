@@ -245,7 +245,7 @@ There is **no client-visible AuthCookie key** — the EAC bit never leaves the s
 
 **Trigger:** op231 returned a Master address (230) and token (221).
 
-The client connects to the Master over WSS and re-authenticates using the **token-shortcut**
+The client connects to the Master over UDP (`:27001`) and re-authenticates using the **token-shortcut**
 (present the 221 secret instead of re-running custom auth). Then:
 
 - **op226 JoinGame #1** — params `{255 RoomName (location), 215 JoinMode:1}` [`vrchat-photon.md`
@@ -268,7 +268,7 @@ Client log order here [capture 2026-12-04]: `OnConnectedToMaster` → `Requestin
 ## Phase 4 — GameServer connect + JoinGame #2 (the real join, and the gate)
 
 **Trigger:** matchmaking gave a GameServer address. **Transport:** the GameServer is **UDP**
-(`:27001`/`:27002`, GpBinary/eNet), unlike the WSS NameServer/Master [capture 2026-12-04].
+(`:27002`, GpBinary/eNet), like the Master (`:27001`); only the NameServer is WSS [capture 2026-12-04].
 See `photon-deep-transport.md` for the eNet/encryption handshake on this socket.
 
 1. **op231 AuthenticateOnce (per server)** on the GameServer, via the token-shortcut (221), to

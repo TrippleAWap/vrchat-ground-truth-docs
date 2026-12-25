@@ -23,9 +23,12 @@ All sources are public. No traffic was sent to any VRChat or Photon server.
 - `[confirmed: X]` means read directly in source X. `[uncertain]` means inferred, conflicting, or
   from a single non-authoritative source. `TODO` marks a gap.
 - "Client" means the Photon client library; "server" means a Photon server. Where L and M
-  differ, both are given. VRChat ships a recent Photon/PUN2 stack, so assume **M** behaviour
-  unless a capture says otherwise. [uncertain: which exact library version VRChat ships is not
-  established here]
+  differ, both are given.
+- VRChat 2026.4.1 ships Photon client **5.1.17.0** with Realtime 5, not PUN2
+  `[disasm 2026.4.1: Version static constructor @0xA4024E0]`. Where 5.1.17.0 was checked and
+  differs from M, section 13 has the difference and wins. The checked build is the iOS one; the
+  desktop client can differ in build options but uses the same library version family [uncertain].
+- `[disasm 2026.4.1: Class.Method @0xRVA]` means read in the machine code of that build.
 
 ---
 
@@ -112,28 +115,33 @@ Payload bytes = `length - headerSize`. For unknown command types the receiver sk
 | 6 | CT_SENDRELIABLE | 1 | app | message (section 5) | 12 + n |
 | 7 | CT_SENDUNRELIABLE | 0 | app | i32 unreliableSeq + message | 16 + n |
 | 8 | CT_SENDFRAGMENT | 1 | app | 20-byte fragment header + slice | 32 + n |
-| 9 | (ENet "unsequenced" name in dissector only) | | | not used by Photon client | |
-| 10 | (dissector: "configure bandwidth limit") | | | not used by Photon client | |
+| 9 | (ENet "unsequenced" name in dissector only) | | | not in the client; ignored on receive (13.2) | |
+| 10 | (dissector: "configure bandwidth limit") | | | not in the client; ignored on receive (13.2) | |
 | 11 | CT_SENDUNSEQUENCED | 2 | app | i32 unsequencedGroup + message | 16 + n |
 | 12 | CT_EG_SERVERTIME | 1 | 0xFF | none | 12 |
-| 13 | CT_EG_SEND_UNRELIABLE_PROCESSED | ? | ? | TODO: constant exists, no code path found that sends or parses it | ? |
+| 13 | CT_EG_SEND_UNRELIABLE_PROCESSED | – | – | constant only: never sent, ignored on receive (13.2) | – |
 | 14 | CT_EG_SEND_RELIABLE_UNSEQUENCED | 3 | app | message | 12 + n |
 | 15 | CT_EG_SEND_FRAGMENT_UNSEQUENCED | 3 | app | 20-byte fragment header + slice | 32 + n |
 | 16 | CT_EG_ACK_UNSEQUENCED | 0 | channel of acked cmd | same as ACK | 20 |
+| 17 | Ack2 sequenced (5.x) | gap block index | channel of acked cmds | 13.3 | 20 |
+| 18 | Ack2 unsequenced (5.x) | gap block index | channel of acked cmds | 13.3 | 20 |
+| 19 | Ack2Null (5.x) | – | – | constant only: never sent, ignored on receive | – |
 
 [confirmed: M/NCommand.cs constants and `Initialize`; L/NCommand.cs for 0..8 and 12; codes
 9/10 named only in https://github.com/novelhawk/PhotonDissector/blob/master/packet-photon.c
 [uncertain] — novelhawk also calls 11 "Configure throttling", which conflicts with the client
 code; trust the client code]
 
-Note: Reld7's Lua dissector maps `0x11` (17) to "Ack"; the client code uses **16** (`0x10`) for
-AckUnsequenced. 17 is not a known type. [confirmed: M/NCommand.cs `CT_EG_ACK_UNSEQUENCED = 16`]
+Note: Reld7's Lua dissector maps `0x11` (17) to "Ack". That is right for 5.x clients, where 17 and
+18 are the Ack2 commands; M has no type 17. Type 16 (`0x10`) is AckUnsequenced in both.
+[confirmed: M/NCommand.cs `CT_EG_ACK_UNSEQUENCED = 16`; decomp 2026.4.1: PhotonClient/Photon/Client/NCommand.cs]
 
 ### 2.1 Connect (type 2) payload — 32 bytes
 
 Built by the client; byte positions are exactly as the decompiled code sets them, the rest are 0.
 The layout matches ENet's connect fields (each u32 BE) minus ENet's peer/session/connectID
-fields. Field names in the right column are ENet/AutoDruid names. [confirmed: L/NCommand.cs,
+fields. Field names in the right column are ENet/AutoDruid names. This table is for L and M;
+5.1.17.0 also fills bytes 5 and 12-13, see 13.4. [confirmed: L/NCommand.cs,
 M/NCommand.cs `case 2`; names: AD/internal/types/command.go `Connect`]
 
 | Off | Size | Value set by client | Meaning |
@@ -153,7 +161,7 @@ is 1 on a fresh connection. [confirmed: M/EnetPeer.cs `OnConnect` → `QueueOutg
 
 ### 2.2 VerifyConnect (type 3) payload — 32 bytes
 
-Client reads i16 `peerId` at payload offset 0 and skips the next 30 bytes. It adopts the peerId
+Client M reads i16 `peerId` at payload offset 0 and skips the next 30 bytes; 5.1.17.0 reads two more fields (13.4). It adopts the peerId
 only if its current peerId is -1 (or -2 in M). [confirmed: M/NCommand.cs `case 3`]
 
 A real server VerifyConnect echoes the connect parameters with bytes 0-1 replaced by the
@@ -215,7 +223,8 @@ Sender (client) side [confirmed: M/EnetPeer.cs `CreateAndEnqueueCommand`, `GetFr
 
 - Max unfragmented payload ("fragment length") = `mtu - 12 - 36` = **1152** for MTU 1200
   (12 = packet header, 36 = `CmdSizeMaxHeader`). With datagram encryption the encryptor provides
-  its own value via `IPhotonEncryptor.CalculateFragmentLength()` (TODO for GCM). Legacy L
+  its own value via `IPhotonEncryptor.CalculateFragmentLength()`: **1128** (`mtu - 72`) for GCM,
+  used once the client itself sends encrypted (13.6). Legacy L
   formula with datagram encryption: `n = floor(mtu/16)*16; n -= 48 - (mtu - n); n -= 7;
   n -= 32 + 16; n -= 1` = **1096** for MTU 1200. [confirmed: L/EnetPeer.cs `GetFragmentLength`,
   `HMAC_SIZE = 32`, `IV_SIZE = 16`, `BLOCK_SIZE = 16`]
@@ -296,7 +305,7 @@ reliable outgoing queue so they keep creation order. [confirmed: M/EnetPeer.cs
 ## 5. Message header inside payloads (types 6/7/11/14 and reassembled fragments)
 
 ```
-byte 0: magic   0xF3 (also 0xFD accepted on receive; meaning TODO)
+byte 0: magic   0xF3 (0xFD is accepted on receive and treated exactly the same)
 byte 1: bit7 = payload encrypted (0x80); bits0-6 = EgMessageType
 byte 2..: body (serialized by GpBinaryV16/V18), or ciphertext if bit7 set
 ```
@@ -307,7 +316,7 @@ byte 2..: body (serialized by GpBinaryV16/V18), or ciphertext if bit7 set
 | Value | Name | Direction / handling |
 |---:|---|---|
 | 0 | Init | client → server (section 6, legacy 41-byte form) |
-| 1 | InitResponse | server → client; client does **not** parse the body, just marks initialized, sends ServerTime, raises `StatusCode.Connect` [confirmed: M/PeerBase.cs `case 1`]. TODO: body layout unknown. |
+| 1 | InitResponse | server → client; client does **not** parse the body, just marks initialized, sends ServerTime, raises `StatusCode.Connect` [confirmed: M/PeerBase.cs `case 1`] `[disasm 2026.4.1: OnInitResponse @0xA3DB8B4]`. The two-byte message `F3 01` is enough for a client; what real servers append is not known. |
 | 2 | Operation (request) | client → server |
 | 3 | OperationResponse | server → client |
 | 4 | Event | server → client |
@@ -347,7 +356,7 @@ Payload encryption (bit7) is skipped when the whole datagram is already encrypte
 | 1 | 1 | `0x00` (EgMessageType.Init) |
 | 2 | 1 | protocol version major: `0x01` |
 | 3 | 1 | protocol version minor: `0x06` (GpBinaryV16) or `0x08` (GpBinaryV18) [confirmed: L/Protocol16.cs `versionBytes {1,6}`; M/Protocol18.cs `{1,8}`] |
-| 4 | 1 | `ClientSdkIdShifted` = `ClientSdkId << 1 | 0`; default ClientSdkId = 15 → `0x1E` [confirmed: M/PhotonPeer.cs]. TODO: whether PUN/VRChat override ClientSdkId. |
+| 4 | 1 | `ClientSdkIdShifted` = `ClientSdkId << 1 | 0`; default ClientSdkId = 15 → `0x1E` [confirmed: M/PhotonPeer.cs]. In 5.1.17.0 the low bit is set, so 15 → `0x1F`; see 13.5. |
 | 5 | 1 | `(v[0] << 4) | v[1]` of client lib version, with bit7 = IPv6 flag (set if server address resolved as IPv6, else cleared) |
 | 6 | 1 | `v[2]` |
 | 7 | 1 | `v[3]` |
@@ -355,6 +364,7 @@ Payload encryption (bit7) is skipped when the whole datagram is already encrypte
 | 9 | 32 | AppId, one byte per char (`(byte)char`), zero padded / truncated to 32. Empty AppId → `"LoadBalancing"` |
 
 Client lib version `v`: L = `4.1.1.6`, M = `4.1.8.14` (`{4,1,8,14,0}`) → bytes 5..7 = `41 08 0E`.
+VRChat 2026.4.1 = `5.1.17.0` → `51 11 00`.
 [confirmed: L/Version.cs, M/Version.cs]
 
 If a `PhotonToken` is set (non-InitV3), the init is instead an ASCII HTTP-like request:
@@ -404,7 +414,7 @@ sequenceDiagram
 
 ## 7. Reliability: RTT, resend, timeouts
 
-Defaults (M unless noted) [confirmed: M/PhotonPeer.cs, M/PeerBase.cs, L/PeerBase.cs]:
+Defaults (M unless noted; 5.1.17.0 and VRChat values are in 13.7) [confirmed: M/PhotonPeer.cs, M/PeerBase.cs, L/PeerBase.cs]:
 
 | Setting | Default |
 |---|---|
@@ -551,25 +561,28 @@ CBC, PKCS7). [confirmed: L EncryptorManaged/CryptoBase.cs, Encryptor.cs; L/EnetP
   Mode 13"); the managed `EncryptorNet` in the read decompile is a stub. [confirmed: M
   Encryption/EncryptorNet.cs throws NotImplemented; Photon changelog-library.txt]
 - `Init(secret1, hmacSecret=null, iv=null, chainingModeGCM=true, mtu)`. [confirmed: M/PhotonPeer.cs `InitDatagramEncryption`]
-- Wire layout after the 7-byte header: **TODO**. One community dissector asserts
-  `12-byte nonce | ciphertext | 16-byte tag` after a 7-byte plaintext header
+- Wire layout after the 7-byte header: the encryptor adds exactly 28 bytes to the plaintext,
+  12 (IV) + 16 (tag), with no padding
+  `[disasm 2026.4.1: calculateEncryptedSize @0xEEBF588]`. One community dissector asserts the
+  order `12-byte nonce | ciphertext | 16-byte tag`, which fits that size
   [uncertain: https://github.com/Reld7/photon-dissector-wireshark/blob/main/photon_dissector.lua].
   The encryptor interface is `Encrypt2(data, len, header, output, outOffset, ref outSize)` /
   `Decrypt2(data, offset, len, header, out outLen)`; the caller passes the buffer holding the
   7-byte plaintext header as `header` (send) and the whole received datagram (receive), which
   suggests the header is authenticated (AAD) [uncertain: inferred from signature only;
   confirmed signature: M Encryption/IPhotonEncryptor.cs, M/EnetPeer.cs `SendDataEncrypted`].
-  Key derivation from secret1, nonce construction, and whether the 7-byte header is AAD are all
-  unknown from public sources.
+  Key derivation from secret1, nonce construction, and whether the 7-byte header is AAD are
+  not covered in public sources and are not documented here.
 - Randomized sequence numbers (enabled by PUN2 for mode 13): after VerifyConnect and after
   the Init command is queued, for each channel index `i` (app channels 0..n-1 then control
   channel last) let `r = secret1[i % len(secret1)]` (byte 0..255). GCM: **add** `r` to the
   channel's incomingReliableSeq, outgoingReliableSeq, highestReceivedAck and
-  outgoingReliableUnsequencedNumber. Non-GCM (mode 11): **set** them to `r`.
+  outgoingReliableUnsequencedNumber. Non-GCM (mode 11): **set** them to `r`. 5.1.17.0 always adds,
+  and also shifts the unsequenced receive counters (13.6).
   [confirmed: M/EnetPeer.cs `ApplyRandomizedSequenceNumbers`, `ExecuteCommand case 3`;
   M/PhotonPeer.cs `RandomizedSequenceNumbers = encryptionSecret`]
 
-Implication: a client that connects to Game/Master servers after a NameServer auth
+A client that connects to Game/Master servers after a NameServer auth
 with mode 13 must implement the native GCM framing to be compatible. This is the largest gap.
 
 ---
@@ -597,7 +610,8 @@ Init over TCP is sent when `DoFraming` (raw TCP) or a PhotonToken is set. [confi
 
 ### 10.2 WebSocket (`WebSocket = 4`, `WebSocketSecure = 5`, `DoFraming = false`) [confirmed: M/TPeer.cs, M/PhotonPeer.cs, M/PeerBase.cs `PrepareWebSocketUrl`, M/PhotonClientWebSocket.cs]
 
-- URL: `<serverAddress>/?libversion=<ver>&sid=<sdkIdShifted>[&app=<AppId>][&IPv6][&xInit=]`.
+- URL (M): `<serverAddress>/?libversion=<ver>&sid=<sdkIdShifted>[&app=<AppId>][&IPv6][&xInit=]`.
+  5.1.17.0 adds `peerId` and shortens the AppId, see 13.8.
   Subprotocol = `GpBinaryV16` or `GpBinaryV18`.
 - Each binary WS message = one bare `F3 <type> body` message, no 7-byte frame.
 - Init is only sent if a PhotonToken is set (`&xInit=` then token as first message);
@@ -679,19 +693,183 @@ f3 00 01 08 1e 41 08 0e 00 4c 6f 61 64 42 61 6c 61 6e 63 69 6e 67 00 00 00 00 00
 
 ## 12. Gaps / TODO
 
-1. **GCM datagram encryption (mode 13) wire format and key/nonce derivation** — not in any
-   managed source read; only an unverified dissector claim. Blocks Master/Game connections if
-   VRChat uses mode 13.
-2. InitResponse body layout (client ignores it; a server emulator may need it).
-3. Meaning of message magic `0xFD` (UDP) and `0xF4` (TCP, legacy only). (EgMessageType 8/9 handling resolved in section 5.)
-4. `CT_EG_SEND_UNRELIABLE_PROCESSED` (13) semantics.
-5. ~~`QueueIncomingReliableUnsequenced` logic~~ resolved (section 4).
-6. ~~Whether server VerifyConnect is acked~~ resolved: client acks it (see V1 note).
-7. Server-side behaviour: what the server puts in header `peerId`, server reserved byte (0 seen).
-8. Which Photon client version / `ClientSdkId` / serialization protocol VRChat uses, and whether
-   it uses AuthOnce/AuthOnceWss (NameServer over WSS) — affects which init path and encryption
-   apply. Belongs to a VRChat-specific capture/notes task.
-9. ~~`GetHttpKeyValueString` encoding~~ resolved (section 6.1).
+1. **Mode 13 framing inside the encrypted part.** Sizes are known (9.3). The order of nonce and
+   tag rests on one community dissector. Key and nonce handling are deliberately not
+   documented here.
+2. What a real server writes after `F3 01` in InitResponse. The client never reads it, so only a
+   capture can tell.
+3. Meaning of magic `0xFD` (client treats it as `0xF3`) and `0xF4` (TCP, legacy only). No sender of
+   either was found in the client. Server source or a capture would settle it.
+4. Command types 13 and 19 have constants but no sender and no receive handler. If a server uses
+   them, only the server side knows what they mean.
+5. Server-side behaviour: what the server puts in header `peerId`, server reserved byte (0 seen).
+6. The value of `max queueable reliable commands` that VRChat's servers send (13.4). The feature
+   flags themselves are known to be 3.
+
+What VRChat configures (transport, auth mode, encryption mode, protocol version) is in
+[photon-deep-transport.md](photon-deep-transport.md).
+
+---
+
+## 13. Photon client 5.1.17.0 (VRChat 2026.4.1)
+
+Read by disassembly of the iOS build. Only differences from sections 1 to 10, and points those
+sections leave open, are listed. Everything checked and not listed here matched.
+
+### 13.1 Receive checks
+
+| Check | Result | Source |
+|---|---|---|
+| `flags == 0xCC` | CRC at offset 12, field zeroed, computed over the whole datagram. Mismatch: datagram dropped, `packetLossByCrc` +1 | `[disasm 2026.4.1: EnetPeer receive @0xA3D6428, SendData @0xA3D4F74]` |
+| Encrypted datagram | Never carries a CRC. Decrypted length below 5 is dropped | `[disasm 2026.4.1: @0xA3D6428]` |
+| Plain datagram after the first valid encrypted one | Dropped, logged "Connection requires Datagram Encryption" | `[disasm 2026.4.1: @0xA3D6428]` |
+| Command `length` below 12, or past the end of the datagram | Rest of the datagram ignored | `[disasm 2026.4.1: @0xA3D6428]` |
+| Fragment with number > count, offset >= total, or offset + size > total | Fragment dropped, logged "Received fragment has bad size" | `[disasm 2026.4.1: ExecuteCommand @0xA3D0130]` |
+
+The fragment number test is `>`, so `fragmentNumber == fragmentCount` passes it. A server or
+parser should use `>=`.
+
+### 13.2 Command types on receive
+
+| Types | Handling |
+|---|---|
+| 1, 16 | Ack |
+| 17, 18 | Ack2 (13.3) |
+| 3 | VerifyConnect |
+| 4 | Disconnect |
+| 6, 7, 11, 14 | Queued for dispatch |
+| 8, 15 | Fragment |
+| 0, 2, 5, 9, 10, 12, 13, 19 | Released without any action |
+
+`[disasm 2026.4.1: ExecuteCommand @0xA3D0130]`
+
+A command with the reliable flag and a type of 16 or lower is acknowledged before it is executed,
+so an unknown type 9, 10 or 13 with that flag is acked and then ignored. Types 17 to 19 are never
+acked `[disasm 2026.4.1: @0xA3D6A1C]`. An unknown type is skipped by its `length` field.
+
+### 13.3 Ack2 (types 17 and 18)
+
+One Ack2 command acknowledges a whole channel instead of one command. 17 covers sequenced
+reliable commands, 18 unsequenced ones. Total size 20
+`[disasm 2026.4.1: CreateAck2 @0xA3D5560]`:
+
+| Off | Size | Type | Field |
+|---:|---:|---|---|
+| 0 | 1 | u8 | 17 or 18 |
+| 1 | 1 | u8 | channelId |
+| 2 | 1 | u8 | gap block index `b`, 0..3 (the flags byte of a normal command) |
+| 3 | 1 | u8 | reserved, 4 |
+| 4 | 4 | i32 | length = 20 |
+| 8 | 4 | u32 | gap bitmap of block `b` (the sequence slot of a normal command) |
+| 12 | 4 | i32 | `completeSequence`: every number up to and including this one was received |
+| 16 | 4 | i32 | sentTime of the datagram being acknowledged |
+
+- Bit `i` of block `b` set means `completeSequence + 1 + 32 * b + i` was received.
+- Block 0 is always sent. Blocks 1 to 3 are sent only when they are not zero. So one channel can
+  report 128 numbers past the last complete one.
+- An Ack2 is sent only when a reliable command arrived on that channel since the last one
+  `[disasm 2026.4.1: EnetChannel.GetGapBlock @0xA3CCCA0]`.
+- On receive, every sent command on that channel with a number at or below `completeSequence`, or
+  with its bit set, is removed from the resend list. 18 does the same for the unsequenced list
+  `[disasm 2026.4.1: @0xA3D0130]`.
+- Ack2 replaces types 1 and 16 for outgoing acks only when `PhotonPeer.UseAck2` is on and the
+  server set feature bit 0 in VerifyConnect `[disasm 2026.4.1: @0xA3D6050, @0xA3D31D8]`. The
+  library default is off; VRChat turns it on unless its remote config `clientUseAck2` says no
+  `[disasm 2026.4.1: VRCFlowManagerVRC @0x282C7C4]`.
+
+### 13.4 Connect and VerifyConnect parameters
+
+Payload offsets as in 2.1. Bytes not listed are unchanged
+`[disasm 2026.4.1: NCommand.Initialize @0xA3CE9E4, @0xA3D7058]`.
+
+| Off | Size | Connect (client writes) | VerifyConnect (client reads) |
+|---:|---:|---|---|
+| 0 | 2 | `00 00` | i16 peer id, taken only while the current id is 0xFFFF or 0xFFFE |
+| 2 | 2 | MTU | ignored |
+| 4 | 2 | `00 03`, client feature flags: 1 = Ack2, 2 = reliable send window | u16 server feature flags, same bits |
+| 6 | 2 | `80 00` | ignored |
+| 8 | 4 | channel count | ignored |
+| 12 | 2 | `FF FF`, the client's own limit for queued reliable commands [uncertain: inferred from the field the client reads back] | u16 server's maximum of queueable reliable commands. If bit 2 is set and the value is not 0, it replaces `SendWindowSize` |
+| 14 | 18 | as in 2.1 | ignored |
+
+So the "window size 32768" of older notes is the low half of a field whose high half now carries
+feature flags. A server that answers `00 00` at offset 4 gets the old behaviour.
+
+A public capture of a VRChat handshake reports "window 229376" in VerifyConnect
+([client-behavior.md](client-behavior.md), section 5.3). 229376 is `00 03 80 00`, so that server set
+both feature flags. Ack2 is therefore in use between VRChat clients and servers.
+
+After VerifyConnect the client queues Init on channel 0, applies the randomized sequence numbers if
+they are on, and enters state Connected, in that order `[disasm 2026.4.1: @0xA3D0130]`.
+
+### 13.5 Init
+
+- Library version bytes are `51 11 00`.
+- The SDK byte is `ClientSdkId << 1 | 1`, so the default 15 gives `0x1F`
+  `[disasm 2026.4.1: WriteInitRequest @0xA3D81B0]`.
+- An empty AppId is written as `Realtime`, no longer `LoadBalancing`.
+- Which form is used depends on the token. The Realtime client passes the token from the
+  NameServer to every Master and GameServer connection and refuses to connect without one, unless
+  the auth mode is 0 `[disasm 2026.4.1: @0x13234D0]`. So on those connections the Init is the
+  HTTP-like token form of 6.1, usually split into fragments, and not the 41-byte form.
+- `UseInitV3` is false by default. No code that turns it on was found in the peer constructor or in
+  VRChat's network setup. InitV3 still throws "not implemented" when an encryptor is set, and also
+  when the AppId is longer than 255 bytes `[disasm 2026.4.1: WriteInitV3 @0xA3DABD4]`.
+
+### 13.6 Datagram encryption
+
+- `InitDatagramEncryption(encryptionSecret, hmacSecret)` always selects GCM with no fixed IV and
+  always turns the randomized sequence numbers on. On failure the client raises status 1049
+  `[disasm 2026.4.1: @0xA3E1C7C]`.
+- The Realtime client accepts mode 0 (payload encryption) and mode 13. Any other mode throws
+  `[disasm 2026.4.1: @0x1323914]`.
+- Randomized sequence numbers: `r = secret1[i % len(secret1)]` is **added** to these counters of
+  channel index `i`: incoming reliable, outgoing reliable, highest received ack, outgoing reliable
+  unsequenced, and the "completely received" counters of both the sequenced and the unsequenced
+  receive trackers. There is no "set" variant
+  `[disasm 2026.4.1: ApplyRandomizedSequenceNumbers @0xA3CE6A4, ApplySequenceNumberModifier @0xA3CCA1C]`.
+- Fragment length: 1152 (`mtu - 48`) on a plain connection. Once the first encrypted datagram has
+  arrived, the value comes from the encryptor: `mtu - 72` = **1128** for GCM, or 1097 for the
+  native CBC + HMAC variant `[disasm 2026.4.1: GetFragmentLength @0xA3D1F14,
+  Encryptor::calculateFragmentLength @0xEEBDA90]`. The Init message is sent before that point and
+  therefore uses 1152.
+- On iOS the native plugin (`PhotonEncryptorPlugin`) is linked into the game binary. The managed
+  encryptor class only forwards to it.
+
+### 13.7 Timing and limits
+
+Library defaults `[disasm 2026.4.1: PhotonPeer constructor @0xA3E0804]`, and what VRChat changes
+`[disasm 2026.4.1: VRCFlowManagerVRC @0x282C7C4]`:
+
+| Setting | 5.1.17.0 default | VRChat |
+|---|---|---|
+| `MaxResends` (was `SentCountAllowance`) | 15 | remote config `clientSentCountAllowance` |
+| `QuickResendAttempts` | 2 | remote config `clientQR`, clamped to 1..4 |
+| `DisconnectTimeout` | 10000 ms | remote config `clientDisconnectTimeout` |
+| `InitialResendTimeMax` | 400 ms | unchanged |
+| `PingInterval` | 1000 ms | unchanged |
+| `SendWindowSize` | 50 | unchanged; the server can replace it (13.4) |
+| `SendInCreationOrder` | true | unchanged |
+| `UseAck2` | false | true unless `clientUseAck2` is off |
+| `ReuseEventInstance` | true | false |
+| MTU, channel count, CRC | 1200, 2, off | unchanged |
+
+- Variance used in timeouts is clamped to 4..100: first timeout = `min(rtt + 4 * clamp(var), 400)`
+  `[disasm 2026.4.1: QueueSentCommand @0xA3D58F8]`.
+- On resend the timeout is kept while `sentCount < QuickResendAttempts` and fewer than
+  `SendWindowSize` commands are in flight. Otherwise it doubles, up to
+  `2 * InitialResendTimeMax` = 800 ms `[disasm 2026.4.1: @0xA3D58F8, @0xA3D217C]`.
+- The connection is closed with status 1040 (TimeoutDisconnect) when a command was sent more than
+  `MaxResends` times or is older than `DisconnectTimeout`.
+- An RTT sample below 0 or above 10000 ms is replaced by `rtt + 4 * clamp(var)`, not `rtt * 4`.
+
+### 13.8 WebSocket URL
+
+`<serverAddress>/?libversion=<ver>&sid=<sdk>&peerId=<peerId>_<n>[&app=<first 8 characters of AppId>][&IPv6][&xInit=]`
+`[disasm 2026.4.1: PrepareWebSocketUrl @0xA3DB4E4]`.
+
+`<n>` counts how often the peer has built a URL. `app` is left out when the AppId is shorter than 8
+characters or `RemoveAppIdFromWebSocketPath` is set.
 
 ---
 
@@ -790,11 +968,6 @@ Changed:
 12. V4 source path corrected to session_test.go (`TestParseSessionv16`).
 13. Gaps 5 and 9 marked resolved; gap 3 narrowed.
 
-Still uncertain / not verified in this pass:
-- GCM (mode 13) wire format, key/nonce derivation, AAD: native plugin only, no public source.
-- InitResponse body; `0xFD` / `0xF4` magic meaning; command type 13 semantics.
-- Datagram assembly order (acks → resends → ping → queues) was only spot-checked
-  (ack serialization and ping condition read; full `SendOutgoingCommands` order not re-traced).
-- The changelog, OnlineFix and Blackice notes were not re-opened; claims tagged only with them
-  rest on the original author's reading.
-- Which Photon version, ClientSdkId and encryption mode VRChat actually uses.
+Later pass (2026-12-24): sections 1 to 10 were checked against Photon client 5.1.17.0 by
+disassembly. Results are in section 13, open points in section 12. The changelog, OnlineFix and
+Blackice notes were not re-opened; claims tagged only with them rest on the original reading.

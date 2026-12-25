@@ -14,7 +14,13 @@ Confidence tags:
   "Confirmed" means the source says so. It has not been verified against live traffic.
 - `[uncertain]`: an inference, a conflict between sources, or a single unverified
   community claim.
-- `TODO`: unknown. The entry says what is missing.
+- `TODO` / `SPEC-GAP:`: unknown. The entry says what is missing.
+- `[disasm 2026.4.1: @0x…]` / `[decomp 2026.4.1: …]`: read from the iOS client 2026.4.1
+  (bundle 2026.4.10100, arm64). Added 2026-12-24. Class names there are obfuscated, so the
+  address is the reference. Desktop may differ in tuning values.
+
+Field-level layouts live in [vrchat-events.md](vrchat-photon.md). Where this page
+and that page disagree, that page is newer.
 
 Out of scope on purpose: nothing.
 
@@ -34,7 +40,7 @@ current captures. Always dispatch on (era, code).
 
 | Item | Value | Era | Confidence |
 |---|---|---|---|
-| Photon product | Photon Realtime (LoadBalancing). Current client uses the Photon Realtime **v5** SDK (`Photon.Client.Hashtable` type names). | CURRENT | [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OpRaise.md] (type name); v5 framing [confirmed: https://github.com/Leetfs/VoxTrace/blob/HEAD/docs/PHOTON.md] |
+| Photon product | Photon Realtime (LoadBalancing). Current client uses the Photon Realtime **v5** SDK (`Photon.Client.Hashtable` type names). The iOS client carries the Realtime version constant `5.1.9` [decomp 2026.4.1]. | CURRENT | [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OpRaise.md] (type name); v5 framing [confirmed: https://github.com/Leetfs/VoxTrace/blob/HEAD/docs/PHOTON.md] |
 | Older stack | PUN (Photon Unity Networking) on top of LoadBalancing. Event codes 200–212 are PUN's. | HIST-2021 | [confirmed: https://github.com/vrchatphoton/vrchatphoton.github.io/blob/HEAD/docs/photon.md] |
 | Photon AppId | `bf0942f7-9935-4192-b359-f092fa85bef1` (published in a 2021 open-source bot; a 2026 capture shows op 231 param 224 starting with `bf0942f7-…` and calls it "constant") | both | [confirmed: https://github.com/pikkmin/PhotonAPI/blob/master/Examples/VRChat/Program.cs], prefix matches [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Operations.md] |
 | AppVersion (op param 220) | Format `Release_<build>_<photonVersion>`. Seen: `Release_1626_2.5` (current), `Release_2018_server_944_2.5` (2021). | both | [confirmed: Operations.md above; pikkmin Program.cs above]. How `<build>` maps to the VRChat client build number: TODO. |
@@ -42,7 +48,7 @@ current captures. Always dispatch on (era, code).
 | UDP port | Game-server traffic seen on UDP **27002**, which is Photon Cloud's alternate game-server port (name server 5058/27000, master 5055/27001, game 5056/27002). | CURRENT | [confirmed: https://github.com/Leetfs/VoxTrace/blob/HEAD/docs/PHOTON.md], ports [confirmed: https://doc.photonengine.com/realtime/current/connection-and-authentication/tcp-and-udp-port-numbers] |
 | Serialization protocol | GpBinary **Protocol 1.8** (`Protocol18`). Messages start with `0xF3`, then the message type (2=OperationRequest, 3=OperationResponse, 4=Event). | CURRENT | [confirmed: VoxTrace PHOTON.md] |
 | Encryption mode | Op 231 param 193 = `13` → `EncryptionMode.DatagramEncryptionGCM` (AES-256-GCM over whole datagrams). Datagram layout seen: `peerId:2, 0x01, challenge:4, nonce:12, ciphertext, tag:16`. | CURRENT | value [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Operations.md]; enum `DatagramEncryptionGCM = 13` [confirmed: https://github.com/ipodtouch0218/NSMB-MarioVsLuigi/blob/HEAD/Assets/Photon/PhotonRealtime/Code/Enums.cs]; param 193 = `ParameterCode.EncryptionMode` [confirmed: https://github.com/RugbugRedfern/FPS-Game-Tutorial/blob/HEAD/FPS%20Game/Assets/Photon/PhotonRealtime/Code/LoadbalancingPeer.cs]; datagram layout [confirmed: VoxTrace]. How keys are exchanged (the `EncryptionData`/param 192 returned in the auth response) belongs in the Photon transport spec. TODO there. |
-| Expected protocol | Op 231 param 195 = `0` → `ParameterCode.ExpectedProtocol`, value 0 = UDP | CURRENT | param name [confirmed: LoadbalancingPeer.cs above]; `ConnectionProtocol.Udp = 0` [confirmed: https://github.com/ihaiucom/learn.PhotonTrueSync/blob/HEAD/DllCode/Photon3Unity3D/ExitGames.Client.Photon/ConnectionProtocol.cs]. That VRChat's `0` in this param means that enum value is an inference [uncertain]. |
+| Expected protocol | Op 231 param 195 = `0` → `ParameterCode.ExpectedProtocol`, value 0 = UDP | CURRENT | param name [confirmed: LoadbalancingPeer.cs above]; `ConnectionProtocol.Udp = 0` [confirmed: https://github.com/ihaiucom/learn.PhotonTrueSync/blob/HEAD/DllCode/Photon3Unity3D/ExitGames.Client.Photon/ConnectionProtocol.cs]. The client passes a `ConnectionProtocol` argument into this param, so `0` is that enum value [disasm 2026.4.1: @0x13225C8]. |
 | Region | Op 231 param 210 (`ParameterCode.Region`), e.g. `eu`. The VRChat API region enum is `us, use, usw, usx, eu, jp, unknown`. The 2021 bot connected to `USW`. | both | [confirmed: Operations.md], enum [confirmed: https://github.com/vrchatapi/specification/blob/main/openapi/components/schemas/Region.yaml] (the schema's own description is "API/Photon region.", which suggests the same tokens are used for Photon [uncertain]). Exact API-region → Photon-region-token mapping (e.g. `us` → `usw`?): TODO |
 
 ### 1.1 Custom types registered with Photon (HIST-2021)
@@ -63,7 +69,12 @@ for V/Q/P. VRChat's own codes 100+ came from decompiled client code copied into 
 These serializers call Photon's static `Protocol.Serialize(float/int/short, …)`, which
 writes **big-endian** [confirmed:
 https://github.com/ihaiucom/learn.PhotonTrueSync/blob/HEAD/DllCode/Photon3Unity3D/ExitGames.Client.Photon/Protocol.cs].
-Whether the current client still registers these exact codes: TODO.
+
+CURRENT: the iOS client 2026.4.1 registers exactly four types: 87 `'W'` Vector2, 86 `'V'`
+Vector3, 81 `'Q'` Quaternion and 80 `'P'` Player [disasm 2026.4.1: @0x13014FC]. Payloads are
+big-endian, and Quaternion is written **w, x, y, z** [disasm 2026.4.1: @0x13020E4], unlike the bots.
+Codes 100 and 101 are not registered. They exist only inside VRChat's own parameter codec
+(`enum VrcParamType` in [vrchat-events.md](vrchat-photon.md)).
 
 ### 1.2 Endianness of VRChat-defined byte[] payloads (CURRENT)
 
@@ -72,8 +83,8 @@ header (`BitConverter.ToInt32(Data, 0)` on x86 is LE) [confirmed:
 https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Both.md], the event 10 headers
 and the 12-byte position/rotation blobs in event 74, which decode to sensible values only
 as LE (§9, re-decoded by the verifier). This is the opposite of Photon's big-endian
-`Protocol.Serialize` helpers. Extending this to events 11, 12, 13, 16 and 17 is an
-inference with no byte-level evidence [uncertain]. The HIST-2021 event-6 RPC parser (§6.3) used big-endian Photon helpers, so treat
+`Protocol.Serialize` helpers. The sender of events 7, 9 to 17 and 61 writes its header fields
+little-endian too [disasm 2026.4.1: @0x16910A8]. The HIST-2021 event-6 RPC parser (§6.3) used big-endian Photon helpers, so treat
 endianness as per-format.
 
 ---
@@ -175,12 +186,17 @@ Room properties (param 248):
 254 : false       IsVisible         (Photon GamePropertyKey 254)
 250 : object[]    PropsListedInLobby
   2 : "eyJhbGciOi…"   instance JWE token (fresh per join)
-  3 : 2 (i32)         TODO meaning
-  4 : enum "Active"   obfuscated enum, TODO meaning
-  5 : false           TODO
-  6 : true            TODO
-  7 : false           TODO
+  3 : 2 (i32)         version from the token response
+  4 : 225 (i32)       feature flags; "Active" is the client's name for the combination it sends
+  5 : false           constant; stored by the client, never used there
+  6 : true            constant; true makes joining clients upload the world metadata (event 25)
+  7 : false           constant; stored by the client, never used there
 ```
+Key 4 flags [decomp 2026.4.1]: Impostors 1, AppdmSecondary 0x10, QuickerJoin 0x20,
+PropMultipleNetworkIds 0x40, ShiftedUSpeakerID 0x80. Active = 0xE1 = all but AppdmSecondary.
+The properties are filled in at [disasm 2026.4.1: @0x29F9B3C] and read back at [disasm 2026.4.1:
+@0x21FDE18].
+
 [confirmed: Operations.md]. GamePropertyKey values [confirmed: LoadbalancingPeer.cs].
 `IsVisible=false` keeps VRChat rooms out of the Photon lobby listing [uncertain:
 inference].
@@ -222,16 +238,21 @@ e.g. wrld_ed4a3561-…:97783~hidden(usr_…)~region(eu)
 ### 4.1 What the client sends (CURRENT): op 226 param 249
 
 ```
-isInvisible             bool   False
+faceTrackingVersion     i32    1
+modTag                  bool   False      (constant)
+isInvisible             bool   False      (constant)
 inVRMode                bool   False
 showSocialRank          bool   True
 showGroupBadgeToOthers  bool   True
-groupOnNameplate        string grp_…
-useImpostorAsFallback   bool   True
+groupOnNameplate        string grp_…      ("" when no group is shown)
+useImpostorAsFallback   bool   False      (True in the older Operations.md capture)
 avatarEyeHeight         i32    880        (absent on first join of a session)
 avatarHipHeight         f32    0.5976793  (absent on first join of a session)
 ```
 [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Operations.md].
+`faceTrackingVersion`, `modTag` and `useImpostorAsFallback = False` come from a 2026-12-06 retail
+capture, and the iOS client writes the keys in this order with `modTag` and `isInvisible` as
+constants [disasm 2026.4.1: @0x2C69D68].
 The units of `avatarEyeHeight` are TODO. 880 is an integer, possibly millimetres
 [uncertain].
 
@@ -290,8 +311,8 @@ when it is non-empty [confirmed: VRCX photon.js `photonUserSusieCheck`].
 [confirmed: https://github.com/pikkmin/PhotonAPI/blob/master/Examples/VRChat/ClientExtensions.cs
 (`SetCustomProperties`); https://github.com/d4ne/XanotyPhoton/blob/main/Modules/VRChat/Photon/PhotonClient.cs
 (`OnConnectedToMaster`)]. `modTag` → "Moderator has joined" display [confirmed: VRCX
-photon.js]. `steamUserID` and `modTag` do not appear in the CURRENT captures. Treat them
-as historical or optional [uncertain].
+photon.js]. `steamUserID` does not appear in the CURRENT captures. `modTag` is now sent by every
+client as `false` (§4.1), so its presence no longer marks anyone.
 
 ---
 
@@ -310,14 +331,18 @@ Outgoing custom events go out as op **253** RaiseEvent:
 param names: LoadbalancingPeer.cs]. Operations.md says it "never saw more than three
 parameters" on op 253, so 246/247 are not in the CURRENT captures; their codes are
 confirmed only as Photon `ParameterCode.ReceiverGroup = 246`, `Cache = 247`
-[confirmed: LoadbalancingPeer.cs]. Whether VRChat sets them today is [uncertain].
+[confirmed: LoadbalancingPeer.cs]. VRChat sends `246 = 1` (All) for several events today, for
+example 21 to 23, 25, 43 and 44 [disasm 2026.4.1: @0x16A0758].
 
 Incoming `EventData`: `Code`, `Parameters[245]` = CustomData, `Parameters[254]` = sender
 ActorNr. Sender is **0** for server-relayed events (20, 24, 51, 53, 74) and **−1** for
 226 AppStats [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OnEvent.md].
 
 SendOptions: voice, movement and moderation each use their own channel and delivery mode
-[confirmed: Operations.md]. The exact channel numbers are not public. TODO. HIST-2021 bots
+[confirmed: Operations.md]. Small events use channel 0, reliable. Event 8 uses channel 24, and
+serialized objects use per-object channels 25 to 253. The table is in
+[vrchat-events.md](vrchat-photon.md)
+[disasm 2026.4.1: @0x16910A8, @0x16A4C38]. HIST-2021 bots
 disagree: pikkmin sent 202 on channel 1 reliable with AddToRoomCache; XanotyPhoton sent 202
 with `RaiseEventOptions.Default` and `SendOptions.SendReliable` (channel 0), and 33 on
 channel 0 reliable [confirmed: pikkmin ClientExtensions.cs; XanotyPhoton PhotonClient.cs].
@@ -333,39 +358,49 @@ channel 0 reliable [confirmed: pikkmin ClientExtensions.cs; XanotyPhoton PhotonC
 | 1 | Voice (USpeak) | Voice (USpeak/Opus) | byte[] |
 | 2 | ExecutiveMessage (server → client kick/alert text) | "Show message on screen" | string |
 | 3 | PastEvents (request to master) | sync request aimed at one actor (`252=[actor]`, no 245) | none |
-| 4 | SyncEvents (master → joiner) / "cached event" | "Master sync" (VRCX: param 254 = new master) | i32 [uncertain] |
+| 4 | SyncEvents (master → joiner) / "cached event" | past event-6 records from the master (VRCX: param 254 = new master) | byte[][] |
 | 5 | SyncFinished | "ask master for a data sync" (`252=[actor]`) | none |
 | 6 | ProcessEvent / VRCEvent RPC | RPC trigger | byte[] |
 | 7 | UnreliableSerialization (player IK, camera, muscles, ping) | unreliable object sync (e.g. drone); can carry movement | byte[] |
 | 8 | InterestManagement | out: interest table (byte[]); in: bool | see §6.6 |
-| 9 | ReliableSerialization (AV3 params, Udon sync, late-join pos) | not seen | — |
+| 9 | ReliableSerialization (AV3 params, Udon sync, late-join pos) | chunked large sync; still in the 2026.4.1 client, not seen in captures | byte[] |
 | 10 | — | Udon sync, scene objects | byte[] |
-| 11 | — | Udon sync, player objects (chunked FlatBuffers) | byte[] |
+| 11 | — | Udon sync, large bodies (chunked FlatBuffers) | byte[] |
 | 12 | — | Player movement / IK | byte[] |
 | 13 | — | Avatar parameter sync (~20 Hz) | byte[] |
-| 14 | — | Props (like 7) | byte[] |
-| 16 / 17 | — | Object sync / VRCPickup | byte[] |
+| 14 / 15 / 61 | — | Props: small / large (chunked) / small manual sync | byte[] |
+| 16 / 17 | — | Physics object sync / continuous Udon sync (older notes: VRCPickup) | byte[] |
 | 18 | — | Udon RPC call (network event) | Dictionary<byte,object> |
-| 20 | — | "Join world" (sender 0) | null |
-| 21, 26, 28 | — | unidentified (28: i32 actor of latest joiner?) | — |
-| 22 | — | Take ownership `[viewId, actorNr]` | i32[2] |
-| 24 / 25 | — | Instance snapshot in / out (chunked gzip → FlatBuffers) | object[] |
+| 20 | — | "Join world" (sender 0): owner of every object | i32[][] of `[viewId, actorNr]` |
+| 21 / 22 | — | Ownership request / take ownership `[viewId, actorNr]` | i32[2] |
+| 23 | — | Restricted views: scene views whose owner must approve a transfer. From every joining client | object[1] { i32[] viewIds } |
+| 24 / 25 | — | Instance snapshot in / world metadata out, from every joining client (chunked gzip → FlatBuffers) | object[] |
+| 26 / 27 | — | App suspended or resumed / new master actor (server only) | bool / i32 |
+| 28 / 29 | — | A player's / the instance's persistent data restored (server) | i32 actor / — |
+| 30 | — | Request no persistence | null |
 | 33 | ExecutiveAction (moderation) | Moderation / instance control | Dictionary<byte,object> |
-| 34 | RatelimitValueSync | Rate-limit table (requested by raising empty 34) | Dictionary<byte,object> |
-| 35 | RatelimitUpdate | "Ping-ish", no payload | null / i32[] |
-| 40 | UserRecordUpdate (short bitmask) | "Avatar refresh?" (int16) | short |
+| 34 | RatelimitValueSync | Network limits (requested by raising empty 34) | Dictionary<byte,object> |
+| 35 | RatelimitUpdate | Resets the event counters, ~1 Hz, no payload | null / i32[] |
+| 40 | UserRecordUpdate (short bitmask) | Same bitmask with more bits (§6.9) | short |
 | 42 | UserRecordUpdate2 (changed props only, added build 1169) | user-state broadcast, e.g. `{inVRMode}` | Hashtable |
 | 43 / 44 | — | Chatbox message / typing indicator | string / byte |
-| 51 | — | "OnLoaded?" `[viewId, bool, Dictionary[]]` (sender 0) | object[] |
-| 53 | — | Store product purchase notice | object[] |
-| 60 | PhysBonesPermissions | PhysBones permissions | string[] out, i32[][] in |
+| 50 | — | World store: purchase made | string (purchase token) |
+| 51 | — | World store: purchase confirmed `[i32 buyer, bool, Dictionary[] products]` (sender 0) | object[] |
+| 52 | — | World store: product used on an object | string[2] out, object[3] in |
+| 53 | — | World store: list of product owners | string[2] out, object[3] in |
+| 60 | PhysBonesPermissions | PhysBones permissions | i32[] out, i32[][] in (string[] out in HIST-2021) |
 | 66 | — | anti-cheat heartbeat | — |
-| 67 | — | "AppId" (unknown) | TODO |
-| 70 | — | VRCX handles portal spawn as 70 (sub-codes 20–24) | object[] [uncertain] |
-| 71 | — | Emoji (legacy; replaced by 76) | object[] |
-| 73 | — | private-avatar access token: not added YET | — |
-| 74 | — | World object multiplexer (portal, pedestal, sticker, print, camera, drone, props, warp effect) | Dictionary<byte,object> |
+| 67 | — | Mobile app integrity component, out of scope | string[3] |
+| 70 | — | VRCX handles portal spawn as 70 (sub-codes 20–24); not in the 2026.4.1 iOS client | object[] [uncertain] |
+| 71 | — | Emoji (legacy; replaced by 76); not in the 2026.4.1 iOS client | object[] |
+| 72 | — | Focus-view camera state | byte |
+| 73 | — | Content access token request / reply | Dictionary<byte,object> / Hashtable |
+| 74 | — | Placed objects (portal, sticker, print, camera, drone, props, warp effect, gift, share) | Dictionary<byte,object> |
 | 76 | — | Emoji (`{0:id, 1:JWT}`) | Dictionary<byte,object> |
+| 77 | — | Instance content settings changed (server) | Dictionary<string,object> |
+| 78 | — | Gift activation | Dictionary<byte,object> |
+| 198 | — | Local only: one unpacked entry of event 24 | — |
+| 199 | — | Bulk data: several events in one gzip stream (server) | byte[] |
 | 200–212 | PUN: 200 RPC, 201 SendSerialize, 202 Instantiation, 203 CloseConnection, 204 Destroy, 205 RemoveCachedRPCs, 206 SendSerializeReliable, 207 DestroyPlayer, 208 AssignMaster, 209 OwnershipRequest, 210 OwnershipTransfer, 211 VacantViewIds, 212 levelReload | 202 Player Instantiate (Hashtable) still listed | — |
 | 223 | Photon AuthEvent | Photon AuthEvent | Photon-internal |
 | 226 | AppStats | AppStats (sender −1) | Photon-internal |
@@ -379,7 +414,9 @@ column [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/R
 and the Both/OnEvent/OpRaise/UnSorted pages]. PUN constants [confirmed:
 https://github.com/OpenHogwarts/hogwarts/blob/HEAD/Assets/Photon%20Unity%20Networking/Plugins/PhotonNetwork/PhotonClasses.cs
 (`class PunEvent`)]. LoadBalancing event codes 223/226/253/254/255 [confirmed:
-LoadbalancingPeer.cs `class EventCode`]. The vrchatphoton table lists "200 SendSerialize";
+LoadbalancingPeer.cs `class EventCode`]. Codes 14, 15, 20 to 30, 50 to 53, 61, 67, 72, 73, 77, 78,
+198 and 199 [disasm 2026.4.1: name table @0x21414A8, receivers @0x28C4364 and @0x286BF1C]. The
+2026.4.1 client still handles 209 and 210 like 21 and 22. The vrchatphoton table lists "200 SendSerialize";
 PUN's own source has 200 = RPC and 201 = SendSerialize, so that entry is wrong.
 
 VoxTrace labels 253/254/255 as unknown VRChat events. They are the standard LoadBalancing
@@ -410,7 +447,8 @@ struct USpeakPacket {
 https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/Voice/imhex.h]. The ImHex pattern
 reads `size` at offset +2 of each packet and steps `size + 4`. The pattern uses ImHex's
 default (little-endian) byte order [uncertain: no explicit endianness pragma].
-- Max single USpeak packet: `0x3FF` (1023) bytes. Larger packets are dropped by receivers.
+- HIST: max single USpeak packet `0x3FF` (1023) bytes. The current client checks the whole payload
+  instead: 17 to 1027 bytes [disasm 2026.4.1: @0x224A228].
 - Opus: band mode 48 kHz, bitrate listed as "24 kHz" (likely 24 kbit/s), "Opus Delay"
   20 ms, stereo [confirmed: Voice/README.md]. Reading "Opus Delay 20 ms" as a 20 ms
   frame size is [uncertain].
@@ -421,8 +459,10 @@ default (little-endian) byte order [uncertain: no explicit endianness pragma].
 CURRENT changes: the actor number is **no longer in the payload**. The payload "starts
 with a server timestamp, followed by Opus frames. Each frame carries its own sequence
 number and length" [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Both.md].
-So the CURRENT layout is probably `int32 serverTime` + `USpeakPacket[]` [uncertain]. The
-exact widths in the current version are TODO. Get a capture of your own client to confirm.
+So the CURRENT layout is `int32 serverTime` + `USpeakPacket[]`, little-endian, with the same
+packet header [disasm 2026.4.1: writers @0x2FFCAF8 and @0x2FA4868, readers @0x2249E0C and
+@0x2FA3AD4]. Current voice is mono, 48 kHz, 20 ms frames. Details:
+[voice audio](../content/voice-audio.md).
 
 Rate limit HIST-2021: 60/s (§6.8).
 
@@ -459,6 +499,10 @@ HIST-2021 (SDK2 `VRC_EventHandler`): `VrcEventType` enum, index = value:
 27 AddVelocity    28 SetVelocity    29 AddAngularVelocity 30 SetAngularVelocity
 31 AddForce       32 SetUIText      33 CallUdonMethod
 ```
+The real enum has no value 23, so from AnimationIntAdd on every number in this list is one too
+low: AnimationIntAdd is 24 and CallUdonMethod is 34 [decomp 2026.4.1:
+VRCSDKBase/VRC/SDKBase/VRC_EventHandler.cs; same in a June 2025 desktop dump].
+
 [confirmed: https://github.com/vrcx-team/VRCX/blob/HEAD/src/shared/constants/photon.js
 (`photonEventType`)]. VRCX logs `EventType > 34` as "non existent RPC" [confirmed:
 VRCX photon.js `parseVRCEvent`]. Type 14 (SendRPC) carries names such as
@@ -497,7 +541,10 @@ CURRENT: payload is `byte[]`. The method-name string starts at **offset 26**. A
 community snippet does `UTF8.GetString(packet, 26, len-26)` and strips control characters.
 Outputs look like `(Camera) >> ChangeVisibility`, `>> PlayEmoteRPC` [confirmed:
 https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Both.md]. The 26-byte header
-layout is TODO. VoxTrace also sees avatar parameter names such as `DisableGravities`
+is not fixed: it is a type byte, two i32, an empty object path, the event type, flags and the
+numeric parameters, then the string. With a non-empty path the string starts later. Full
+little-endian record: `struct VrcRpcCurrent` in [vrchat-events.md](vrchat-photon.md)
+[disasm 2026.4.1: @0x28B6728]. VoxTrace also sees avatar parameter names such as `DisableGravities`
 inside event-6 data [confirmed: VoxTrace PHOTON.md].
 
 ### 6.4 Events 7 / 12 / 14 / 16 / 17: serialization (movement, IK, objects)
@@ -515,15 +562,18 @@ CURRENT:
   [confirmed: Both.md].
 - **12**, player movement/IK. Starts with a server timestamp and a flag saying whether
   tracking data is present. If it is, position, rotation (compressed, not 4 × f32) and the
-  IK payload follow. The payload has no actor number; the sender is the Photon sender.
+  IK payload follow. It is sent at most 5 times per second on desktop and mobile and 20 times in
+  VR by default ([send rate](vrchat-movement-avatars.md)). The payload has no actor number; the sender is the Photon sender.
   Receivers interpolate on the embedded timestamp. It uses its own channel [confirmed:
   Both.md, OpRaise.md].
 - **14** props, **16** object sync (viewId + server timestamp, then position), and
-  **17** VRCPickup all have the same shape as 7 [confirmed: Both.md].
-- **13**, avatar parameter sync, ~20 Hz. VoxTrace sees an 8-byte header followed by a
-  Protocol18 array [confirmed: VoxTrace PHOTON.md §4]. Layout TODO.
-- Exact byte layouts for 7/12/13 (quantisation, flag bits, IK/muscle encoding) are
-  **TODO**. No public source gives them.
+  **17** (continuous Udon sync; the source says VRCPickup) all have the same shape as 7 [confirmed: Both.md].
+- **13**, avatar parameter sync, ~20 Hz. It has a 10-byte header (view id, server time, chunk
+  index, chunk count) and then a FlatBuffers chunk [disasm 2026.4.1: @0x16910A8]. VoxTrace's
+  "8-byte header followed by a Protocol18 array" [VoxTrace PHOTON.md §4] is wrong for this
+  build: the two extra bytes and the FlatBuffers root offset look like one.
+- **9**, **11** and **15** use the same 10-byte header; **61** is the small manual-sync prop.
+- Bodies are described in [vrchat-movement.md](vrchat-movement-avatars.md).
 
 ### 6.5 Udon sync: events 10 / 11 / 18 (CURRENT)
 
@@ -532,22 +582,25 @@ CURRENT:
   depends on the Udon program. In captures, the owner of the scene objects relays the
   state [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OnEvent.md].
   Test vectors in §9.1.
-- **11**, player-owned objects. Header = network id, message id, chunk counter. Body =
-  a **FlatBuffers** buffer that is valid only after every chunk sharing the message id has
-  been reassembled. Variables come either "named" (with name and type tag) or
+- **11**, large Udon bodies. Header = `i32 networkId`, `i32 serverTime`, `u8 chunkIndex`,
+  `u8 chunkCount` [disasm 2026.4.1: @0x16910A8]. The server time is the "message id" of older
+  notes: all chunks of one message share it. Body = a **FlatBuffers** buffer that is valid only
+  after every chunk has been joined. Variables come either "named" (with name and type tag) or
   "positional" [confirmed: Both.md].
 - **18**, Udon network event (RPC): `Dictionary<byte, object>`
 
   | Key | Type | Meaning |
   |---|---|---|
-  | 0 | byte | action (seen: 2) |
-  | 1 | i32 | hash of entry-point name (unsigned value carried in a signed field) |
+  | 0 | byte | target: 1 owner, 2 everyone else |
+  | 1 | i32 | Fletcher-32 of the entry-point name (unsigned value carried in a signed field); see [Udon runtime](../content/udon-runtime.md#name-hash) |
   | 2 | i32 | view/network id |
-  | 3 | byte | argument count (present only with args) |
+  | 3 | byte | component index: which behaviour on the object (older notes: argument count) |
   | 4 | byte[] | arguments, FlatBuffers table |
-  | 255 | u32 | unidentified (present only with args) |
+  | 5 | i32 | split info, only when arguments are split |
+  | 255 | u32 | local rate-limit key; removed before sending |
 
-  [confirmed: Both.md]. Test vector in §9.3. The hash function is TODO.
+  Types [confirmed: Both.md]; meanings [disasm 2026.4.1: @0x16F256C, @0x214E070]. Test vector in
+  §9.3. Hash function, target values and argument table: [Udon runtime](../content/udon-runtime.md).
 - Creator-side limits that shape these payloads [confirmed:
   https://github.com/vrchat-community/creator-docs/blob/main/Docs/docs/worlds/udon/networking/network-details.md,
   .../events.md]:
@@ -577,8 +630,12 @@ list can also be sent **compressed**; the first byte tells the two forms apart. 
 missing from the table is not serialized to you at all, voice included. Network ids
 split into owner + local object id. Incoming 8 is a single `bool` (sender 0)
 [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OpRaise.md,
-OnEvent.md]. VoxTrace sees param 245 as a bool [confirmed]. The record widths,
-discriminator values and compression algorithm are TODO.
+OnEvent.md]. VoxTrace sees param 245 as a bool [confirmed].
+
+Records are 5 bytes: `u8 rate` (at most 250) then `i32 LE networkId`. When the table is 65 bytes
+or more and compression helps, the client sends `0xFF` followed by a gzip stream of `i32 LE`
+length plus the same records [disasm 2026.4.1: @0x168F7A4, @0xB60EA28]. The client's name for this
+event is `frequency_request`, so the byte is an update rate [uncertain: unit].
 
 ### 6.7 Event 33: moderation / ExecutiveAction
 
@@ -611,7 +668,7 @@ Seen in use (CURRENT unless noted):
   https://github.com/vrcx-team/VRCX/blob/HEAD/src/stores/photon.js case 33;
   https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OnEvent.md]. These say how
   *others* moderate *you*, so a client can hide or mute itself for those viewers.
-- **13 and 25, moderation messages**: key 2 = template string with `{{name}}`
+- **13 and 25, vote to kick**: 13 asks, 25 gives the result [disasm 2026.4.1: @0x1767B3C]; key 2 = template string with `{{name}}`
   placeholders, key 14 = Dictionary of substitutions [confirmed: VRCX photon.js].
   Sub-code 25 is not in the HIST-2021 table.
 - **20, request player-mods** (HIST-2021 outgoing, on join, to Others, reliable,
@@ -621,8 +678,10 @@ Seen in use (CURRENT unless noted):
   verifier decoded the blob: a 2-element `string[][]` holding two zero-length `string[]`)
   [confirmed:
   https://github.com/d4ne/XanotyPhoton/blob/main/Modules/VRChat/Photon/PhotonClient.cs].
-  The two inner arrays are probably the blocked and muted user-id lists [uncertain].
-  Whether today's client still raises this is TODO.
+  The two inner arrays are the blocked and the muted user ids, in that order. Today's client
+  still sends this, as the answer to a server request of the same type; it also echoes the
+  request's key 12 (`i32[]`) [disasm 2026.4.1: @0x178CD88].
+- 2026.4.1 handles 2, 8, 9, 11, 12, 13, 20, 21, 24, 25 and 32, and sends 5, 8, 9, 13, 20, 22 and 23.
 - Kick/ban/warn are server-authoritative (OptoCloud marks 33 "Authoritative: Yes").
   HIST-2021 event 2 ExecutiveMessage carries the disconnect reason string [confirmed:
   https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/ExecutiveMessage/README.md].
@@ -635,14 +694,19 @@ Seen in use (CURRENT unless noted):
   `{1:60, 3:5, 4:200, 5:50, 6:400, 7:500, 8:1, 9:75, 33:2, 40:1, 42:1, 60:1, 202:1, 209:20, 210:90}`
   [confirmed: https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/RatelimitValueSync/README.md].
   CURRENT data is `Dictionary<byte,object>` where key 0 holds
-  `Dictionary<byte,int>` (event code → cooldown). Entries for 12, 43, 74 and others are
-  seen; values are not published. The client applies them itself. The table is requested
+  `Dictionary<byte,int>` (event code → maximum events per period, not a cooldown). Key 1 is
+  the same for bytes, key 3 the total byte budget and key 4 its reserve
+  [disasm 2026.4.1: @0x2149284]. A period is one second: the client clears its counters itself every
+  second, and also when event 35 arrives [disasm 2026.4.1: @0x214C390]. The client's built-in
+  values and all keys are in [vrchat-events.md](vrchat-photon.md). The client applies
+  them itself. The table is requested
   by raising `op253 {244:34}` with no payload right after join [confirmed:
   https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OnEvent.md, Operations.md].
   **A well-behaved client must honour this table.**
 - 35 RatelimitUpdate: HIST-2021 `null` or `int[]` of rate-limited actors, 1 Hz
   [confirmed: OptoCloud RatelimitUpdate/README.md]. CURRENT: no payload, sender 0,
-  "ping-ish" [confirmed: Harmonyasha OnEvent.md].
+  "ping-ish" [confirmed: Harmonyasha OnEvent.md]. It clears the per-period counters
+  (`reset_event_counts`) [disasm 2026.4.1: @0x21444F0].
 
 ### 6.9 Events 40 / 42: user-record refresh
 
@@ -650,7 +714,9 @@ Seen in use (CURRENT unless noted):
   3 Status, 4 Allow_Avatar_Copying, 5 Profile_Picture, 6 Bio. Raised after the
   matching API change; the server then broadcasts SetActorProperties with fresh API data
   [confirmed: https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/UserRecordUpdate/README.md].
-  CURRENT: listed as "Avatar Refresh?", int16 [confirmed: Harmonyasha OpRaise.md].
+  CURRENT: listed as "Avatar Refresh?", int16 [confirmed: Harmonyasha OpRaise.md]. It is the
+  same bitmask; bit 5 is now Profile_Banner, and bits 7 to 12 are Bio_Links, Tags, Pronouns,
+  AgeVerificationStatus, Avatar_Look and Profile_Decorations [decomp 2026.4.1].
 - 42: added in build 1169 (the IK 2.0 beta prep). It replaces op 252 SetProperties and
   sends only changed properties [confirmed:
   https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/UserRecordUpdate2/README.md].
@@ -666,10 +732,12 @@ Seen in use (CURRENT unless noted):
   compressed and contains a FlatBuffers buffer with Udon object state.
 - 25 (outgoing): `object[] { i32 chunkCount, i32 chunkIndex, byte[] chunk }`. The joined
   stream is **gzip** (the first chunk starts with a gzip header). Inflated, it is an index
-  followed by records keyed by object id. Sent reliably on its own channel.
+  followed by records keyed by object id. Sent reliably, on channel 0 in 2026.4.1.
 
 [confirmed: https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/OnEvent.md]. The
-chunk size, the compression used by 24, and the FlatBuffers schema are TODO.
+chunk size is TODO. Both directions use the same format: a gzip stream holding an `i32 LE` length
+and a `WorldMetadata` FlatBuffer [disasm 2026.4.1: @0x16E0BBC, @0xB60EDFC]. Its fields are listed in
+[vrchat-events.md](vrchat-photon.md).
 
 ### 6.11 Event 202: instantiate (player join → ready)
 
@@ -697,7 +765,11 @@ https://github.com/OpenHogwarts/hogwarts/blob/HEAD/Assets/Photon%20Unity%20Netwo
 
 View-id suffixes (HIST-2021): `00001` VRCPlayer, `00002` USpeak, `00003`
 PlayableController, `00004` BigData [confirmed:
-https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/README.md].
+https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/README.md]. CURRENT: `00003` is the big-data
+view (player state) and `00004` the avatar parameters [disasm 2026.4.1: @0x14527E4].
+
+CURRENT receivers ignore event 202. Each client creates the player objects from the actor list, and
+the first event 12 with a root transform places them [disasm 2026.4.1: @0x28C4364, @0x14527E4].
 
 OptoCloud records the raise as `245 = {{48, "VRCPlayer"}}, 247 = 4` [confirmed:
 https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/Instanciate/README.md]. Param 247
@@ -709,7 +781,10 @@ CURRENT: 202 is still listed as "Player Instantiate, Hashtable" with no detail
 [confirmed: Harmonyasha OpRaise.md]. VRCX marks a player as `hasInstantiated` when it
 receives 202 from them [confirmed: VRCX photon.js case 202]. CURRENT view ids look like
 `77110005`, `6710007` (derived from owner id + index) [confirmed: Harmonyasha OnEvent.md,
-Event74.md]. The current multiplier is unresolved: 10000 or 100000 [uncertain]. TODO.
+Event74.md]. The multiplier is **100000**: a retail 202 of actor 1 carries view ids 100001 to
+100004, and the client builds the ids as `actor * 100000 + n` [disasm 2026.4.1: @0x28C4364].
+The CURRENT 202 has keys 0, 4, 6 and 7 only, and no cache parameter
+([vrchat-events.md](vrchat-photon.md), worked example 1).
 
 Join → ready flow, best reconstruction (CURRENT) [uncertain: ordering assembled from
 several sources]:
@@ -739,7 +814,8 @@ OptoCloud docs (including `245={48,"VRCPlayer"}, 247=4`), so do not read it as p
   https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Both.md]. Udon's
   `OnOwnershipRequest` lets the current owner approve or reject a transfer [confirmed:
   https://github.com/vrchat-community/creator-docs/blob/main/Docs/docs/worlds/udon/networking/ownership.md].
-  How a rejection travels on the wire is TODO.
+  How a rejection travels on the wire is TODO. Event 21 is the request, with the same payload as
+  22 [disasm 2026.4.1: @0x16ACB58].
 - Master: the first joiner becomes master; the server picks a new master before
   `OnPlayerLeft` fires; master is the default owner of objects never explicitly owned
   [confirmed: ownership.md]. Master changes show up as `MasterClientId` (param 203) on
@@ -759,12 +835,19 @@ OptoCloud docs (including `245={48,"VRCPlayer"}, 247=4`), so do not read it as p
 | 4 | byte[12] | position, 3 × f32 LE |
 | 5 | byte[12] | rotation, 3 × f32 LE euler degrees |
 | 6 | i32 | lifetime s (30 for portals) |
-| 7, 8, 9, 11 | bool/byte | TODO |
+| 7 | bool | only written by the client; server-side meaning is a SPEC-GAP |
+| 9 | bool | the object already existed: show it without the spawn effect |
+| 8 | byte | who may see it: 0 All, 1 Friends, 2 Group |
+| 10 | byte | destroy reason, props only |
+| 11 | i32 | owner actor number, added by the server |
 | 128+ | — | kind-specific |
 
 Kinds: 0 Portal, 1 Avatar pedestal (`2 = file_…`), 2 VRC+ gift drop (also the legacy
 sticker id), 4 Print (`128 = prnt_…`), 5 Drone body, 6 Drone controller / Camera,
 8 Sticker, 9 Inventory prop (old), 10 Warp effect, 11 Inventory prop (current).
+The 2026.4.1 client's own list is Portal 0, GiftDisplay 3, Print 4, Drone 5, UserCameraIndicator 6,
+Share 7, Sticker 8, WarpEffect 10, Prop 11; it has no 1, 2 or 9. Op 2 is update and 3 is request
+failure; ops from 128 depend on the kind [decomp 2026.4.1].
 Incoming sender is always 0. Attribute the object by key 3 (key 2 for portals), matched
 against `user.id` [confirmed:
 https://github.com/Harmonyasha/VRChat-Event-Codes/blob/main/Event74.md].
@@ -784,26 +867,28 @@ minting for the warp-effect token is [uncertain]. Do not cache or replay them.
 Conflict: VRCX parses portals from **event 70**, with sub-codes in `245[0]`:
 20 spawn (`1` portalId, `2` userId, `5` shortName, `8.name` world name), 21 spawn without
 world, 22 delete, 23 player count (`3`), 24 error [confirmed: VRCX photon.js case 70].
-Harmonyasha documents portals on 74. Event 70 may be an older or a different path
-[uncertain]. TODO: settle this against your own capture.
+Harmonyasha documents portals on 74. The 2026.4.1 iOS client uses 74 only and has no code 70 or
+71 [disasm 2026.4.1: code list @0xB56A5B4], so 70 is an older path. A current desktop build was not
+checked [uncertain].
 
 ### 6.14 Small events (CURRENT)
 
 - 43 chatbox: `string`, to Others, DoNotCache, rate-limited by the 34 table.
   44 typing: `byte` 0/1 [confirmed: Harmonyasha Both.md; VRCX case 43].
-- 60 PhysBones permissions: client sends `string[]` of full user ids allowed to
+- 60 PhysBones permissions: HIST: client sent `string[]` of full user ids allowed to
   interact (self included if self-interact is on; users with an explicit "enable"
   override are included even under "Nobody"; when interactions are paused the array is
-  empty, or only self if self-interact is on); server sends `i32[][]` (format TODO)
+  empty, or only self if self-interact is on); server sends `i32[][]`
   [confirmed:
   https://github.com/OptoCloud/VRC-PhotonDocs/blob/HEAD/PhysBonesPermissions/README.md,
   which has worked JSON examples for each setting]. Harmonyasha lists 60 under "both
   directions" as `System.Int32[]` without saying which direction [confirmed: Both.md];
-  whether the CURRENT client→server form is still `string[]` is [uncertain].
+  CURRENT client→server is `i32[]` actor numbers, and server→client is `i32[][]` where each inner
+  array is `[allowed actor, …, actor]`: the last number is the player whose list it is [disasm 2026.4.1: @0x221E830, @0x221D390].
 - 71 emoji (legacy): `245[0]` type (0 default → `245[2]` emoji index; 1 custom →
   `245[1]` file id) [confirmed: VRCX case 71]. 76 emoji (current): `{0: "default_cloud" |
   inv_…, 1: JWT}` [confirmed: Harmonyasha OpRaise.md].
-- 53 store purchase: `object[] { ":20F/", "prod_…", string[] buyerDisplayNames }`
+- 53 list of product owners: `object[] { ":20F/", "prod_…", string[] buyerDisplayNames }`
   [confirmed: Harmonyasha OnEvent.md].
 
 ---
@@ -888,7 +973,8 @@ FlatBuffers decode of key 4: root uoffset = 12 → table @12, soffset 8 → vtab
 `{vtsize 8, tblsize 8, field0 absent, field1 @+4}` → field1 @16 = `04 00 00 00`.
 The vtable layout is confirmed by FlatBuffers rules. What field1 means (an inline int,
 or a uoffset → @20 = `00 00 00 00`, i.e. an empty vector or the int value 0) is
-[uncertain]. The schema is TODO.
+[uncertain]. The schema is in [Udon runtime](../content/udon-runtime.md). Key 255 shows here
+because the capture was taken before the send queue removed it.
 
 Without arguments: `{1:(i32)613549406, 0:(byte)2, 2:(i32)450}`.
 
@@ -910,16 +996,17 @@ concrete bytes.
 
 1. Current name-server host, region-token mapping, and the API endpoint that mints the
    instance JWE for the second JoinGame.
-2. Meaning of room-property keys 3–7, and what the server returns for JoinGame #1.
-3. Byte layouts for events 6 (26-byte header), 7, 12, 13: quantisation, compressed
-   rotation, IK/muscle encoding, flag bits. No public source has them. OptoCloud kept
-   them private on purpose.
-4. Event 1 current header widths; event 8 record widths, discriminator and compression;
-   event 24 compression and FlatBuffers schemas for 10/11/18/24/25; the Udon entry-point
-   hash function.
-5. Current view-id multiplier (10000 vs 100000) and current 202 payload.
-6. SendOptions channel numbers per event family.
-7. Event 70 vs 74 for portals; meanings of 21, 26, 28, 51, 67.
+2. What the server returns for JoinGame #1 beyond the game server address and room name. Room keys 5
+   and 7 are stored by the client but never used there.
+3. Closed: the event 6 record, the event 7 to 17 headers and most bodies. See
+   [vrchat-events.md](vrchat-photon.md) and
+   [vrchat-movement.md](vrchat-movement-avatars.md).
+4. Event 1 header widths: see [voice audio](../content/voice-audio.md). Closed: event 8 records
+   and compression, event 24 compression, and the 24/25 table fields.
+5. Closed: the view-id multiplier is 100000; the current 202 payload is keys 0, 4, 6, 7.
+6. Closed for iOS 2026.4.1: send channels. Desktop not compared.
+7. Closed: 70 is an old portal path, and 21, 26, 28 and 51 are identified (§6.0). 67 belongs to the
+   mobile app integrity component and is out of scope.
 8. How `hwid` is derived. This is deliberately not researched further here.
 9. Dates for the event renumbering. "Networking v2" was not found as a name.
 
@@ -1030,10 +1117,21 @@ Changed:
 - Sources: the sensitive repo is `OptoCloud/PhotonDocs-Sensitive`, not
   `VRC-PhotonDocs-Sensitive`. Two Photon SDK source files added.
 
-Still uncertain / unresolved (unchanged TODOs): the current name server; the API-region →
-Photon-region mapping; the instance-JWE endpoint and the response to JoinGame #1; room
-props 3–7; byte layouts of events 1 (current), 6 (26-byte header), 7, 8, 12, 13; the
-FlatBuffers schemas for 10/11/18/24/25 and the entry-point hash; the event-24 compression;
-channel numbers; the current view-id multiplier; 70 vs 74 for portals; events 21/26/28/51/67.
+Update 2026-12-24, from the iOS client 2026.4.1: §1.1, §2.3, §4.1, §5, §6 and §10 were corrected.
+The two lists above describe the 2026-11-21 state and are kept as they were, except that room props
+3–4, events 6, 8, 11 and 13 headers, event-24 compression, channel numbers, the view-id multiplier
+(100000), 70 vs 74 and events 21/26/28 were settled in the first pass, and room props 3–7, the FlatBuffers schemas, the entry-point hash and
+events 50, 51 and 67 in the second.
+
+Still open on 2026-12-24:
+
+- how API regions map to Photon regions, and what the master server returns for JoinGame #1 beyond
+  the values in §10;
+- the server-side meaning of room props 5 and 7 and of event 74 key 7;
+- how `hwid` is derived (out of scope) and how the `AppVersion` number is chosen per build;
+- a check of the event 1, 12 (hands, face, eyes) and 13 bodies against a full desktop capture;
+- whether any desktop build still sends events 70 and 71;
+- desktop values of limits, channels and send rates, which were read from the iOS build only.
+
 Harmonyasha's README says the files were edited with an AI for wording, so treat its
 prose (not its captured dumps) with some caution.

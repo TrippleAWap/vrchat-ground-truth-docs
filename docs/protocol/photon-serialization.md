@@ -1,6 +1,6 @@
 # Photon serialization (Protocol16 / Protocol18) and the Realtime/LoadBalancing operation layer
 
-Status: research spec, written from public open-source code only. Nothing here was taken from live traffic, and no Photon or VRChat server was contacted.
+Status: research spec, written from public open-source code and then checked against the Photon client 5.1.17.0 in the VRChat 2026.4.1 build (iOS). Nothing here was taken from live traffic, and no Photon or VRChat server was contacted.
 
 Scope: the byte layout of Photon's two "GpBinary" serialization protocols, the message envelope that carries OperationRequest, OperationResponse and EventData, and the Photon Realtime (LoadBalancing) layer built on top: the connection flow, operation, parameter, event and error codes, and AuthenticationValues and RaiseEventOptions encoding. The ENet-style UDP transport (headers, commands, acks, fragments, CRC, encryption) is **out of scope** and belongs in a separate transport doc. VRChat-specific event codes and payloads are also out of scope.
 
@@ -9,6 +9,7 @@ Scope: the byte layout of Photon's two "GpBinary" serialization protocols, the m
 Every claim has a tag:
 
 - `[confirmed: KEY]` means the claim was read directly in source code. KEY points to a URL in [Sources](#sources). Where two or more independent implementations agree, all of them are listed.
+- `[disasm 2026.4.1: Method @0xRVA]` means the claim was read in the machine code of that VRChat build. Where it disagrees with an open-source reimplementation, it wins.
 - `[uncertain]` means the claim is inferred, the sources disagree, or no source was found.
 - `TODO` marks a known gap and says what is missing.
 
@@ -92,7 +93,7 @@ What the elements look like depends on `elementType`:
 Layout: `44 | u8 keyType | u8 valueType | i16 count | count × (key, value)` `[confirmed: SE-P16]`
 
 - A keyType or valueType of `0x00` (or `0x2A`) means "object": each key or value then carries its own type byte. Otherwise keys and values are written untyped `[confirmed: SE-P16]`.
-- Caveat: SE-P16's DictionaryArray reader (`y` + `D`) treats only `0x00` as dynamic (it tests `keyTypeCode > 0`), so a `0x2A` there would be misread. Writers only emit `0x00` `[confirmed: SE-P16]`.
+- Caveat: SE-P16's DictionaryArray reader (`y` + `D`) treats only `0x00` as dynamic (it tests `keyTypeCode > 0`), so a `0x2A` there would be misread. Writers only emit `0x00` `[confirmed: SE-P16]`. The official reader does the same `[disasm 2026.4.1: DeserializeDictionaryArray @0xA3EBA48]`.
 - The Protocol16 reader **rejects** `D` or `y` as the key or value type ("protocol 1.6 does not support nesting Dictionary or Arrays into Dictionary keys/values"). The writer can still emit a nested dictionary header when the value type is a Dictionary, so in practice nest only through `object` (0) `[confirmed: SE-P16]`.
 - Entries whose key deserializes to null are skipped `[confirmed: SE-P16]`.
 
@@ -107,7 +108,7 @@ The ParameterTable is `i16 count | count × (u8 key, typed value)` `[confirmed: 
 | EventData | `u8 eventCode` + ParameterTable `[confirmed: SE-P16]` |
 | DisconnectMessage | `i16 code` + typed debugMessage + ParameterTable `[confirmed: SE-P16]` |
 
-When nested as a value, these take the type bytes `q` (0x71), `p` (0x70) and `e` (0x65) `[confirmed: SE-P16]`. (Note: when the debug message is non-empty, the ServerEmus *writer* omits the `0x73` type byte, but its own reader and RecToon's reader both expect a typed value. Implement it typed `[confirmed: R-P16]`; the omission looks like a bug in that emulator `[uncertain]`.)
+When nested as a value, these take the type bytes `q` (0x71), `p` (0x70) and `e` (0x65) `[confirmed: SE-P16]`. (Note: when the debug message is non-empty, the ServerEmus *writer* omits the `0x73` type byte, but its own reader and RecToon's reader both expect a typed value. Implement it typed `[confirmed: R-P16]`. The official P16 writer has the same omission and the official reader expects a typed value `[disasm 2026.4.1: SerializeOperationResponse @0xA3E6F10, DeserializeOperationResponse @0xA3E7154]`. It does no harm there because a client never sends responses.)
 
 ### 2.6 Custom types (P16)
 
@@ -119,7 +120,7 @@ Layout: `63 | u8 customCode | i16 length BE | length bytes` `[confirmed: SE-P16]
 
 ### 3.1 Endianness
 
-Fixed-width short, ushort (the Int2/Long2 payloads), float and double, including their arrays, are **little-endian** `[confirmed: T-P18, K-P18, R-P18]`.
+Fixed-width short, ushort (the Int2/Long2 payloads), float and double, including their arrays, are **little-endian** `[confirmed: T-P18, K-P18, R-P18]` `[disasm 2026.4.1: ReadInt16 @0xA3ECC6C, WriteInt16 @0xA3EC1C4, ReadUShort @0xA3EF144]`.
 
 > Conflict: ServerEmus/Plugin.Photon (and its ancestor FakePhoton) write P18 shorts, ushorts, floats and doubles through `*Big` helpers, and those helpers really do byte-reverse (`BinaryPrimitives.ReverseEndianness` / `WriteSingleBigEndian`) `[confirmed: SE-EXT]`. Neither project is self-consistent. SE-P18 reads scalar float and double with plain `ReadSingle`/`ReadDouble` (LE), but reads shorts, ushorts and short/float/double arrays BE `[confirmed: SE-P18]`. FakePhoton likewise reads scalar floats LE and float arrays BE. Three independent implementations that parse or serve real Photon clients (two Albion Online traffic parsers and one Rec Room server emulator) all use LE. **Use LE.**
 
@@ -187,7 +188,7 @@ Custom-type *payloads* are opaque bytes, so their inner endianness is whatever t
 Notes:
 - Typed array codes are `0x40 | elementCode`, for example `0x40|0x03 = 0x43` for ByteArray and `0x40|0x13 = 0x53` for CustomTypeArray `[confirmed: SE-P18 (WriteArrayType ORs 0x40)]`.
 - Code 1 and codes 22, 35..63, 65, 72 and 75..82 are undefined. Readers throw on them `[confirmed: T-P18]`.
-- Slim range: writers use the slim form only for `customCode < 100`, so 128..227 `[confirmed: SE-P18]`. The T-P18 (`MaxSlimCustomTypeCode = 228`), SE-P18 and ZP readers accept 128..**228** inclusive `[confirmed: T-P18, SE-P18, ZP]`. R-P18 has no upper bound and treats any code >= 128 as slim `[confirmed: R-P18]`. Treat 228 as an off-by-one inclusive bound in the reference library `[uncertain]`. Codes 229..255 are unassigned either way.
+- Slim range: writers use the slim form only for `customCode < 100`, so 128..227 `[confirmed: SE-P18]`. The T-P18 (`MaxSlimCustomTypeCode = 228`), SE-P18 and ZP readers accept 128..**228** inclusive `[confirmed: T-P18, SE-P18, ZP]`. R-P18 has no upper bound and treats any code >= 128 as slim `[confirmed: R-P18]`. The official library has the same pair of bounds: the writer uses the slim form for codes up to 99, the reader takes `0x80..0xE4` as slim `[disasm 2026.4.1: WriteCustomType @0xA3F1850, Read @0xA3EC394]`. So 228 (custom code 100) is readable but never written. Codes 229..255 are unassigned.
 
 ### 3.4 Writer selection rules (compact forms)
 
@@ -207,7 +208,7 @@ Taken from ServerEmus `WriteCompressedInt32/64`, `WriteByte`, `WriteInt16` and `
 - byte: `0` is written as `22`, otherwise `03 b`.
 - short: `0` is written as `1D`, otherwise `04 i16LE`.
 - bool: `true` is written as `1C` and `false` as `1B`. Untyped, a bool is 1 byte (0/1).
-- float and double: the ServerEmus writer always emits `05` / `06`. Whether the official library emits `20`/`21` (FloatZero/DoubleZero) for 0.0 is `[uncertain]`. **Readers must accept 20/21.**
+- float and double: the ServerEmus writer always emits `05` / `06`. The official library does the same and never emits `20`/`21` (FloatZero/DoubleZero) `[disasm 2026.4.1: WriteSingle @0xA3F15A8, WriteDouble @0xA3F16FC]`. **Readers must accept 20/21.**
 
 **Untyped values** (dictionary with a fixed type, array elements):
 - int and long use the plain zig-zag varint (no Int1/Int2 forms).
@@ -238,11 +239,11 @@ Key-type rules:
 Value-type rules and header extensions:
 - If valueType is `0x14` (Dictionary), a nested header (keyType, valueType, ...) follows recursively `[confirmed: SE-P18, T-P18]`.
 - If the value is an array of arrays, the writer emits `0x40` once per extra array depth, then `(elemCode | 0x40)` `[confirmed: SE-P18]`. The reader (`GetDictArrayType`) reads `0x40` bytes until a non-0x40 byte appears, then treats it as the element code `[confirmed: T-P18]`.
-  > Mismatch: ServerEmus emits the innermost byte as `elemCode|0x40`, while Triky313 maps the innermost byte through `GetClrArrayType(code)` and adds one array rank per 0x40. These agree only if the innermost byte is read as an array code. `[uncertain]` Verify against the official DLL behaviour. TODO.
+  > Mismatch: ServerEmus emits the innermost byte as `elemCode|0x40`, while Triky313 maps the innermost byte through `GetClrArrayType(code)` and adds one array rank per 0x40. The official reader treats the innermost byte as an array code, so `40 47` is `string[][]` `[disasm 2026.4.1: @0xA3F014C]`, and the official writer emits exactly that `[disasm 2026.4.1: WriteArrayType @0xA3F3B9C]`. After such a header the reader resets the value type to 0, so each value is typed and starts with its own `40` `[disasm 2026.4.1: ReadDictionaryType @0xA3EFB78, WriteArrayInArray @0xA3F1F34]`.
 
 Body: `varuint count | count × (key, value)`. Each key and value is typed only if its header type was 0 `[confirmed: SE-P18, T-P18]`.
 
-DictionaryArray: `54 | header | varuint arrayCount | arrayCount × (varuint count + entries)` `[confirmed: SE-P18, T-P18]`. RecToon's reader orders this as count first, then header, which conflicts with the other two. Follow SE-P18 and T-P18 (header first) `[uncertain re R-P18]`.
+DictionaryArray: `54 | header | varuint arrayCount | arrayCount × (varuint count + entries)` `[confirmed: SE-P18, T-P18]`. RecToon's reader orders this as count first, then header, which conflicts with the other two. Header first is correct `[disasm 2026.4.1: ReadDictionaryArray @0xA3EE7FC, WriteDictionaryArray @0xA3F2680]`.
 
 ### 3.7 Custom types (P18)
 
@@ -258,9 +259,15 @@ ParameterTable: `u8 count | count × (u8 key, typed value)`. Empty is `00` `[con
 | Message | Body layout |
 |---|---|
 | OperationRequest | `u8 opCode` + ParameterTable `[confirmed: SE-P18, T-P18]` |
-| OperationResponse | `u8 opCode` + `i16 LE returnCode` + typed debugMessage (`08` null, or `07 varuint len utf8`) + ParameterTable `[confirmed: SE-P18, T-P18, R-P18]` |
+| OperationResponse | `u8 opCode` + `i16 LE returnCode` + typed debugMessage (`08` null, or `07 varuint len utf8`) + ParameterTable `[confirmed: SE-P18, T-P18, R-P18]`. The official writer emits `08` for an empty string as well `[disasm 2026.4.1: @0xA3F306C]` |
 | EventData | `u8 code` + ParameterTable `[confirmed: SE-P18, T-P18]` |
-| DisconnectMessage | `i16 code` + typed debugMessage + ParameterTable (1-byte count) `[confirmed: SE-P18 DeserializeDisconnectMessage]`. SE-P18 reads the code BE. Whether it is LE, as 3.1 would suggest, is `[uncertain]`: no LE implementation of this field was found |
+| DisconnectMessage | `i16 LE code` + typed debugMessage + ParameterTable (1-byte count) `[disasm 2026.4.1: DeserializeDisconnectMessage @0xA3EFA18 calls Protocol18.ReadInt16]`. SE-P18 reads the code BE, which is wrong for this build. |
+
+Reader and writer details of the official library:
+- Strings longer than 32767 UTF-8 bytes throw on write; there is no such check on read `[disasm 2026.4.1: WriteString @0xA3EC23C, ReadString @0xA3EDB88]`.
+- The parameter count is written as the low byte of the real count, with no check for more than 255 `[disasm 2026.4.1: WriteParameterTable @0xA3F2E44]`.
+- `ByteArraySlice` and `ArraySegment<byte>` have no type code of their own. Both are written as `0x43` ByteArray `[disasm 2026.4.1: WriteByteArraySlice @0xA3F10C8, WriteArraySegmentByte @0xA3F114C]`. On read, a `0x43` parameter becomes a pooled `ByteArraySlice` only when the deserialization flag AllowPooledByteArray (1) is set; the bytes are the same `[disasm 2026.4.1: ReadParameterDictionary @0xA3EF69C]`.
+- Hashtable and Dictionary entries whose key decodes to null are dropped `[disasm 2026.4.1: @0xA3EDCC8, @0xA3F0234]`.
 
 Nested type bytes: `18` (request), `19` (response) and `1A` (event) `[confirmed: SE-P18]`.
 
@@ -274,27 +281,27 @@ Inside a reliable or unreliable transport command payload, one Photon message is
 F3 | msgType (bit 7 = encrypted) | body...
 ```
 
-- `0xF3` is the "signal"/magic byte `[confirmed: R-P18, R-P16]`. One P18 parser skips validating it `[confirmed: K-DEC]`.
+- `0xF3` is the "signal"/magic byte `[confirmed: R-P18, R-P16]`. The client also accepts `0xFD` and treats it the same way; any other first byte is logged as an unknown magic byte and the message is dropped `[disasm 2026.4.1: DeserializeMessageAndCallback @0xA3DBC88]`. One P18 parser skips validating it `[confirmed: K-DEC]`.
 - `msgType & 0x7F` gives the EgMessageType. `0x80` set means the body is encrypted, for example `0x83` is an encrypted OperationResponse `[confirmed: R-P18 (masks 0x7F), K-DEC (MSG_ENCRYPTED = 131)]`.
 
 EgMessageType `[confirmed: DLL, R-P18]`:
 
 | Value | Name | Body |
 |---:|---|---|
-| 0 | Init | TODO (transport doc). Contains protocol version bytes, client SDK version and appId `[uncertain]` |
-| 1 | InitResponse | TODO |
+| 0 | Init | Not an operation body. See [photon-transport.md](photon-transport.md), section 6.1 |
+| 1 | InitResponse | The client never reads the body. Receiving the type is what completes the connection `[disasm 2026.4.1: OnInitResponse @0xA3DB8B4]` |
 | 2 | Operation | OperationRequest body |
 | 3 | OperationResponse | OperationResponse body |
 | 4 | Event | EventData body |
 | 5 | DisconnectReason | DisconnectMessage body |
 | 6 | InternalOperationRequest | OperationRequest body (e.g. key exchange, ping) |
 | 7 | InternalOperationResponse | OperationResponse body |
-| 8 | Message | TODO |
-| 9 | RawMessage | TODO |
+| 8 | Message | One typed value of the active protocol, handed to the application as an object `[disasm 2026.4.1: @0xA3DBC88]` |
+| 9 | RawMessage | Raw bytes, handed over without deserialization `[disasm 2026.4.1: @0xA3DBC88]` |
 
-`InitV3Flags`: NoFlags 0, EncryptionFlag 1, IPv6Flag 2, ReleaseSdkFlag 4 `[confirmed: DLL]`. The Init layout itself is TODO.
+`InitV3Flags`: NoFlags 0, EncryptionFlag 1, IPv6Flag 2, ReleaseSdkFlag 4 `[confirmed: DLL]`.
 
-`PhotonCodes` (internal operation codes) has the fields ClientKey, ModeKey, ServerKey, InitEncryption and Ping. Their byte values aren't in the dump. TODO.
+`PhotonCodes`: operation codes InitEncryption = 0 and Ping = 1; parameter keys ClientKey = 1, ModeKey = 2 and ServerKey = 1 `[disasm 2026.4.1: PhotonCodes static constructor @0xA3DA7E0]`. They are used with message types 6 and 7 only, so they do not clash with the Realtime operation codes.
 
 ConnectionProtocol (also sent as the byte in ExpectedProtocol param 195): Udp 0, Tcp 1, WebSocket 4, WebSocketSecure 5 `[confirmed: DLL]`.
 DeliveryMode: Unreliable 0, Reliable 1, UnreliableUnsequenced 2, ReliableUnsequenced 3 `[confirmed: DLL]`. This is a client-side send option, not serialized in the message.
@@ -314,7 +321,7 @@ These are registered by PUN2 (`CustomTypes.Register`). Payloads are fixed-length
 
 Because each code is < 100, P18 writes them slim. For example Vector3 becomes `D6 0C <12 bytes>` (0x80 + 0x56 = 0xD6) `[confirmed by rules in SE-P18]`. In P16 the same Vector3 is `63 56 00 0C <12 bytes>`.
 
-Whether VRChat registers the same custom types or adds its own is a TODO. It needs a public, non-VRChat-traffic source; don't guess.
+VRChat 2026.4.1 (iOS) registers exactly these four codes, W, V, Q and P `[disasm 2026.4.1: @0x13014FC]`.
 
 ---
 
@@ -575,7 +582,7 @@ EventCaching `[confirmed: LBP]`:
 - AddToRoomCache 4, AddToRoomCacheGlobal 5, RemoveFromRoomCache 6, RemoveFromRoomCacheForActorsLeft 7.
 - SliceIncreaseIndex 10, SliceSetIndex 11, SlicePurgeIndex 12, SlicePurgeUpToIndex 13.
 
-On receive, the EventData carries `254` (sender ActorNr) and `245` (CustomData), read through `EventData.Sender` and `EventData.CustomData`. `SenderKey` and `CustomDataKey` exist as instance fields in the official DLL `[confirmed: DLL]`. The ServerEmus reimplementation defines them as the constants 254 and 245 `[confirmed: SE-EVT]`. SE-P18 also special-cases key 254 when it reads events, accepting an int in type 9, 11, 12, 13, 14 or 30. Whether the official defaults are also 254 and 245 is `[uncertain]`, but those values match ParameterCode ActorNr and Data.
+On receive, the EventData carries `254` (sender ActorNr) and `245` (CustomData), read through `EventData.Sender` and `EventData.CustomData`. `SenderKey` and `CustomDataKey` exist as instance fields in the official DLL `[confirmed: DLL]`. The ServerEmus reimplementation defines them as the constants 254 and 245 `[confirmed: SE-EVT]`. SE-P18 also special-cases key 254 when it reads events, accepting an int in type 9, 11, 12, 13, 14 or 30. The official defaults are 254 and 245 as well, with `sender` starting at -1 `[disasm 2026.4.1: EventData constructor @0xA3E7498]`. The official P18 event reader has the same special case for the sender key `[disasm 2026.4.1: DeserializeEventData @0xA3EF4B4]`.
 
 ### 6.8 SetProperties (252)
 
@@ -645,7 +652,7 @@ The parameters column was read from `OnEvent` in LBC `[confirmed: LBC]`, except 
 | 32742 | SlotError |
 | 32741 | InvalidEncryptionParameters |
 
-(32759 and 32754 are not defined in these sources. TODO.) The R5 ErrorCode class drops `AlreadyMatched` (32763) and the `InvalidOperationCode` alias `[confirmed: R5-ENUMS]`.
+32759, 32754 and 32763 are not in the error-code table of the 2026.4.1 client, which otherwise holds the values above from 32767 to 32741 and 0, -1, -2, -3 `[decomp 2026.4.1: Assembly-CSharp, obfuscated ErrorCode class]`. If a server sends one of them, the client has no name for it. The R5 ErrorCode class drops `AlreadyMatched` (32763) and the `InvalidOperationCode` alias `[confirmed: R5-ENUMS]`.
 
 LBC behaviour on Authenticate failure: it maps 32767, 32755, 32756, 32757, −3 and 32753 to DisconnectCause values, then disconnects `[confirmed: LBC]`.
 
@@ -717,13 +724,10 @@ F3 03 E2  00 00  08  01  FE 0B 05
 
 ## 9. Gaps / TODO
 
-1. Init/InitResponse body layout, PhotonCodes byte values, and internal ops (key exchange, ping). These belong in the transport doc and need a source.
-2. Whether the official P18 writer emits FloatZero/DoubleZero, and the exact behaviour of the slim custom bound (227 vs 228).
-3. Dictionary value-type headers for array-of-array values in P18 (the SE-P18 and T-P18 mismatch in 3.6), and the DictionaryArray header order conflict in R-P18.
-4. The endianness of the i16 code in the P18 DisconnectMessage. The layout itself now comes from SE-P18.
-5. Error codes 32759 and 32754.
-6. Which protocol (16 or 18), Realtime version, AuthModeOption, custom types and auth type VRChat uses. This needs a public, ToS-compatible source. Not researched here by design.
-7. The exact Realtime 4 build of the LBP and LBC mirror. Only the PUN version (2.2) is known.
+1. The exact Realtime 4 build of the LBP and LBC mirror. Only the PUN version (2.2) is known. It matters only for history: the current client uses Realtime 5.
+2. Error codes 32759 and 32754. They are absent from the public SDK sources read here and from the 2026.4.1 client, so they are either retired or server-only. A Photon Server SDK would settle it.
+
+What VRChat uses (protocol, auth mode, custom types) is in [photon-deep-transport.md](photon-deep-transport.md) and [photon-transport.md](photon-transport.md).
 
 ## Sources
 
@@ -781,7 +785,7 @@ An independent verifier re-read every cited source file on 2026-11-21, fetching 
 **Changed:**
 - 3.1: SE-P18 is itself inconsistent. It writes float and double BE but reads the scalars LE. The `*Big` helpers were confirmed to byte-reverse.
 - 3.3: R-P18 does not bound the slim range at 228; it accepts any code >= 128. The 228 bound comes from T-P18, SE-P18 and ZP.
-- 3.8: the P18 DisconnectMessage layout is now filled in from SE-P18. The endianness of its i16 code is still uncertain.
+- 3.8: the P18 DisconnectMessage layout is now filled in from SE-P18.
 - 6.2: in AuthOnce modes, the master and game server re-auth uses op 231, not 230. The claim that GetRegions needs encryption already established was downgraded to `[uncertain]`.
 - 6.3, encryption: the full Authenticate/AuthenticateOnce form is sent with `Encrypt = true`, not `IsEncryptionAvailable`.
 - 6.3, parameters: clarified when 221, 216 and 214 are sent.
@@ -790,17 +794,12 @@ An independent verifier re-read every cited source file on 2026-11-21, fetching 
 - 6.4 and 6.5: FindFriends also sends `2` FindFriendsOptions (int). Cluster 196 and FindFriendsOptions 2 also exist in R4, so they are not R5-only.
 - 6.6, RoomOptionFlags: "PUN2 always sets 0x20, 0x02 and 0x01" was wrong. Only 0x01 is unconditional. 0x02 and 0x20 follow options that default to true, which gives 0x23 by default.
 - 6.6, additions: R5's SuppressPlayerInfo 0x40, JoinRandomOrCreate parameters, and the WebFlags values.
-- 6.7: SenderKey/CustomDataKey = 254/245 is confirmed in the SE reimplementation only. The official default is still uncertain.
+- 6.7: SenderKey/CustomDataKey = 254/245 is confirmed in the SE reimplementation.
 - 6.9: ErrorInfo (251) carries `218` Info as a string, confirmed from the R5 ErrorInfo.cs. This resolves a TODO.
 - 6.10: noted that R5 omits AlreadyMatched and InvalidOperationCode.
 - 2.4: added the SE-P16 DictionaryArray reader caveat about `0x2A`.
 - 6 (intro): the R4 mirror is identified as PUN 2.2.
 
-**Still uncertain or TODO:**
-- The scalar endianness of the official P18 library. Three independent readers say LE, but no official source was read.
-- Whether the official writer emits FloatZero and DoubleZero.
-- The 228 slim bound.
-- P18 dictionary headers for array-of-array values. SE-P18 writes `40.. (elem|0x40)`, and T-P18's reader adds one array rank too many for that input, so this looks like a T-P18 over-ranking.
-- The Init and InitResponse layouts, and the PhotonCodes values. The DLL dump shows only static-field offsets 0x0 to 0x4, not values.
-- Error codes 32759 and 32754.
-- Which protocol, custom types and auth flow VRChat uses.
+**Settled later by disassembly of the 2026.4.1 client (Photon 5.1.17.0):** P18 scalar endianness, FloatZero and DoubleZero never written, the 227/228 slim bounds, array-of-array dictionary headers, DictionaryArray order, the DisconnectMessage code, PhotonCodes values, the Init layout, and the EventData key defaults. The tags in the sections above give the method addresses.
+
+**Still open:** the two items in section 9.
