@@ -67,7 +67,9 @@
 //          Event 33/20 reply: retail sends {3: string[2][], 12: IntArray [1], 0: 20}; the reply
 //          reuses sub-type 20, not the HIST-2021 name "Reply_PlayerMods" (21).
 //          Event 60: retail client -> server is IntArray [1] (actor numbers), not the string[] of
-//          user ids in vrchat-photon.md §6.14; server -> client is i32[][] [[1, 1]].
+//          user ids in vrchat-photon.md §6.14; server -> client is i32[][] [[1, 1]]. Each inner
+//          array is [allowed..., actor]: the last element is the actor the list belongs to, the
+//          rest its allowed set [disasm 2026.4.1: @0x221D390, @0x3785268].
 //          Event 34 request: photon-deep-events.md:231 says the outgoing 34 carries a byte[]; the
 //          retail frame is f3 02 fd 01 f4 03 22, one parameter, no 245. The request has no
 //          payload; the doc misread trailing bytes.
@@ -86,27 +88,28 @@
 //          reassembled retail request has Int 225.
 // TODO:    open questions:
 //          1. Event 33/20 reply key 12: meaning.
-//          2. Event 60 server -> client i32[][]: inner meaning.
-//          3. Event 24: whether it carries vrc_fb::Fb32WorldMetadata like event 25.
-//          4. What selects event 7 or 16 for objects without Udon.
-//          5. Event 23: which views it lists; codes 21, 26, 28, 67.
-//          6. Game properties 3-7: meaning.
-//          7. Event 1 CURRENT field widths and byte order are inferred.
-//          8. Event 6 CURRENT 26-byte header layout.
-//          9. Event 8 outgoing table: record widths, compressed/plain discriminator, compression.
-//          10. Event 18: key 255, which the 2026.4.1 client neither sends nor reads.
-//          11. Event 34 CURRENT value unit (cooldown ms vs events/s).
-//          12. Event 4 payload type, event 51 fields 1-2, event 53 element 0, event 74 keys
+//          2. Event 24: whether it carries vrc_fb::Fb32WorldMetadata like event 25.
+//          3. What selects event 7 or 16 for objects without Udon.
+//          4. Event 23: which views it lists; codes 21, 26, 28, 67.
+//          5. Game properties 3-7: meaning.
+//          6. Event 1 CURRENT field widths and byte order are inferred.
+//          7. Event 6 CURRENT 26-byte header layout.
+//          8. Event 8 outgoing table: record widths, compressed/plain discriminator, compression.
+//          9. Event 18: key 255, which the 2026.4.1 client neither sends nor reads.
+//          10. Event 34 CURRENT value unit (cooldown ms vs events/s).
+//          11. Event 4 payload type, event 51 fields 1-2, event 53 element 0, event 74 keys
 //              7/8/9/11, event 40 CURRENT meaning.
-//          13. Event 70 vs 74 for portals: which the CURRENT client uses for what is unsettled.
-//          14. Op 231 ExpectedProtocol meaning.
-//          15. Send channels and delivery modes per event family are not public.
-//          16. Raw bytes for two examples: the retail event-202 raise and the incoming 33/21
+//          12. Event 70 vs 74 for portals: which the CURRENT client uses for what is unsettled.
+//          13. Op 231 ExpectedProtocol meaning.
+//          14. Send channels and delivery modes per event family are not public.
+//          15. Raw bytes for two examples: the retail event-202 raise and the incoming 33/21
 //              list-form event are known only as decoded values (photon-deep-events.md §2 has the
 //              202 values); their raw bytes are not recorded under docs/protocol/, so there is no
 //              byte example for them. Record the frames (redacted) to restore those examples.
-//          17. Event 34: keys 1, 3-10, 12, 13, 15-18 have known types but no known meaning.
-// History: 2026-12-23 event 34 carries 19 keys (were 0 and 2): limit buckets (14), face-tracking setting (19) and
+//          16. Event 34: keys 1, 3-10, 12, 13, 15-18 have known types but no known meaning.
+// History: 2026-12-24 event 60 server -> client i32[][]: each inner array is [allowed..., actor], the last
+//                     element being the actor the list belongs to [disasm 2026.4.1: @0x221D390, @0x3785268]
+//          2026-12-23 event 34 carries 19 keys (were 0 and 2): limit buckets (14), face-tracking setting (19) and
 //                     others with known types only, from the iOS 2026.4.1 client
 //          2026-12-22 from the iOS 2026.4.1 client: event 18 keys 3 and 5 (key 3 is a component index, not an
 //                     argument count), name hash (Fletcher-32) and splitting; event 11 is a 10-byte header
@@ -894,7 +897,7 @@ struct VrcStorePurchase {
 // docs/protocol/vrchat-photon.md §6.14, retail capture
 struct VrcPhysBonesPermissions {
     std::variant<std::vector<std::int32_t>,              // IntArray: CURRENT client -> server, actor numbers allowed to interact (retail: [1])
-                 std::vector<std::vector<std::int32_t>>, // Array of IntArray: CURRENT server -> client, sender 0, i32[][] (retail: [[1, 1]]); inner meaning TODO
+                 std::vector<std::vector<std::int32_t>>, // Array of IntArray: CURRENT server -> client, sender 0, i32[][] (retail: [[1, 1]]). Each inner array is [allowed..., actor]: the LAST element is the actor the list belongs to, the preceding elements are its allowed set [disasm 2026.4.1: @0x221D390 reads the last via @0x3785268, builds a HashSet from the rest]
                  std::vector<std::string>>               // StringArray: HIST-2021 client form, full user ids allowed to interact
         form; // param 245; tag = Protocol18 value type: IntArray -> [0], Array of IntArray -> [1], StringArray -> [2]
 };

@@ -75,7 +75,6 @@
 //          - Common-string table: entries after Hash128 (offset 1161) are not listed. Pin the
 //            2022.3 list.
 //          - Whether SubMesh.baseVertex must be added to indices.
-//          - m_VariableBoneCountWeights encoding.
 //          - Pre-2018 vertex channel layouts (< 14 channels) and pre-2019 VertexFormat numbering.
 //          - [uncertain] Shader name path m_ParsedForm.m_Name unconfirmed on a real bundle.
 //          - Hard-coded (no type tree) class layouts are not documented. Whether VRChat bundles
@@ -87,7 +86,12 @@
 //            none was ever cited, and docs/protocol/unity-assetbundle.md has no collider section.
 //          - The asset-class structs list selected fields only (e.g. the renderer and AssetBundle
 //            tail fields are missing, notes §9).
-// History: 2026-12-21 moved the overview and open questions of unity-assetbundle.md into Notes and TODO
+// History: 2026-12-24 decoded Mesh.m_VariableBoneCountWeights (struct VariableBoneWeights,
+//                     PackedBoneWeight); named Texture2D.m_ColorSpace and the ChannelInfo.dimension
+//                     mask; noted that protected (0x4C0) bundles use a server-provisioned key not in
+//                     the file. Broader client-only classes (Animator/Cubemap/AnimationClip internals)
+//                     remain in docs/protocol/unity-assetbundle.md.
+//          2026-12-21 moved the overview and open questions of unity-assetbundle.md into Notes and TODO
 //          (the .md page is deleted; the docs site renders this header)
 //          2026-12-21 added Avatar (class 90) model, HumanBodyBones, HumanMuscle, VrcSpawnOrder,
 //                     VrcSpawnOrientation, VrcRespawnHeightBehaviour, VrcPipelineManagerContentType,
@@ -122,6 +126,8 @@ enum class ArchiveFlags : std::uint32_t {
     BlockInfoNeedPaddingAtStart    = 0x200,  // new rule: pad to 16-byte boundary after the blocks-info, before the first data block. Old rule: UnityCN encryption
     UsesAssetBundleEncryption      = 0x1400, // new rule only: UnityCN encryption (0x400 old bit, 0x1000 new bit); any bit set means the archive is encrypted
                                              // [uncertain] under the old rule only 0x200 is known to mean encryption; whether 0x400 / 0x1000 also apply is unconfirmed
+                                             // VRChat's protected (0x4C0) bundles are encrypted with a key the client gets from VRChat's servers at runtime (tied to the authenticated session),
+                                             // not stored in the file; a reader cannot derive it from the download. Detect and reject these (reader, below); decryption is not possible from the bytes alone.
 };
 
 // Low 6 bits of a flags field (flags & 0x3F): ArchiveFlags for the blocks-info blob,
@@ -706,7 +712,8 @@ struct ChannelInfo {                     // 0x04 bytes
     std::uint8_t stream;                 // 0x00 stream index
     std::uint8_t offset;                 // 0x01 byte offset within one vertex of that stream
     VertexFormat format;                 // 0x02
-    std::uint8_t dimension;              // 0x03 bits 3-0 component count (dimension & 0xF); 0 = channel absent
+    std::uint8_t dimension;              // 0x03 bits 3-0 component count (the engine masks with 0x0F [disasm UnityPlayer.dll 6000.0.67f1-DWR: @0x91B90]); 0 = channel absent.
+                                         // High nibble seen as 3 on Float16 channels stored with 4 components (byte 0x34) [uncertain]
 };
 static_assert(sizeof(ChannelInfo) == 0x04);
 static_assert(offsetof(ChannelInfo, offset)    == 0x01);
@@ -1210,7 +1217,8 @@ struct Mesh {
     std::vector<std::uint32_t>          m_BoneNameHashes; // TypeTreeArray
     std::uint32_t                       m_RootBoneNameHash;
     std::vector<std::uint32_t>          m_VariableBoneCountWeights_m_Data; // field m_VariableBoneCountWeights.m_Data;
-                                                     // TypeTreeArray. TODO encoding unknown
+                                                     // TypeTreeArray of LE u32 words. When non-empty it overrides the
+                                                     // BlendWeight/BlendIndices channels; decode as struct VariableBoneWeights (below)
     std::uint8_t                        m_MeshCompression; // non-zero -> geometry is in m_CompressedMesh. m_CompressedMesh can also
                                                      // carry the positions when m_VertexData has none (m_CompressedMesh.m_Vertices.m_NumItems > 0)
     IndexFormat                         m_IndexFormat; // i32
@@ -1221,6 +1229,26 @@ struct Mesh {
     UnityAABB                           m_LocalAABB;
     StreamingInfo                       m_StreamData; // used when m_VertexData.m_DataSize is empty: vertex bytes come from the
                                                      // resource node
+};
+
+// One influence inside Mesh.m_VariableBoneCountWeights_m_Data. Little-endian u32 word.
+// The managed form is BoneWeight1 { float weight; int boneIndex }. docs/protocol/unity-assetbundle.md §6.7.2
+struct PackedBoneWeight {                            // 0x04 bytes
+    std::uint16_t boneIndex;                         // 0x00 low half of the word
+    std::uint16_t weight;                            // 0x02 high half; weight = value / 65535.0
+};
+static_assert(sizeof(PackedBoneWeight) == 0x04);
+static_assert(offsetof(PackedBoneWeight, weight) == 0x02);
+
+// Decoded layout of Mesh.m_VariableBoneCountWeights_m_Data (the raw LE u32 words) when it is not empty;
+// it then overrides the BlendWeight/BlendIndices channels. Read by the engine's own reader
+// [disasm UnityPlayer.dll 6000.0.67f1-DWR: @0x49CA40, called @0x1176840]. Never seen non-empty in a file;
+// that 2022.3.22f1 uses the same words is [uncertain] (identical type tree).
+// firstWord[0] = vertexCount + 1; vertex v owns the influences for words firstWord[v]..firstWord[v+1]-1,
+// counted from the start of m_Data. docs/protocol/unity-assetbundle.md §6.7.2
+struct VariableBoneWeights {                         // variable size; a view over m_VariableBoneCountWeights_m_Data
+    std::vector<std::uint32_t>    firstWord;         // vertexCount + 1 words: start index of each vertex's influences, plus an end sentinel
+    std::vector<PackedBoneWeight> weights;           // firstWord[vertexCount] - firstWord[0] influences, in vertex order
 };
 
 // Class 28 (Unity 2022.2+ layout). Rows are stored bottom-up (Unity order).
@@ -1237,7 +1265,7 @@ struct Texture2D {
     std::int32_t      m_TextureDimension;            // default 2
     GLTextureSettings m_TextureSettings;
     std::int32_t      m_LightmapFormat;              // default 0
-    std::int32_t      m_ColorSpace;                  // default 1
+    std::int32_t      m_ColorSpace;                  // UnityEngine.TextureColorSpace: 0 linear, 1 sRGB; default 1
     std::vector<std::uint8_t> image_data;            // TypeTree field name "image data" (contains a space). i32 byte length, then
                                                      // inline pixels, LE regardless of the file order; empty when streamed
     StreamingInfo     m_StreamData;                  // pixel source when "image data" is empty
