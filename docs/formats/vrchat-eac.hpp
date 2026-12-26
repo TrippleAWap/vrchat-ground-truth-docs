@@ -9,10 +9,12 @@
 //          (EacApiCall) and the two desktop attestation tiers (join vs continuous). iOS/Android/
 //          Quest have no EAC and no event 66; their attestation is in vrchat-auth.hpp
 //          (docs/protocol/vrchat-join-sequence.md "iOS join flow").
-//          Out of scope: EAC / EOS internals (what the blob means, its crypto, the kernel driver,
-//          the EOS JSON control packets beyond their names), the server-side AuthCookie that
-//          gates op 226 (no wire form: see vrchat-join.hpp), the REST call that mints the EOS
-//          token (GET /auth/user/eos/token, REST headers).
+//          The EAC/EOS client internals the blob is built from -- its AES-256-GCM crypto, the EOS SDK
+//          ProtectMessage envelope, the decrypted module, the dispatch VM and the kernel driver -- are
+//          in vrchat-eac-module.hpp (vrc_eac_module). Out of scope here: what the protected plaintext
+//          means, Epic's backend validation, the EOS JSON control packets beyond their names, the
+//          server-side AuthCookie that gates op 226 (no wire form: see vrchat-join.hpp), the REST call
+//          that mints the EOS token (GET /auth/user/eos/token, REST headers).
 // Order:   Photon parts as in photon-messages.hpp (Protocol18). The blob is opaque bytes; the
 //          few blob fields named below are read as single bytes, so no byte order is claimed.
 // Sources: docs/protocol/vrchat-eac.md, docs/protocol/captures/eac-photon-plaintext.txt
@@ -25,7 +27,9 @@
 //          encrypted so names/RVAs are not available, but the EOS_AntiCheat* symbols are readable);
 //          openvrc docs/EAC_NEXT_STEPS.md (TrippleAWap/openvrc, pt4-pt9 live donor experiments,
 //          2026-12-04..07): the controlled tests that pin the op 226 gate as per-connection.
-// History: 2026-12-23 CORRECTED the join tier from account/PUID-scoped to PER-CONNECTION, and moved
+// History: 2026-12-26 documented the EAC/EOS client internals (AES-256-GCM message crypto, the decrypted
+//          module, the dispatch VM and the kernel driver) in a new header vrchat-eac-module.hpp
+//          (vrc_eac_module). 2026-12-23 CORRECTED the join tier from account/PUID-scoped to PER-CONNECTION, and moved
 //          the donor-relay failure from tier 2 to tier 1 (op 226 32752): openvrc's pt8 concurrent test
 //          proved a separate process cannot inherit another process's EAC validity even on the same
 //          account. 2026-12-23 earlier: added the EOS AntiCheat API surface VRChat uses (EacApiCall) and
@@ -247,6 +251,11 @@ static_assert(offsetof(EacBlobPrefix, unk_06)      == 0x06);
 // ---------------------------------------------------------------------------------------
 
 // The whole param-245 blob. Relay it verbatim: EAC disconnects the client if it stops replying.
+// It rides the EOS AntiCheat message channel (inbound via ReceiveMessageFromServer, outbound via the
+// AddNotifyMessageToServer callback), not ProtectMessage. The EAC module protects its messages with
+// AES-256-GCM (vrc_eac_module::EacCryptoTables) under a per-session key the EAC backend negotiates, so a
+// blob cannot be forged offline. [uncertain] whether every blob is a full AEAD envelope: the 24-byte ones
+// are too short for a 16-byte GCM tag after the 0x14 prefix. See vrc_eac_module for the module internals.
 // docs/protocol/vrchat-eac.md; docs/protocol/photon-wire-reference-2026-12-06.md
 struct EacBlob {                       // variable size; parse in member order
     EacBlobPrefix             prefix;  // 0x00

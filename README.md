@@ -30,7 +30,8 @@ mark (`vrchat-movement.hpp`, for example).
 | `photon-transport.hpp` | 47 | 3 | 15 | 18 |
 | `unity-assetbundle.hpp` | 103 | 0 | 46 | 28 |
 | `vrchat-auth.hpp` | 23 | 0 | 16 | 3 |
-| `vrchat-eac.hpp` | 9 | 7 | 4 | 2 |
+| `vrchat-eac-module.hpp` | 19 | 21 | 10 | 6 |
+| `vrchat-eac.hpp` | 9 | 7 | 5 | 2 |
 | `vrchat-events.hpp` | 66 | 6 | 157 | 61 |
 | `vrchat-flatbuffers.hpp` | 51 | 0 | 18 | 8 |
 | `vrchat-join.hpp` | 16 | 2 | 18 | 8 |

@@ -102,6 +102,7 @@ nav:
       - VRChat on Photon: protocol/vrchat-photon.md
       - Movement & avatars: protocol/vrchat-movement-avatars.md
       - Anti-cheat on the wire: protocol/vrchat-eac.md
+      - Anti-cheat module & driver: protocol/vrchat-eac-module.md
       - Official client behaviour: protocol/client-behavior.md
       - Photon transport: protocol/photon-transport.md
       - Photon serialization: protocol/photon-serialization.md
