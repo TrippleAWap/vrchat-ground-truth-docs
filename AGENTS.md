@@ -32,6 +32,7 @@ isn't, fix the header and cite the new source.
 | `vrchat-flatbuffers.hpp` | `vrc_fb` | VRChat's 8-bit and 32-bit FlatBuffers schemas: object state, Udon values, PhysBones, player data, world state |
 | `vrchat-events.hpp` | `vrc_events` | VRChat event codes (`VrcEventCode`) and payloads, moderation, player and room properties |
 | `vrchat-eac.hpp` | `vrc_eac` | EasyAntiCheat messages carried over Photon (event 66) and the EAC session state machine |
+| `vrchat-eac-module.hpp` | `vrc_eac_module` | EAC client internals (desktop): the `.eac` module container, the decrypted module and its dispatch VM, AES-256-GCM message crypto, the EOS SDK AntiCheat API and `ProtectMessage` envelope, and the kernel driver's process protection. Standalone (includes no other repo header) |
 | `vrchat-join.hpp` | `vrc_join` | State machines: Photon connection, datagram cipher, the whole join (`kJoinTransitions`), the join-failure table |
 | `vrchat-auth.hpp` | `vrc_auth` | Pre-join login and per-platform token attestation (`kPlatformProfiles`, `kAuthTransitions`): Steam/EAC-EOS (desktop), Apple App Attest (iOS), Oculus device integrity (Quest), Google Play Integrity (Android) |
 | `vrchat-osc.hpp` | `vrc_osc` | OSC wire format, addresses, avatar OSC config, OSCQuery |

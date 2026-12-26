@@ -29,6 +29,7 @@ const HEADERS = [
   {file: 'vrchat-movement.hpp', ns: 'vrc_movement', group: 'vrchat-movement', title: 'VRChat movement', anchor: 'VrcMovePayload'},
   {file: 'vrchat-flatbuffers.hpp', ns: 'vrc_fb', group: 'vrchat-flatbuffers', title: 'VRChat FlatBuffers', anchor: 'Fb8SerializedObjects'},
   {file: 'vrchat-eac.hpp', ns: 'vrc_eac', group: 'vrchat-eac', title: 'EasyAntiCheat relay', anchor: 'eac-session'},
+  {file: 'vrchat-eac-module.hpp', ns: 'vrc_eac_module', group: 'eac-module', title: 'EasyAntiCheat module', anchor: 'EacContainerHeader'},
   {file: 'vrchat-join.hpp', ns: 'vrc_join', group: 'vrchat-join', title: 'Join sequence', anchor: 'join'},
   {file: 'vrchat-auth.hpp', ns: 'vrc_auth', group: 'vrchat-auth', title: 'Auth & attestation', anchor: 'auth-login'},
   {file: 'vrchat-osc.hpp', ns: 'vrc_osc', group: 'vrchat-osc', title: 'OSC', anchor: 'OscMessage'},

@@ -48,6 +48,7 @@ new source.
 | [`vrchat-events.hpp`](vrchat-events.hpp) | `vrc_events` | VRChat event codes and their payloads, moderation, player properties |
 | [`unity-assetbundle.hpp`](unity-assetbundle.hpp) | `unityfs` | UnityFS bundles, SerializedFile, TypeTree, the main asset classes |
 | [`vrchat-eac.hpp`](vrchat-eac.hpp) | `vrc_eac` | EasyAntiCheat relay over Photon event 66: blob prefix, command framing, the session state machine |
+| [`vrchat-eac-module.hpp`](vrchat-eac-module.hpp) | `vrc_eac_module` | EasyAntiCheat client internals: the `.eac` module container, the decrypted module and its dispatch VM, the AES-256-GCM crypto primitives, the EOS SDK AntiCheat API and `ProtectMessage` envelope, the kernel driver's process protection |
 | [`vrchat-join.hpp`](vrchat-join.hpp) | `vrc_join` | Join sequence as state machines: Photon peer connection, datagram cipher, launch-to-in-world |
 | [`vrchat-osc.hpp`](vrchat-osc.hpp) | `vrc_osc` | Local OSC interface: messages, addresses, OSCQuery |
 | [`vrchat-pipeline.hpp`](vrchat-pipeline.hpp) | `vrc_pipeline` | Pipeline WebSocket: JSON message types and their content |
